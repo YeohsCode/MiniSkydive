@@ -1,0 +1,4 @@
+[
+  {"app":"Calculator","goal":"Use the visible calculator keypad to click the digit 8 once. Do not use the keyboard or perform a calculation."},
+  {"app":"TextEdit","goal":"Click the Bold formatting button in the document toolbar once. Do not type, save, or use a keyboard shortcut."}
+]

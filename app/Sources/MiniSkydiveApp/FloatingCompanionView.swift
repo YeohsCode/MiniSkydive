@@ -152,7 +152,7 @@ struct FloatingCompanionView: View {
             let busy = vm.activeTask != nil || vm.phase == .working
             let word = vm.phaseLabel.trimmingCharacters(in: .whitespacesAndNewlines)
             if !vm.liveEnabled && !busy {
-                return ("0.8B", MSDesign.emerald, false)
+                return (vm.usesMiniCPM ? "MiniCPM" : "0.8B", MSDesign.emerald, false)
             }
             let lower = word.lowercased()
             if lower.contains("plan") || lower.contains("think") {
@@ -273,7 +273,7 @@ struct FloatingCompanionView: View {
                 ) {
                     drawer = (drawer == .ink) ? .none : .ink
                 }
-                barIconButton("cpu", active: drawer == .api, help: "EfficientStream 0.8B") {
+                barIconButton("cpu", active: drawer == .api, help: vm.observerName) {
                     drawer = (drawer == .api) ? .none : .api
                 }
                 barIconButton("list.bullet.rectangle", active: drawer == .activity, help: "Active & Recent Runs") {

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 
+MINICPM = "minicpm-o-4_5-mlx-4bit"
 DEFAULT_OBSERVER = "efficientstream-mlx"
 MANIFEST = json.loads(Path(__file__).with_name("manifest.json").read_text())
 BACKENDS = tuple(name for name, spec in MANIFEST.items() if not spec.get("fetch_only"))

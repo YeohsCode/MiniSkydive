@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from helljumper.contracts import UserCommand, VisualEvent
-from helljumper.models.weights import BACKENDS, verify
+from helljumper.models.weights import BACKENDS, MINICPM, verify
 
 from .scheduler import ChunkScheduler
 
@@ -19,6 +19,10 @@ PROBE_QUESTION = (
 def precision(name, bits, *, compact=False):
     if compact and (name != "efficientstream-mlx" or bits != 4):
         raise ValueError("Compact mode requires EfficientStream with --bits 4")
+    if name == MINICPM:
+        if bits not in (4, None):
+            raise ValueError("MiniCPM-o checkpoint is already quantized at 4 bits")
+        return 4
     return 16 if bits is None else bits
 
 
@@ -31,6 +35,12 @@ def load(
     if name not in BACKENDS:
         raise ValueError(f"No streaming adapter for {name}")
     path = verify(name)
+    if name == MINICPM:
+        if reuse_visual:
+            raise ValueError("MiniCPM-o only extends explicit ScreenCaptureKit idle samples")
+        from helljumper.models.minicpm_mlx import MiniCPMStream
+
+        return MiniCPMStream(path, window_ms, max_pixels)
     require_headroom()
     from helljumper.models.efficientstream_mlx import Engine
 
@@ -74,6 +84,7 @@ class Backend:
         self.reset = "session_start"
         self.commit = 0
         self.committed = None
+        self.published = None
         self.updated = asyncio.Event()
 
     def scheduler(self, fps, chunk_ms):
@@ -239,6 +250,7 @@ class Backend:
                         sealed_ns=submit,
                         event_ns=time.monotonic_ns(),
                     )
+                    self.published = (cmd.generation, chunk.frames[-1].frame)
                     self.updated.set()
                     self._event(chunk, cmd, kind, metrics, raw, comparison)
             except InterruptedError as error:
@@ -263,7 +275,7 @@ class Backend:
         """Read the latest committed stream state on the same worker as update()."""
         if self.fault:
             raise self.fault
-        if self.name not in ("efficientstream-mlx",) or self.closed:
+        if self.name not in ("efficientstream-mlx", MINICPM) or self.closed:
             return None
         stop = self.stop
         generation = self.command.generation
@@ -290,7 +302,7 @@ class Backend:
             raise ValueError("Invalid cache question")
         if type(minimum_frame) is not int or minimum_frame < 0:
             raise ValueError("Invalid minimum source frame")
-        if self.name not in ("efficientstream-mlx",):
+        if self.name not in ("efficientstream-mlx", MINICPM):
             raise ValueError("This backend does not support committed video queries")
         if not 0 < timeout <= 30 or not 1 <= limit <= 128:
             raise ValueError("Invalid query budget")
@@ -342,11 +354,13 @@ class Backend:
                     if self.closed or token.is_set():
                         raise InterruptedError("Streaming generation ended")
                     self.updated.clear()
-                    current = self.committed
+                    # Only the worker reads the mutable cache. A new prefill
+                    # cannot hide a published commit from a queued query.
+                    current = self.published
                     if (
                         current
                         and current[0] == generation
-                        and current[1].frame >= minimum_frame
+                        and current[1] >= minimum_frame
                     ):
                         result = await self.loop.run_in_executor(self.worker, branch)
                         if result is not None:

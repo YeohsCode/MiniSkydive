@@ -1,4 +1,4 @@
-"""MiniSkydive macOS sessions with a persistent local EfficientStream observer."""
+"""MiniSkydive macOS sessions with a persistent local video observer."""
 
 import argparse
 import asyncio
@@ -14,10 +14,11 @@ from helljumper.harness.control import Snapshot
 from helljumper.harness.decision import Config, Planner
 from helljumper.harness.local_voice import BLOCK, LocalVoice
 from helljumper.harness.stream_control import StreamControl
-from helljumper.models.weights import MANIFEST
+from helljumper.models.weights import MANIFEST, MINICPM
 from helljumper.platforms.macos.capture import capture
 from helljumper.platforms.macos.desktop import window_by_id
 from helljumper.platforms.macos.input import dispatch
+from helljumper.platforms.macos.visibility import visibility
 from helljumper.streaming.backend import Backend
 from helljumper.streaming.live import live_samples
 
@@ -64,7 +65,9 @@ class StreamSession:
         self.turn_started = asyncio.Event()
         self.args, self.ui = args, ui
         self.window = window_by_id(args.window)
-        self.observer = Backend(OBSERVER, bits=4, compact=True, bridge_ms=1500)
+        self.observer = Backend(
+            args.observer, bits=4, compact=args.observer == OBSERVER, bridge_ms=1500
+        )
         self.finished = asyncio.Event()
         self.connected = False
         self.task = self.voice = None
@@ -72,6 +75,10 @@ class StreamSession:
         self.task_id = 0
         self.speech_id = None
         self.last_callback = 0
+        self.last_complete = 0
+        self.last_pixels = None
+        self.last_change = 0
+        self.posted = 0
         self.outcome = None
 
     def send(self, kind, **data):
@@ -120,6 +127,11 @@ class StreamSession:
         source = capture(4, self.window.number, region=self.args.region, max_width=1280)
         async with aclosing(live_samples(source, lambda: schedule)) as samples:
             async for frame, selected, chunks in samples:
+                if frame is not None and not frame.idle:
+                    self.last_complete = frame.callback_ns
+                    if self.last_pixels is None or self.last_pixels != frame.pixels:
+                        self.last_change = frame.callback_ns
+                        self.last_pixels = frame.pixels
                 if selected:
                     if (
                         frame.window != self.window.number
@@ -128,9 +140,29 @@ class StreamSession:
                         raise ValueError(
                             "Selected window closed, moved or changed owner"
                         )
+                    fraction, front = visibility(self.window)
+                    log(
+                        "source",
+                        frame=frame.frame,
+                        pts_ms=frame.pts_ms,
+                        covered=fraction,
+                        front=front,
+                        idle=frame.idle,
+                        complete_ns=self.last_complete,
+                        change_ns=self.last_change,
+                    )
+                    if fraction >= 1:
+                        raise ValueError(
+                            "Window fully covered. Video updates unverified."
+                        )
                     self.last_callback = frame.callback_ns
                     self.control.update(
-                        Snapshot(frame.frame, frame.pts_ms, frame.pixels)
+                        Snapshot(
+                            frame.frame,
+                            frame.pts_ms,
+                            frame.pixels,
+                            changed_ns=self.last_change,
+                        )
                     )
                 for chunk in chunks:
                     await self.observer.append(chunk)
@@ -148,6 +180,10 @@ class StreamSession:
                 frames=m.get("frames"),
                 reset=m.get("reset"),
                 refresh=m.get("page_refresh"),
+                update_ms=m.get("update_ms"),
+                visual_frame=m.get("visual_frame", e.frame),
+                reused=m.get("reused_frames"),
+                encoded=m.get("encoded_frames"),
                 dropped=m.get("dropped", 0),
             )
         raise RuntimeError("Video observer stopped")
@@ -219,6 +255,10 @@ class StreamSession:
         if not self.args.execute:
             log("proposal", task=self.task_id, verb=verb, frame=snapshot.number)
             raise EndTask("proposed", "Read only · " + self.summary)
+        if self.control.calls >= self.control.config.max_calls:
+            raise EndTask("unavailable", "No remaining call to verify the action")
+        if self.args.one_click and (self.posted or verb != "CLICK"):
+            raise EndTask("unavailable", "Only one click is permitted")
         identity = self.task_id
 
         async def post():
@@ -232,6 +272,9 @@ class StreamSession:
                 or time.monotonic_ns() - self.last_callback > 1_500_000_000
             ):
                 return "stale_or_cancelled"
+            fraction, front = visibility(self.window)
+            if fraction >= 1 or not front:
+                return "obscured_or_background"
             return await dispatch(self.window, command, background=False)
 
         # Do not strand the mouse button or a key between down and up on stop.
@@ -241,6 +284,8 @@ class StreamSession:
         except asyncio.CancelledError:
             log("interrupted_action", status=await posting, verified=False)
             raise
+        if result == "input_posted":
+            self.posted += 1
         log("receipt", task=identity, verb=verb, status=result)
         return result
 
@@ -321,7 +366,7 @@ class StreamSession:
                 log("connected", client=data["client"])
                 self.send(
                     "session.created",
-                    provider=OBSERVER,
+                    provider=self.args.observer,
                     instruction=self.args.instruction,
                 )
                 self.phase("idle", "Ready")
@@ -363,9 +408,9 @@ class StreamSession:
                 window=self.args.window,
                 region=self.args.region,
                 execute=self.args.execute,
-                checkpoint=MANIFEST[OBSERVER],
+                checkpoint=MANIFEST[self.args.observer],
                 bits=4,
-                compact=True,
+                compact=self.observer.compact,
                 planner=self.control.config.model,
             )
             async with asyncio.TaskGroup() as group:
@@ -406,6 +451,7 @@ async def main(args, replay=None):
     }
     env.update(
         MINISKYDIVE_WINDOW=str(args.window),
+        MINISKYDIVE_OBSERVER=args.observer,
         MINISKYDIVE_EXECUTE=str(int(args.execute)),
         MINISKYDIVE_ONCE=str(int(args.once)),
     )
@@ -431,6 +477,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, required=True)
     parser.add_argument("--window", type=int, required=True)
+    parser.add_argument("--observer", choices=[OBSERVER, MINICPM], default=OBSERVER)
     parser.add_argument("--instruction")
     parser.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
     mode = parser.add_mutually_exclusive_group()
@@ -442,11 +489,18 @@ def parse_args(argv=None):
     mode.add_argument(
         "--plan-only", action="store_true", help="Stop at first plan, before grounding"
     )
+    parser.add_argument(
+        "--one-click",
+        action="store_true",
+        help="Restrict execution to one verified click in this session",
+    )
     parser.add_argument("--once", action="store_true", help="Exit after the first task")
     parser.add_argument("--max-calls", type=int, default=8)
     parser.add_argument("--seconds", type=int, default=120)
     parser.add_argument("--record-model-text", action="store_true")
     args = parser.parse_args(argv)
+    if args.one_click and not (args.once and args.execute):
+        parser.error("--one-click requires --execute --once")
     if args.execute and args.region:
         parser.error("Cropped video is read-only")
     if args.once and not (args.instruction or "").strip():

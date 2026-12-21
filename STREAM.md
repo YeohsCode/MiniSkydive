@@ -22,11 +22,24 @@ uv pip install -r requirements-stream.lock
 - `--execute` 允许对指定的前台窗口发送真实 Quartz 输入，要求辅助功能权限。现阶段定位不稳定，建议保留默认只读。已发出的输入无法撤回。后续视频必须确认输入结果。
 - `--record-model-text` 会把模型文字及语音转写写到标准输出，仅在测试页面开启。不要公开含个人信息的日志。
 
+## 选择观察模型
+
+默认使用 EfficientStream 0.8B。要试 MiniCPM-o 4.5 MLX 4-bit 的本地视频观察器，在两个命令中使用同一模型标识。
+
+```bash
+./start_app.sh --fetch minicpm-o-4_5-mlx-4bit
+./start_app.sh --window 123 --observer minicpm-o-4_5-mlx-4bit
+```
+
+这条路径使用 MLX 自建的流式视觉缓存。OpenBMB 官方双工协议在独立环境做[单独的真实窗口测试](experiments/DESKTOP.md)，没有把监听、空输出或不完整的轮次转成操作。两种观察器均明确选择，加载失败即停止。
+
+普通和浮动窗口的矩形用于估计遮挡，透明区域可能被高估，更高层的系统界面不计入。估计全遮时会话停止。采集日志分别记录最近一次完整缓冲区和像素变化时间。输入后只有画面变化才能进入结果核验。点击要求两个不同缓存提交的标签与位置互相吻合，仍不能保证命中。`--execute --once --one-click` 最多允许发出一次鼠标点击，拒绝其他输入。默认保持只读。
+
 ## 接入位置
 
 [Swift 会话](app/Sources/MiniSkydiveKit/Session/SkydiveSessionClient.swift)与[本地会话](src/skydive_agent/stream_session.py)通过父子进程管道交换任务、停止事件、麦克风 PCM 和状态。沿用 MiniSkydive 的浮窗、任务列表、语音采集、热键、字幕与会话消息。配置界面显示窗口和操作权限。单次只读测试不注册全局快捷键。
 
-本地 Python 进程直接从指定窗口的 ScreenCaptureKit 流读取视频，按时间戳采样 4 FPS，每 500 ms 封装。EfficientStream 以 MLX INT4 线性层和 INT8 共享词表持续推理。视觉记忆跨任务延续，指令与可过期画面分开。缓存追问不重复编码图片。新页面或处理缺口可以撤销未执行计划。
+本地 Python 进程直接从指定窗口的 ScreenCaptureKit 流读取视频，按时间戳采样 4 FPS，每 500 ms 封装。默认的 EfficientStream 以 MLX INT4 线性层和 INT8 共享词表持续推理。视觉记忆跨任务延续，指令与可过期画面分开。缓存追问不重复编码图片。新页面或处理缺口可以撤销未执行计划。
 
 `terra_controller` 选用 Codex stdio。实机 [model/list](experiments/results/model-list.json) 返回 text 和 image，未列出视频通道。当前适配器只传任务和状态文字、证据出处及动作回执。文字可能包含页面内容或口述信息。这是这个适配器的选择，无法据此判断其他系统或 Skydive 内部的协议。
 

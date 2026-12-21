@@ -63,5 +63,105 @@
         "2cfc92fc2ff26aaa690b7c01fd96b41109413881"
       ]
     }
+  },
+  "minicpm-o-4_5-mlx-4bit": {
+    "repo": "andrevp/MiniCPM-o-4_5-MLX-4bit",
+    "revision": "2f69d71c5aa81cc5ccc2fd1918b921e611c058db",
+    "license": "apache-2.0",
+    "bits": 4,
+    "files": {
+      ".gitattributes": [
+        1570,
+        "52373fe24473b1aa44333d318f578ae6bf04b49b"
+      ],
+      "README.md": [
+        13721,
+        "487e20b7f0ff9f775da4e6e6e44851991ad70b62"
+      ],
+      "added_tokens.json": [
+        2706,
+        "e55036c1289fa049c28e238e7c7b051ade0eb4da"
+      ],
+      "chat_minicpmo.py": [
+        18199,
+        "2615f2048d8abb550b4abb96ce3772ea7e53ee6f"
+      ],
+      "chat_template.jinja": [
+        4233,
+        "dc210b44a22b6082192e8534e0e97889d595c686"
+      ],
+      "config.json": [
+        7888,
+        "2d07c8938d2d9ea8ad456f6b7a494383906043c6"
+      ],
+      "configuration_minicpmo.py": [
+        10135,
+        "5bd97d9b4d6aadb1adb9757a107484e8ee6b9ea2"
+      ],
+      "generation_config.json": [
+        178,
+        "6e2cfc9f6f67a9cb1ede9375dc2abf42df55f84b"
+      ],
+      "model-00001-of-00002.safetensors": [
+        5092993723,
+        "5e0d2dbc6eacf34177bcf3badf36ead8719f48e1b4c8adb2a2754be5a73218e6"
+      ],
+      "model-00002-of-00002.safetensors": [
+        1879282445,
+        "c8c46c59dfa198a485ddab40a62df3c2051caef72a220f3f875e0ff51c3e5edd"
+      ],
+      "model.safetensors.index.json": [
+        185841,
+        "fe1cd3070dccd6d73f9b054d508453fc801a30be"
+      ],
+      "modeling_minicpmo.py": [
+        213337,
+        "9d7feec829d14d1077b90479b87a5a5403e83b70"
+      ],
+      "modeling_navit_siglip.py": [
+        42559,
+        "58b991de066008f5dbf873e80e23e15fd5ddde2d"
+      ],
+      "preprocessor_config.json": [
+        842,
+        "c56a32b8f1ad1afb2fb17dce37e4e64e99ef7e6e"
+      ],
+      "processing_minicpmo.py": [
+        67304,
+        "ef477d23fb264ab5e32f07f7000c5a3575630171"
+      ],
+      "processor_config.json": [
+        2481,
+        "68b7f65fb1f5407e65e523da0a0c8c71cc6a8c5f"
+      ],
+      "special_tokens_map.json": [
+        1921,
+        "faf8dba88f6538e5de7fd63a6053a1c39b543905"
+      ],
+      "streaming.py": [
+        18856,
+        "3ed8659e73a45fefe841e968201b692f80c60b03"
+      ],
+      "tokenization_minicpmo_fast.py": [
+        3249,
+        "5aa9932fdb825beaa25c1dddd59da426d4acfd63"
+      ],
+      "tokenizer.json": [
+        11437708,
+        "66664f87759d9e829e7ef0ded96976727374dcd7ca6f3ae9bfe89bbda541e5af"
+      ],
+      "tokenizer_config.json": [
+        587,
+        "ea05bb59542649599e237c89b4a48bbda9bc21f9"
+      ],
+      "utils.py": [
+        95702,
+        "d68e1a82d022f885d7d2c88da9939aa14eea4e61"
+      ],
+      "vocab.json": [
+        2776833,
+        "4783fe10ac3adce15ac8f358ef5462739852c569"
+      ]
+    }
   }
 }

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from helljumper.harness.codex_stdio import require_text_input
 from helljumper.models.weights import MANIFEST
+from helljumper.platforms.macos.visibility import covered_fraction
+from helljumper.streaming.state import box_confirms, parse_location
 
 from skydive_agent.stream_session import parse_args, pcm_blocks
 
@@ -20,6 +22,27 @@ def rows(name):
 
 
 class StreamTests(unittest.TestCase):
+    def test_geometry(self):
+        rect = (0, 0, 100, 100)
+        self.assertEqual(covered_fraction(rect, []), 0)
+        self.assertEqual(covered_fraction(rect, [(-10, 0, 60, 100)] * 2), 0.5)
+        self.assertEqual(covered_fraction(rect, [(0, 0, 75, 100), (50, 0, 50, 100)]), 1)
+        self.assertEqual(
+            covered_fraction(rect, [(0, 0, 50, 50), (50, 50, 50, 50)]), 0.5
+        )
+
+    def test_point_inside_labelled_bounds(self):
+        point = parse_location('{"found":true,"evidence":"X","x":81,"y":14}')
+        self.assertTrue(box_confirms(point, '{"label":"X","box":[61,1,95,55]}'))
+        for bad in (
+            "[81,14]",
+            '{"label":"Y","box":[61,1,95,55]}',
+            '{"label":"X","box":[61,1,79,55]}',
+            '{"label":"X","box":[0,0,1000,1000]}',
+            '{"label":"X","box":[true,1,95,55]}',
+        ):
+            self.assertFalse(box_confirms(point, bad))
+
     def test_archive(self):
         for name in (
             "locations-mini",

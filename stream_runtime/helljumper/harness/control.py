@@ -10,7 +10,7 @@ class Snapshot:
     number: int
     ms: int
     pixels: Image.Image
-    ack: int = 0
+    changed_ns: int = 0
     status: str = ""
 
 

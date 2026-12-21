@@ -48,6 +48,31 @@ def parse_location(text):
     return data
 
 
+def box_confirms(point, text):
+    """Cross-check two model readings. Never manufacture a click from a box."""
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(data, dict) or set(data) != {"box", "label"}:
+        return False
+    box, label = data["box"], data["label"]
+    if (
+        not isinstance(label, str)
+        or label.strip().casefold() != point["evidence"].strip().casefold()
+        or not isinstance(box, list)
+        or len(box) != 4
+        or not all(type(v) is int and 0 <= v <= 1000 for v in box)
+    ):
+        return False
+    left, top, right, bottom = box
+    return (
+        left < point["x"] < right
+        and top < point["y"] < bottom
+        and (right - left) * (bottom - top) < 500000
+    )
+
+
 class VideoState:
     def __init__(self, backend, record, *, max_age_ms=2500, judge=None):
         self.backend, self.record = backend, record
@@ -128,7 +153,15 @@ class VideoState:
         self.record({"event": "state_query", **result.record()})
         return result
 
-    async def wait(self, condition, *, timeout=8, minimum_frame=None, after_ns=None):
+    async def wait(
+        self,
+        condition,
+        *,
+        timeout=8,
+        minimum_frame=None,
+        after_ns=None,
+        changed_after_ns=None,
+    ):
         if (
             not isinstance(condition, str)
             or not condition.strip()
@@ -150,6 +183,26 @@ class VideoState:
         deadline = time.monotonic() + timeout
         minimum = minimum_frame
         while time.monotonic() < deadline:
+            if changed_after_ns is not None:
+                # Idle callbacks advance the media clock but cannot prove a
+                # visible effect. Fence the question at a changed sample.
+                if self.latest.changed_ns <= changed_after_ns:
+                    self.changed.clear()
+                    try:
+                        await asyncio.wait_for(
+                            self.changed.wait(), deadline - time.monotonic()
+                        )
+                    except TimeoutError:
+                        self.record(
+                            {
+                                "event": "condition",
+                                "status": "unavailable",
+                                "reason": "no_changed_buffer",
+                            }
+                        )
+                        return None
+                    continue
+                minimum = max(minimum or 0, self.latest.number)
             result = await self.query(
                 PROBE_QUESTION,
                 minimum_frame=minimum,
@@ -162,6 +215,15 @@ class VideoState:
                 try:
                     async with asyncio.timeout(max(0.01, deadline - time.monotonic())):
                         confirmed = await self.judge(condition, result)
+                        if confirmed is None:
+                            self.record(
+                                {
+                                    "event": "condition",
+                                    "status": "unavailable",
+                                    "reason": "judgment_budget_exhausted",
+                                }
+                            )
+                            return None
                 except TimeoutError:
                     break
             current = (
@@ -206,14 +268,10 @@ class VideoState:
 
     async def locate(self, target):
         reply = await self.query(
-            "Locate this visible clickable target: "
-            + target
-            + ". Use the current screen only. "
-            "Return one complete JSON object with exactly four keys: found (boolean), x (integer), "
-            "y (integer), evidence (the actual visible label). x and y are the target's center, "
-            "normalized 0..1000 from the top-left of the full captured window. "
-            "If absent or ambiguous set found=false and explain in evidence. "
-            "Include the closing brace. Do not output prose or example coordinates.",
+            f"Locate this visible clickable target: {target}. "
+            "Return only JSON with found (boolean), evidence (exact visible label), "
+            "x and y (integer center, 0..1000 from top left of the full window). "
+            "Set found=false if unsure.",
             timeout=3,
         )
         point = parse_location(reply.answer) if reply.status == "available" else None
@@ -227,12 +285,41 @@ class VideoState:
                 }
             )
             return None
+        # Do not include the first answer or its coordinates in this question.
+        bounds = await self.query(
+            f"Outline only the clickable control {target}. Return only JSON with "
+            "label (exact visible label) and box [left,top,right,bottom] in integers "
+            "0..1000 from top left of the full window. Return UNKNOWN if unsure.",
+            minimum_frame=reply.frame + 1,
+            timeout=3,
+        )
+        if (
+            bounds.status != "available"
+            or bounds.generation != reply.generation
+            or bounds.page != reply.page
+            or bounds.commit <= reply.commit
+            or bounds.frame <= reply.frame
+            or not box_confirms(point, bounds.answer)
+        ):
+            self.record(
+                {
+                    "event": "locate",
+                    "target": target,
+                    "status": "unavailable",
+                    "frame": reply.frame,
+                    "box_frame": bounds.frame,
+                    "reason": "unconfirmed_bounds",
+                }
+            )
+            return None
         original = next(
             (s for s in reversed(self.images) if s.number == reply.frame), None
         )
         command = Decision("CLICK", f"{point['x']} {point['y']}", point["evidence"])
-        if original is None or not consistent(
-            original.pixels, self.latest.pixels, command
+        if (
+            original is None
+            or original.changed_ns != self.latest.changed_ns
+            or not consistent(original.pixels, self.latest.pixels, command)
         ):
             self.record(
                 {

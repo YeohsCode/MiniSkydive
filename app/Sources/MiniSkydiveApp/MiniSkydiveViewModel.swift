@@ -14,6 +14,8 @@ import SwiftUI
 final class MiniSkydiveViewModel: ObservableObject {
     private let defaults = UserDefaults.standard
     let session = SkydiveSessionClient()
+    let usesMiniCPM = ProcessInfo.processInfo.environment["MINISKYDIVE_OBSERVER"] == "minicpm-o-4_5-mlx-4bit"
+    var observerName: String { usesMiniCPM ? "MiniCPM-o 4.5" : "EfficientStream 0.8B" }
     let windowID = ProcessInfo.processInfo.environment["MINISKYDIVE_WINDOW"] ?? "–"
     let driveMode = ProcessInfo.processInfo.environment["MINISKYDIVE_EXECUTE"] == "1"
     let overlay = OverlayController()

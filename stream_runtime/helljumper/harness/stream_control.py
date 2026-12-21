@@ -7,6 +7,7 @@ import asyncio
 import time
 from dataclasses import asdict
 
+from ..models.weights import DEFAULT_OBSERVER, MINICPM
 from ..streaming.state import VideoState
 from .control import consistent, visible_change
 from .decision import Decision
@@ -39,8 +40,8 @@ def completion_allowed(receipts):
 
 class StreamControl:
     def __init__(self, planner, goal, record, observer, *, start_only=False):
-        if observer is None or observer.name != "efficientstream-mlx":
-            raise ValueError("Stream control requires the real EfficientStream cache")
+        if observer is None or observer.name not in (DEFAULT_OBSERVER, MINICPM):
+            raise ValueError("Stream control requires the real streaming cache")
         if planner.session is None:
             raise ValueError("Stream control requires persistent Codex stdio planning")
         self.planner, self.goal, self.record = planner, goal, record
@@ -117,7 +118,7 @@ class StreamControl:
 
     async def verify_condition(self, condition, evidence):
         if self.calls >= self.config.max_calls:
-            return False
+            return None
         began = time.monotonic_ns()
         result = await self.request(
             {
@@ -331,6 +332,7 @@ class StreamControl:
                 ):
                     self.history.append({"kind": step.kind, "status": "target_changed"})
                     break
+                posting_ns = time.monotonic_ns()
                 result = await send(current, command)
                 receipt = {
                     "kind": step.kind,
@@ -345,6 +347,7 @@ class StreamControl:
                     step.expect,
                     minimum_frame=self.state.latest.number + 1,
                     after_ns=time.monotonic_ns(),
+                    changed_after_ns=posting_ns,
                 )
                 receipt["confirmation"] = (
                     confirmation.record() if confirmation else None
