@@ -1,0 +1,74 @@
+{"event":"configuration","ns":436611041750333,"window":22912,"region":null,"execute":false,"checkpoint":{"repo":"ahmedheakl/EfficientStream-0.8B","revision":"a21fc245c09b9f65e466e5d7b9c08e86eb57f6e1","license":"mit","files":{"chat_template.jinja":[5292,"124386803f142761528f710e77ae483f5f8c4fc4"],"chat_template.json":[5502,"e49e75bdda104c8de941eb20e0b3765184fb27bc"],"config.json":[2711,"06f5209713b8a2957ae8d941ad72c0452d1936d2"],"generation_config.json":[163,"789a96b6215367bf18147230ea1a12c00cbe5e81"],"model.safetensors":[1706030528,"bbadf74723512d665787ff301bb4e62017095293182b7ebcd47665c94f8ee202"],"processor_config.json":[1220,"43c4343ec493f200e452f87a7c6649ecdfcce1ac"],"tokenizer.json":[19990261,"fd07a7df7b4ae190e8792e6a0affcd9610a77d594f871f506267e392c82a32d5"],"tokenizer_config.json":[1164,"875b7b0a3aabbd4e5e2888802dfbd5624a4a2060"]}},"bits":4,"compact":true,"planner":"gpt-6.1-terra"}
+{"event":"connected","ns":436611041911541,"client":"MiniSkydive.app/1.0"}
+{"event":"task_started","ns":436611051671166,"task":1}
+{"event":"video","ns":436613154833958,"frame":23,"pts_ms":782,"generation":1,"commit":null,"frames":null,"reset":null,"refresh":null,"dropped":2}
+{"event":"video","ns":436613154911666,"frame":37,"pts_ms":1257,"generation":1,"commit":null,"frames":null,"reset":null,"refresh":null,"dropped":2}
+{"event":"stream_reset","ns":436613559876833,"task":1,"frame":8,"reason":"new_task"}
+{"event":"video","ns":436613559948375,"frame":8,"pts_ms":270,"generation":1,"commit":1,"frames":[0,8],"reset":"new_task","refresh":false,"dropped":0}
+{"event":"video","ns":436613764913833,"frame":52,"pts_ms":1765,"generation":1,"commit":2,"frames":[45,52],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436613963890375,"frame":67,"pts_ms":2278,"generation":1,"commit":3,"frames":[59,67],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_query","ns":436614545867416,"task":1,"status":"available","question":"Quote up to six short visible headings or control labels from the current screen. Use only text you can read. If unreadable, answer UNKNOWN.","answer":"Job title or keyword field\nDepartment field\nLocation field\nApply button\nSearch Jads button","generation":1,"frame":67,"pts_ms":2278,"age_ms":986,"commit":3,"page":0,"additional_vision_calls":0,"latency_ms":3364.435875,"reason":"","callback_to_answer_ms":1112.48275}
+{"event":"plan_requested","ns":436614546175833,"task":1,"call":1,"frame":67,"commit":3,"goal_included":true,"time_ns":436614546153375}
+{"event":"turn_started","ns":436614616747166,"task":1,"time_ns":436614616729916,"reported_model":"gpt-6.1-terra","image_inputs":0,"input_types":["text"]}
+{"event":"video","ns":436614758139750,"frame":81,"pts_ms":2750,"generation":1,"commit":4,"frames":[74,81],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436614966931333,"frame":96,"pts_ms":3264,"generation":1,"commit":5,"frames":[89,96],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436615369065958,"frame":111,"pts_ms":3771,"generation":1,"commit":6,"frames":[103,111],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436615881038833,"frame":125,"pts_ms":4250,"generation":1,"commit":7,"frames":[118,125],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436616387168666,"frame":140,"pts_ms":4759,"generation":1,"commit":8,"frames":[133,140],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436616908854166,"frame":155,"pts_ms":5266,"generation":1,"commit":9,"frames":[148,155],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436617390266416,"frame":170,"pts_ms":5774,"generation":1,"commit":10,"frames":[162,170],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436617895531791,"frame":184,"pts_ms":6250,"generation":1,"commit":11,"frames":[177,184],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436618387745125,"frame":199,"pts_ms":6752,"generation":1,"commit":12,"frames":[192,199],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436618897586708,"frame":214,"pts_ms":7258,"generation":1,"commit":13,"frames":[207,214],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436619393618708,"frame":229,"pts_ms":7767,"generation":1,"commit":14,"frames":[222,229],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436619901128708,"frame":244,"pts_ms":8268,"generation":1,"commit":15,"frames":[236,244],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436620393234083,"frame":259,"pts_ms":8775,"generation":1,"commit":16,"frames":[251,259],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436620909425375,"frame":273,"pts_ms":9253,"generation":1,"commit":17,"frames":[266,273],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436621403194208,"frame":288,"pts_ms":9760,"generation":1,"commit":18,"frames":[281,288],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436621909716458,"frame":303,"pts_ms":10271,"generation":1,"commit":19,"frames":[296,303],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436622403247750,"frame":318,"pts_ms":10774,"generation":1,"commit":20,"frames":[310,318],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436622924299708,"frame":333,"pts_ms":11279,"generation":1,"commit":21,"frames":[325,333],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436623426924875,"frame":347,"pts_ms":11755,"generation":1,"commit":22,"frames":[340,347],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436623900927166,"frame":362,"pts_ms":12263,"generation":1,"commit":23,"frames":[355,362],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436624406360250,"frame":377,"pts_ms":12771,"generation":1,"commit":24,"frames":[370,377],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436624894977375,"frame":392,"pts_ms":13279,"generation":1,"commit":25,"frames":[384,392],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436625406252500,"frame":406,"pts_ms":13754,"generation":1,"commit":26,"frames":[399,406],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436625901790000,"frame":421,"pts_ms":14258,"generation":1,"commit":27,"frames":[414,421],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436626401572833,"frame":436,"pts_ms":14773,"generation":1,"commit":28,"frames":[429,436],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436626908224000,"frame":451,"pts_ms":15273,"generation":1,"commit":29,"frames":[443,451],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436627408320541,"frame":466,"pts_ms":15774,"generation":1,"commit":30,"frames":[458,466],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436627908081708,"frame":481,"pts_ms":16278,"generation":1,"commit":31,"frames":[473,481],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436628406958250,"frame":495,"pts_ms":16754,"generation":1,"commit":32,"frames":[488,495],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436628910517541,"frame":510,"pts_ms":17258,"generation":1,"commit":33,"frames":[503,510],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436629414345666,"frame":525,"pts_ms":17766,"generation":1,"commit":34,"frames":[518,525],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436629892210166,"frame":540,"pts_ms":18276,"generation":1,"commit":35,"frames":[532,540],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436630400316041,"frame":555,"pts_ms":18777,"generation":1,"commit":36,"frames":[547,555],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436630919124166,"frame":569,"pts_ms":19251,"generation":1,"commit":37,"frames":[562,569],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_plan","ns":436631159401541,"task":1,"call":1,"frame":67,"request_ns":436614546148708,"reply_ns":436631159374416,"latency_ms":16613.22575,"usage":{"totalTokens":6674,"inputTokens":6635,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":39,"reasoningOutputTokens":0},"steps":[{"kind":"CLICK","target":"Location field","text":"","expect":"The location dropdown opens and displays possible work locations."}]}
+{"event":"video","ns":436631402957083,"frame":584,"pts_ms":19760,"generation":1,"commit":38,"frames":[577,584],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_query","ns":436631740699833,"task":1,"status":"available","question":"Locate this visible clickable target: Location field. Use the current screen only. Return one complete JSON object with exactly four keys: found (boolean), x (integer), y (integer), evidence (the actual visible label). x and y are the target's center, normalized 0..1000 from the top-left of the full captured window. If absent or ambiguous set found=false and explain in evidence. Include the closing brace. Do not output prose or example coordinates.","answer":"Yes, found=true, x=460, y=460","generation":1,"frame":584,"pts_ms":19760,"age_ms":742,"commit":38,"page":0,"additional_vision_calls":0,"latency_ms":568.640416,"reason":"","callback_to_answer_ms":814.89975}
+{"event":"locate","ns":436631741025791,"task":1,"target":"Location field","status":"unavailable","frame":584}
+{"event":"video","ns":436631970785083,"frame":599,"pts_ms":20264,"generation":1,"commit":39,"frames":[592,599],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436632409073291,"frame":614,"pts_ms":20778,"generation":1,"commit":40,"frames":[606,614],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_query","ns":436632670476583,"task":1,"status":"available","question":"Quote up to six short visible headings or control labels from the current screen. Use only text you can read. If unreadable, answer UNKNOWN.","answer":"Find Your Next Role\nDepartment\nLocation\nSearch Jobs\nApply","generation":1,"frame":614,"pts_ms":20778,"age_ms":505,"commit":40,"page":0,"additional_vision_calls":0,"latency_ms":926.893208,"reason":"","callback_to_answer_ms":737.407459}
+{"event":"plan_requested","ns":436632670647541,"task":1,"call":2,"frame":614,"commit":40,"goal_included":false,"time_ns":436632670616916}
+{"event":"turn_started","ns":436632696414166,"task":1,"time_ns":436632696404958,"reported_model":"gpt-6.1-terra","image_inputs":0,"input_types":["text"]}
+{"event":"video","ns":436632920769291,"frame":629,"pts_ms":21283,"generation":1,"commit":41,"frames":[621,629],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436633406358125,"frame":643,"pts_ms":21762,"generation":1,"commit":42,"frames":[636,643],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436633901882333,"frame":658,"pts_ms":22270,"generation":1,"commit":43,"frames":[651,658],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436634422405291,"frame":673,"pts_ms":22784,"generation":1,"commit":44,"frames":[665,673],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436634911411625,"frame":687,"pts_ms":23259,"generation":1,"commit":45,"frames":[680,687],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_plan","ns":436635047170666,"task":1,"call":2,"frame":614,"request_ns":436632670609708,"reply_ns":436635047145250,"latency_ms":2376.535958,"usage":{"totalTokens":6906,"inputTokens":6859,"cachedInputTokens":6632,"cacheWriteInputTokens":0,"outputTokens":47,"reasoningOutputTokens":0},"steps":[{"kind":"LOOK","target":"","text":"What is the exact visible label or current value of the location dropdown, and is it open?","expect":""}]}
+{"event":"video","ns":436635400465375,"frame":702,"pts_ms":23765,"generation":1,"commit":46,"frames":[695,702],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_query","ns":436635657501125,"task":1,"status":"available","question":"What is the exact visible label or current value of the location dropdown, and is it open?","answer":"The exact visible label is 'All Locations', and it is open.","generation":1,"frame":702,"pts_ms":23765,"age_ms":507,"commit":46,"page":0,"additional_vision_calls":0,"latency_ms":608.817667,"reason":"","callback_to_answer_ms":737.33775}
+{"event":"video","ns":436635896880708,"frame":717,"pts_ms":24272,"generation":1,"commit":47,"frames":[709,717],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_query","ns":436636241571500,"task":1,"status":"available","question":"Quote up to six short visible headings or control labels from the current screen. Use only text you can read. If unreadable, answer UNKNOWN.","answer":"Find Your Next Role\nDepartment\nLocation\nFeatured Opportunities\nSenior Software Engineer\nProduct Manager","generation":1,"frame":717,"pts_ms":24272,"age_ms":748,"commit":47,"page":0,"additional_vision_calls":0,"latency_ms":572.52775,"reason":"","callback_to_answer_ms":800.476958}
+{"event":"plan_requested","ns":436636241913583,"task":1,"call":3,"frame":717,"commit":47,"goal_included":false,"time_ns":436636241825791}
+{"event":"turn_started","ns":436636263368916,"task":1,"time_ns":436636263329916,"reported_model":"gpt-6.1-terra","image_inputs":0,"input_types":["text"]}
+{"event":"video","ns":436636469377333,"frame":731,"pts_ms":24750,"generation":1,"commit":48,"frames":[724,731],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436636896212791,"frame":746,"pts_ms":25255,"generation":1,"commit":49,"frames":[739,746],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436637399813458,"frame":761,"pts_ms":25764,"generation":1,"commit":50,"frames":[754,761],"reset":null,"refresh":false,"dropped":0}
+{"event":"video","ns":436637902294333,"frame":776,"pts_ms":26271,"generation":1,"commit":51,"frames":[768,776],"reset":null,"refresh":false,"dropped":0}
+{"event":"state_plan","ns":436638348784125,"task":1,"call":3,"frame":717,"request_ns":436636241819875,"reply_ns":436638348697541,"latency_ms":2106.878041,"usage":{"totalTokens":7265,"inputTokens":7227,"cachedInputTokens":6856,"cacheWriteInputTokens":0,"outputTokens":38,"reasoningOutputTokens":0},"steps":[{"kind":"DONE","target":"","text":"","expect":"The All Locations dropdown is open, showing possible work locations."}]}
+{"event":"completion_rejected","ns":436638349075500,"task":1,"reason":"no_confirmed_input_or_unresolved_failure"}
+{"event":"task_result","ns":436638349750166,"task":1,"status":"unavailable"}

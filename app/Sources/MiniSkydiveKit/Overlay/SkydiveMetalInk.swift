@@ -1,3 +1,4 @@
+// Modified for the MiniSkydive local EfficientStream fork.
 import AppKit
 import MetalKit
 import simd
@@ -75,8 +76,10 @@ private enum Spline {
         let ab = sqrt(max(0.0001, simd_distance(a, b)))
         let bc = sqrt(max(0.0001, simd_distance(b, c)))
         let cd = sqrt(max(0.0001, simd_distance(c, d)))
-        let m = bc * ((b - a) / ab - (c - a) / (ab + bc)) + (c - b)
-        let n = bc * ((d - c) / cd - (d - b) / (bc + cd)) + (c - b)
+        let first: XY = (b - a) / ab
+        let last: XY = (d - c) / cd
+        let m: XY = (first - (c - a) / (ab + bc)) * bc + (c - b)
+        let n: XY = (last - (d - b) / (bc + cd)) * bc + (c - b)
         // A broad wash tolerates longer chords. Limit overdraw for wide
         // brushes, while keeping several samples even on tight bends.
         let step = min(36, max(3, diameter * 0.105))

@@ -1,3 +1,4 @@
+// Modified for the MiniSkydive local EfficientStream fork.
 import AppKit
 import MiniSkydiveKit
 import SwiftUI
@@ -151,7 +152,7 @@ struct FloatingCompanionView: View {
             let busy = vm.activeTask != nil || vm.phase == .working
             let word = vm.phaseLabel.trimmingCharacters(in: .whitespacesAndNewlines)
             if !vm.liveEnabled && !busy {
-                return ("PAUSED", MSDesign.amber, false)
+                return ("0.8B", MSDesign.emerald, false)
             }
             let lower = word.lowercased()
             if lower.contains("plan") || lower.contains("think") {
@@ -218,7 +219,7 @@ struct FloatingCompanionView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help(vm.liveEnabled ? "Click to pause 24/7 voice & vision (⌃Space)" : "Click to start 24/7 voice & vision (⌃Space)")
+            .help(vm.liveEnabled ? "Click to pause microphone (⌃Space)" : "Click to start microphone (⌃Space)")
 
             // Center: Direct inline prompt input
             TextField(info.busy ? "Ask MiniSkydive…" : "Ask MiniSkydive, or just speak…", text: $vm.draftText)
@@ -272,11 +273,8 @@ struct FloatingCompanionView: View {
                 ) {
                     drawer = (drawer == .ink) ? .none : .ink
                 }
-                barIconButton("key.horizontal", active: drawer == .api, help: "API URL, Model & Token") {
+                barIconButton("cpu", active: drawer == .api, help: "EfficientStream 0.8B") {
                     drawer = (drawer == .api) ? .none : .api
-                    if drawer == .api {
-                        Task { await vm.syncConfigFromBackend() }
-                    }
                 }
                 barIconButton("list.bullet.rectangle", active: drawer == .activity, help: "Active & Recent Runs") {
                     drawer = (drawer == .activity) ? .none : .activity
@@ -330,10 +328,6 @@ struct FloatingCompanionView: View {
                 .foregroundStyle(.primary)
                 .lineLimit(2)
             Spacer()
-            Button("Reconnect") {
-                vm.bootAndConnect()
-            }
-            .buttonStyle(MSSecondaryButtonStyle())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -398,10 +392,6 @@ struct FloatingCompanionView: View {
                     }
                 }
                 .buttonStyle(MSSecondaryButtonStyle())
-                Button("Relaunch") {
-                    vm.relaunchApp()
-                }
-                .buttonStyle(MSPrimaryButtonStyle())
             }
             Button {
                 vm.dismissPermissionBanner()
@@ -540,132 +530,10 @@ struct FloatingCompanionView: View {
     // MARK: - API & Model Quick Drawer
 
     private var apiDrawerCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("OPEN API CONFIGURATION")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(MSDesign.indigo)
-                Spacer()
-                if let banner = vm.configBanner {
-                    Text(banner)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(banner.hasPrefix("Saved") ? MSDesign.emerald : MSDesign.rose)
-                }
-                Button { drawer = .none } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 4)
-            }
-
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                GridRow {
-                    Text("LLM URL").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    TextField("https://api.example.com/v1", text: $vm.llmBaseURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11.5, design: .monospaced))
-                }
-                GridRow {
-                    Text("Model").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    TextField("your-vision-model", text: $vm.llmModel)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11.5, design: .monospaced))
-                }
-                GridRow {
-                    Text("LLM Key").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        SecureField(vm.hasSavedLLMToken ? "Saved (enter to replace)" : "sk-...", text: $vm.llmTokenInput)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                        if vm.hasSavedLLMToken {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(MSDesign.emerald)
-                            Button("Clear") { vm.applyConfig(clearLLMToken: true) }
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-
-            Divider().opacity(0.35)
-
-            HStack {
-                Text("SPEECH / ASR")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: $vm.asrMode) {
-                    Text("Built-in Local").tag("local")
-                    Text("Remote API").tag("http")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 196)
-            }
-
-            if vm.asrMode == "local" {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(MSDesign.emerald)
-                    Text("On-device speech recognition")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    GridRow {
-                        Text("ASR URL").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("https://api.siliconflow.cn/v1/audio/transcriptions", text: $vm.asrEndpoint)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    }
-                    GridRow {
-                        Text("ASR Model").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("FunAudioLLM/SenseVoiceSmall", text: $vm.asrModel)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    }
-                    GridRow {
-                        Text("ASR Key").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            SecureField(vm.hasSavedASRToken ? "Saved (enter to replace)" : "sk-...", text: $vm.asrTokenInput)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11.5, design: .monospaced))
-                            if vm.hasSavedASRToken {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(MSDesign.emerald)
-                                Button("Clear") { vm.applyConfig(clearASRToken: true) }
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-
-            HStack {
-                Button("All Settings...") { drawer = .none; openSettings() }
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary).buttonStyle(.plain)
-                Spacer()
-                Button(vm.isSavingConfig ? "Applying…" : "Save & Apply") {
-                    vm.applyConfig()
-                }
-                .buttonStyle(MSPrimaryButtonStyle())
-                .disabled(vm.isSavingConfig)
-            }
-        }
-        .padding(14)
-        .frame(width: barWidth)
-        .background(drawerSurface(stroke: MSDesign.indigo.opacity(0.58)))
+        StreamDetails(vm: vm)
+            .padding(14)
+            .frame(width: barWidth)
+            .background(drawerSurface(stroke: MSDesign.indigo.opacity(0.58)))
     }
 
     // MARK: - Activity & Recent Runs Drawer

@@ -1,3 +1,5 @@
+> **macOS EfficientStream experiment** · [Setup and usage](STREAM.md) · [Measurements](experiments/RESULTS.md). Build this branch from source. The upstream downloads and setup below describe the original release.
+
 <div align="center">
   <a href="https://miniskydive.github.io"><img src="assets/banner.png" width="100%" alt="MiniSkydive — An Open-Source Exploration of OpenAI's Skydive" /></a>
   <p><strong>You Speak, I Act</strong> — An open-source Skydive style desktop agent</p>

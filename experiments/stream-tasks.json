@@ -1,0 +1,4 @@
+[
+  {"id":"restrictions","path":"/help/covid","goal":"Show the Travel Restrictions category of the FAQs. Do not open any answer, follow links or contact support.","target":"Travel Restrictions"},
+  {"id":"locations","path":"/careers","goal":"Open the All Locations dropdown so I can see possible work locations. Leave the department and keyword alone. Do not submit a search.","target":"All Locations"}
+]

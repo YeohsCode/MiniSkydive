@@ -1,7 +1,8 @@
+// Modified for the MiniSkydive local EfficientStream fork.
 import AVFoundation
 import Foundation
 
-/// Clean-room AVAudioEngine microphone streamer outputting 24 kHz mono PCM16 chunks
+/// Clean-room AVAudioEngine microphone streamer outputting 16 kHz mono PCM16 chunks
 /// with macOS hardware Acoustic Echo Cancellation (AEC), automatic raw-mic fallback
 /// when virtual audio devices silence VoiceProcessingIO, and route-change auto-recovery.
 public final class MicCaptureEngine {
@@ -38,7 +39,7 @@ public final class MicCaptureEngine {
     public init() {
         self.targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
-            sampleRate: 24_000,
+            sampleRate: 16_000,
             channels: 1,
             interleaved: true
         )!

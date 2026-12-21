@@ -1,0 +1,67 @@
+{
+  "efficientstream-mlx": {
+    "repo": "ahmedheakl/EfficientStream-0.8B",
+    "revision": "a21fc245c09b9f65e466e5d7b9c08e86eb57f6e1",
+    "license": "mit",
+    "files": {
+      "chat_template.jinja": [
+        5292,
+        "124386803f142761528f710e77ae483f5f8c4fc4"
+      ],
+      "chat_template.json": [
+        5502,
+        "e49e75bdda104c8de941eb20e0b3765184fb27bc"
+      ],
+      "config.json": [
+        2711,
+        "06f5209713b8a2957ae8d941ad72c0452d1936d2"
+      ],
+      "generation_config.json": [
+        163,
+        "789a96b6215367bf18147230ea1a12c00cbe5e81"
+      ],
+      "model.safetensors": [
+        1706030528,
+        "bbadf74723512d665787ff301bb4e62017095293182b7ebcd47665c94f8ee202"
+      ],
+      "processor_config.json": [
+        1220,
+        "43c4343ec493f200e452f87a7c6649ecdfcce1ac"
+      ],
+      "tokenizer.json": [
+        19990261,
+        "fd07a7df7b4ae190e8792e6a0affcd9610a77d594f871f506267e392c82a32d5"
+      ],
+      "tokenizer_config.json": [
+        1164,
+        "875b7b0a3aabbd4e5e2888802dfbd5624a4a2060"
+      ]
+    }
+  },
+  "silero-vad": {
+    "repo": "deepghs/silero-vad-onnx",
+    "revision": "193243f7d961b15e6de789d3f90cb0ee867e7b62",
+    "fetch_only": true,
+    "files": {
+      "silero_vad.onnx": [
+        2327524,
+        "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"
+      ]
+    }
+  },
+  "sensevoice-int8": {
+    "repo": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+    "revision": "2365baeacb507f821a0c8120fcee3d484dba7a07",
+    "fetch_only": true,
+    "files": {
+      "model.int8.onnx": [
+        239233841,
+        "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+      ],
+      "tokens.txt": [
+        315894,
+        "2cfc92fc2ff26aaa690b7c01fd96b41109413881"
+      ]
+    }
+  }
+}

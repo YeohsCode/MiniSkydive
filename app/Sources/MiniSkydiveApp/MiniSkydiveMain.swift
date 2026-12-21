@@ -1,3 +1,4 @@
+// Modified for the MiniSkydive local EfficientStream fork.
 import AppKit
 import Combine
 import MiniSkydiveKit
@@ -180,7 +181,7 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "Settings & API…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: "Stream settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
@@ -332,6 +333,10 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct MiniSkydiveEntrypoint {
     static func main() {
+        guard ProcessInfo.processInfo.environment["MINISKYDIVE_WINDOW"] != nil else {
+            FileHandle.standardError.write(Data("Launch with ./start_stream.sh --window ID\n".utf8))
+            exit(2)
+        }
         let app = NSApplication.shared
         let delegate = MiniSkydiveAppDelegate()
         app.delegate = delegate

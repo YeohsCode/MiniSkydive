@@ -1,3 +1,5 @@
+> **macOS 本地 0.8B 实验分支** · [安装与启动](STREAM.md) · [实测结果](experiments/RESULTS.md)。本分支请从源码构建。下方安装包和安装步骤属于上游原版。
+
 <div align="center">
   <a href="https://miniskydive.github.io"><img src="assets/banner.png" width="100%" alt="MiniSkydive — 对 OpenAI Skydive 的开源探索" /></a>
   <p><strong>You Speak, I Act</strong> — 开源的 Skydive 风格桌面 Agent</p>

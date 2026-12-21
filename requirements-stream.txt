@@ -1,0 +1,13 @@
+# Python 3.12 / Apple Silicon
+mlx==0.32.4
+mlx-vlm==0.8.5
+transformers==5.27.1
+tokenizers==0.23.3
+numpy==2.5.5
+pillow==13.0.0
+sherpa-onnx==1.13.8
+pyobjc-framework-ScreenCaptureKit==13.1
+pyobjc-framework-Quartz==13.1
+pyobjc-framework-CoreMedia==13.1
+pyobjc-framework-ApplicationServices==13.1
+pyobjc-framework-Cocoa==13.1
