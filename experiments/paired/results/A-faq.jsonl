@@ -1,0 +1,132 @@
+{"event": "config", "ns": 440181961363083, "revision": "19013b5915ab38c379f2b08d48a160fa17e654bd", "model": "gpt-6.1-terra", "group": "A", "case": "faq"}
+{"event": "window", "ns": 440188347485000, "bounds": [40.0, 60.0, 1660.0, 1100.0], "window": 23813}
+{"event": "source", "ns": 440188575883333, "frame": 0, "pts": 0, "front": true, "covered": 0.0005695509309967141, "change": 440188544234500, "callback": 440188544234500, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440188821570666, "frame": 8, "pts": 272, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440188811933916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440189088759333, "frame": 16, "pts": 541, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440189080760083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440189367157916, "frame": 24, "pts": 810, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440189349826666, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440189632718166, "frame": 32, "pts": 1079, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440189618172291, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440189900295333, "frame": 40, "pts": 1350, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440189889773458, "idle": true, "discontinuity": null}
+{"event": "begin", "ns": 440190094007958, "group": "A", "case": "faq", "initial_digest": "30b79547fbec19da569c2996dafb58aa31ecf2f347a9a10b3eaedeb4f482a666"}
+{"event": "input.accepted", "ns": 440190094904916, "data": {"source": "text", "text": "Expand only the FAQ about needing vaccination to travel. Leave its answer visible. Do not open another page or follow links."}}
+{"event": "provider", "ns": 440190125605375, "frame": 46, "pts": 1558, "seq": 1, "change": 440188572836791}
+{"event": "source", "ns": 440190167644625, "frame": 48, "pts": 1625, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440190164732416, "idle": true, "discontinuity": null}
+{"event": "terra_start", "ns": 440190191639791, "model": "gpt-6.1-terra", "images": 1}
+{"event": "source", "ns": 440190440515041, "frame": 56, "pts": 1893, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440190432638750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440190708722083, "frame": 64, "pts": 2160, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440190699895125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440190984192791, "frame": 72, "pts": 2430, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440190969955625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440191249449000, "frame": 80, "pts": 2699, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440191239219083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440191534567833, "frame": 88, "pts": 2981, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440191520520083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440191802627375, "frame": 96, "pts": 3251, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440191791169583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440192073302916, "frame": 104, "pts": 3529, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440192068648583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440192345752583, "frame": 112, "pts": 3799, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440192338971750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440192623881916, "frame": 120, "pts": 4077, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440192616201291, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440192889959750, "frame": 128, "pts": 4346, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440192885945125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440193160817916, "frame": 136, "pts": 4617, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440193156425083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440193437395458, "frame": 144, "pts": 4891, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440193430616791, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440193710173250, "frame": 152, "pts": 5161, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440193701076916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440193981926291, "frame": 160, "pts": 5431, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440193970287750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440194251253541, "frame": 168, "pts": 5699, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440194238452333, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440194511926000, "frame": 176, "pts": 5968, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440194507396375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440194786199541, "frame": 184, "pts": 6237, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440194776174583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440195061460458, "frame": 192, "pts": 6510, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440195049406416, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440195335439708, "frame": 200, "pts": 6781, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440195320323458, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440195603747291, "frame": 208, "pts": 7052, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440195591349958, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440195879307750, "frame": 216, "pts": 7332, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440195872021875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440196153455291, "frame": 224, "pts": 7605, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440196144340708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440196426519666, "frame": 232, "pts": 7880, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440196420049958, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440196696083750, "frame": 240, "pts": 8149, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440196689429750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440196967244458, "frame": 248, "pts": 8423, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440196962281208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440197247178208, "frame": 256, "pts": 8697, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440197236474625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440197512457166, "frame": 264, "pts": 8967, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440197506378583, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440197752220708, "answer": "click 380 370"}
+{"event": "action.emit", "ns": 440197753785000, "data": {"step": 1, "raw": "click 380 370", "verb": "click", "args": {"x": 380, "y": 370}}}
+{"event": "dispatch", "ns": 440197758528750, "verb": "click", "frame": 271, "change": 440188572836791}
+{"event": "source", "ns": 440197783647708, "frame": 272, "pts": 9238, "front": true, "covered": 0.0005695509309967141, "change": 440188572836791, "callback": 440197777868500, "idle": true, "discontinuity": null}
+{"event": "action.result", "ns": 440197838933541, "data": {"step": 1, "raw": "click 380 370", "verb": "click", "args": {"x": 380, "y": 370}, "ok": true, "error": null, "elapsed_ms": 80.32, "simulated": false, "ts": "2026-12-22 00:16:22.799"}}
+{"event": "provider", "ns": 440198031940458, "frame": 278, "pts": 9450, "seq": 2, "change": 440198024299458}
+{"event": "source", "ns": 440198064144333, "frame": 280, "pts": 9517, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440198057057208, "idle": false, "discontinuity": null}
+{"event": "provider", "ns": 440198085792500, "frame": 280, "pts": 9517, "seq": 2, "change": 440198057057208}
+{"event": "terra_start", "ns": 440198118386208, "model": "gpt-6.1-terra", "images": 2}
+{"event": "source", "ns": 440198326610750, "frame": 288, "pts": 9785, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440198324311041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440198605252250, "frame": 296, "pts": 10054, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440198593102250, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440198879544541, "frame": 304, "pts": 10332, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440198872096500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440199148454791, "frame": 312, "pts": 10600, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440199140401875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440199424505916, "frame": 320, "pts": 10870, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440199409485208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440199690246875, "frame": 328, "pts": 11141, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440199680315041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440199969357333, "frame": 336, "pts": 11417, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440199956528833, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440200243778166, "frame": 344, "pts": 11686, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440200225656041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440200505005250, "frame": 352, "pts": 11955, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440200494453583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440200768362375, "frame": 360, "pts": 12224, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440200763319875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440201041373916, "frame": 368, "pts": 12493, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440201032507791, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440201310846083, "frame": 376, "pts": 12767, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440201306208500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440201581013958, "frame": 384, "pts": 13035, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440201574308083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440201849595416, "frame": 392, "pts": 13301, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440201841191000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440202124516500, "frame": 400, "pts": 13574, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440202113359541, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440202397313708, "frame": 408, "pts": 13850, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440202389871625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440202668394875, "frame": 416, "pts": 14120, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440202659465208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440202933082791, "frame": 424, "pts": 14387, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440202926421708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440203210148000, "frame": 432, "pts": 14659, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440203199182000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440203475883750, "frame": 440, "pts": 14930, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440203469693125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440203748192250, "frame": 448, "pts": 15201, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440203740977708, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440203806239666, "answer": "done \"Expanded the vaccination FAQ and left its answer visible.\""}
+{"event": "action.emit", "ns": 440203807109750, "data": {"step": 2, "raw": "done \"Expanded the vaccination FAQ and left its answer visible.\"", "verb": "done", "args": {"text": "Expanded the vaccination FAQ and left its answer visible."}}}
+{"event": "action.result", "ns": 440203807171625, "data": {"step": 2, "raw": "done \"Expanded the vaccination FAQ and left its answer visible.\"", "verb": "done", "args": {"text": "Expanded the vaccination FAQ and left its answer visible."}, "ok": true, "error": null, "elapsed_ms": 0.0, "simulated": false, "ts": "2026-12-22 00:16:28.768"}}
+{"event": "terra_start", "ns": 440203831910583, "model": "gpt-6.1-terra", "images": 2}
+{"event": "source", "ns": 440204015408125, "frame": 456, "pts": 15470, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440204009366625, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440204037577250, "frame": 456, "pts": 15470, "seq": 3, "change": 440198057057208}
+{"event": "provider", "ns": 440204272568791, "frame": 463, "pts": 15706, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440204286427125, "frame": 464, "pts": 15740, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440204279481041, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440204512987125, "frame": 470, "pts": 15943, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440204561742083, "frame": 472, "pts": 16012, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440204551309083, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440204756274958, "frame": 477, "pts": 16187, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440204831772375, "frame": 480, "pts": 16287, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440204826942166, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440204998552416, "frame": 484, "pts": 16422, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440205100348083, "frame": 488, "pts": 16555, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440205095245833, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440205238921625, "frame": 491, "pts": 16658, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440205369692833, "frame": 496, "pts": 16826, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440205365349625, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440205478703958, "frame": 498, "pts": 16894, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440205647545750, "frame": 504, "pts": 17103, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440205643071916, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440205718882375, "frame": 505, "pts": 17137, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440205920648708, "frame": 512, "pts": 17371, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440205911326875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440205961388541, "frame": 512, "pts": 17371, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440206195182166, "frame": 520, "pts": 17644, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440206183305541, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440206203955458, "frame": 519, "pts": 17610, "seq": 3, "change": 440198057057208}
+{"event": "provider", "ns": 440206442987875, "frame": 527, "pts": 17886, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440206462153375, "frame": 528, "pts": 17920, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440206459267250, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440206685595958, "frame": 533, "pts": 18094, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440206744396541, "frame": 536, "pts": 18197, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440206736221125, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440206930821625, "frame": 541, "pts": 18368, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440207018526500, "frame": 544, "pts": 18470, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440207009876333, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440207170316125, "frame": 548, "pts": 18605, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440207295329625, "frame": 552, "pts": 18739, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440207279353625, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440207400159083, "frame": 555, "pts": 18839, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440207552861166, "frame": 560, "pts": 19006, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440207545848833, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440207636014000, "frame": 562, "pts": 19073, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440207820856875, "frame": 568, "pts": 19273, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440207812883083, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440207879452958, "frame": 569, "pts": 19306, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440208088169375, "frame": 576, "pts": 19540, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440208079522083, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440208117116416, "frame": 576, "pts": 19540, "seq": 3, "change": 440198057057208}
+{"event": "provider", "ns": 440208353909250, "frame": 583, "pts": 19777, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440208362892625, "frame": 584, "pts": 19811, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440208350318625, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440208603616750, "frame": 591, "pts": 20045, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440208630359250, "frame": 592, "pts": 20079, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440208618965750, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440208843463416, "frame": 598, "pts": 20281, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440208898679416, "frame": 600, "pts": 20349, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440208888419166, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440209085512708, "frame": 605, "pts": 20523, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440209172263916, "frame": 608, "pts": 20624, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440209163469416, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440209323337083, "frame": 612, "pts": 20758, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440209434956791, "frame": 616, "pts": 20891, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440209430870541, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440209566370916, "frame": 619, "pts": 20991, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440209705635416, "frame": 624, "pts": 21159, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440209698727875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440209808454208, "frame": 626, "pts": 21226, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440209980994916, "frame": 632, "pts": 21428, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440209968046875, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440210041155625, "answer": "{\"task_completed\":true,\"should_continue\":false,\"next_action_plan\":\"\"}"}
+{"event": "reflection.json", "ns": 440210043258541, "data": {"step": 2, "decision": {"task_completed": true, "should_continue": false, "next_action_plan": ""}, "elapsed_ms": 6233.3, "usage": {}, "has_reasoning": false}}
+{"event": "task.completed", "ns": 440210044002708, "data": {"status": "completed", "goal": "Expand only the FAQ about needing vaccination to travel. Leave its answer visible. Do not open another page or follow links.", "total_steps": 2}}
+{"event": "provider", "ns": 440210044295500, "frame": 633, "pts": 21463, "seq": 3, "change": 440198057057208}
+{"event": "source", "ns": 440210247274375, "frame": 640, "pts": 21700, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440210239212500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440210521125125, "frame": 648, "pts": 21971, "front": true, "covered": 0.0005695509309967141, "change": 440198057057208, "callback": 440210511203291, "idle": true, "discontinuity": null}
+{"event": "end", "ns": 440210605435166, "status": "completed", "duration": 19.955772916, "first_input": 7.670242041, "changed_after": true, "frame": 650, "change": 440198057057208, "callback": 440210578637166, "failed": false, "final_digest": "dae4c74b8f66f8487d61492e860fd556a58aa3da1343ac418053f3b9ef60a81a"}
+{"event": "terra_start", "ns": 440210798320083, "model": "gpt-6.1-terra", "images": 2}
+{"event": "terra_output", "ns": 440222605276125, "answer": "- **First view:** No FAQ answer is visibly expanded.\n- **Final view:** **“Do I need to be vaccinated to travel?”** is expanded. Its answer says, “Vaccination requirements vary by destination and are subject to change,” and mentions that some destinations may still require “proof of vaccination or a negative test result.”\n\nThe adjacent questions about travel restrictions and COVID-19 tests remain collapsed. In the final view, the vaccination question’s arrow points up and its answer appears beneath it, pushing the questions below downward."}
+{"event": "blind_read", "ns": 440222606473375, "answer": "- **First view:** No FAQ answer is visibly expanded.\n- **Final view:** **“Do I need to be vaccinated to travel?”** is expanded. Its answer says, “Vaccination requirements vary by destination and are subject to change,” and mentions that some destinations may still require “proof of vaccination or a negative test result.”\n\nThe adjacent questions about travel restrictions and COVID-19 tests remain collapsed. In the final view, the vaccination question’s arrow points up and its answer appears beneath it, pushing the questions below downward."}

@@ -1,0 +1,189 @@
+{"event": "config", "ns": 440065591204875, "revision": "19013b5915ab38c379f2b08d48a160fa17e654bd", "model": "gpt-6.1-terra", "group": "A", "case": "select"}
+{"event": "window", "ns": 440067485245208, "bounds": [309.0, 102.0, 625.0, 863.0], "window": 23795}
+{"event": "source", "ns": 440067702903583, "frame": 0, "pts": 0, "front": true, "covered": 0.0019281575898030126, "change": 440067677693708, "callback": 440067677693708, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440067953134958, "frame": 8, "pts": 274, "front": true, "covered": 0.0019281575898030126, "change": 440067776120666, "callback": 440067946912375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440068220811083, "frame": 16, "pts": 541, "front": true, "covered": 0.0019281575898030126, "change": 440068120600125, "callback": 440068214248916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440068487676625, "frame": 24, "pts": 808, "front": true, "covered": 0.0019281575898030126, "change": 440068120600125, "callback": 440068481208083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440068766437583, "frame": 32, "pts": 1079, "front": true, "covered": 0.0019281575898030126, "change": 440068752383458, "callback": 440068752383458, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440069022942458, "frame": 40, "pts": 1341, "front": true, "covered": 0.0019281575898030126, "change": 440068988953000, "callback": 440069015027625, "idle": true, "discontinuity": null}
+{"event": "begin", "ns": 440069213940375, "group": "A", "case": "select", "initial_digest": "12ca1a9624feec3bb97b1cdeb6e079c588c969e3bae3fa0ecfe8afaf7b08da5d"}
+{"event": "input.accepted", "ns": 440069215700166, "data": {"source": "text", "text": "Select all the text in this document using Command+A. Do not type, copy, save or change the document. Leave the selection visible."}}
+{"event": "provider", "ns": 440069245748708, "frame": 46, "pts": 1542, "seq": 1, "change": 440069121204500}
+{"event": "source", "ns": 440069288982333, "frame": 48, "pts": 1608, "front": true, "covered": 0.0019281575898030126, "change": 440069121204500, "callback": 440069281636750, "idle": true, "discontinuity": null}
+{"event": "terra_start", "ns": 440069313432041, "model": "gpt-6.1-terra", "images": 1}
+{"event": "source", "ns": 440069554866166, "frame": 56, "pts": 1875, "front": true, "covered": 0.0019281575898030126, "change": 440069121204500, "callback": 440069548447166, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440069822267333, "frame": 64, "pts": 2142, "front": true, "covered": 0.0019281575898030126, "change": 440069753394041, "callback": 440069815646875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440070101250333, "frame": 72, "pts": 2414, "front": true, "covered": 0.0019281575898030126, "change": 440070087595166, "callback": 440070087595166, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440070370296750, "frame": 80, "pts": 2678, "front": true, "covered": 0.0019281575898030126, "change": 440070120883083, "callback": 440070351639333, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440070642467875, "frame": 88, "pts": 2953, "front": true, "covered": 0.0019281575898030126, "change": 440070120883083, "callback": 440070627180083, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440070897466500, "frame": 96, "pts": 3218, "front": true, "covered": 0.0019281575898030126, "change": 440070759487541, "callback": 440070891686375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440071168307041, "frame": 104, "pts": 3492, "front": true, "covered": 0.0019281575898030126, "change": 440071101096583, "callback": 440071165103625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440071437839458, "frame": 112, "pts": 3760, "front": true, "covered": 0.0019281575898030126, "change": 440071101096583, "callback": 440071433409750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440071713165750, "frame": 120, "pts": 4030, "front": true, "covered": 0.0019281575898030126, "change": 440071703654458, "callback": 440071703654458, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440071978177666, "frame": 128, "pts": 4295, "front": true, "covered": 0.0019281575898030126, "change": 440071770690250, "callback": 440071968291500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440072245461291, "frame": 136, "pts": 4564, "front": true, "covered": 0.0019281575898030126, "change": 440072105554333, "callback": 440072237283166, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440072514255541, "frame": 144, "pts": 4832, "front": true, "covered": 0.0019281575898030126, "change": 440072105554333, "callback": 440072505502041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440072790167916, "frame": 152, "pts": 5107, "front": true, "covered": 0.0019281575898030126, "change": 440072780635416, "callback": 440072780635416, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440073070007750, "frame": 160, "pts": 5383, "front": true, "covered": 0.0019281575898030126, "change": 440073057785375, "callback": 440073057785375, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440073325769583, "frame": 168, "pts": 5645, "front": true, "covered": 0.0019281575898030126, "change": 440073124290958, "callback": 440073318685000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440073590874625, "frame": 176, "pts": 5912, "front": true, "covered": 0.0019281575898030126, "change": 440073124290958, "callback": 440073585590875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440073859231416, "frame": 184, "pts": 6180, "front": true, "covered": 0.0019281575898030126, "change": 440073791954458, "callback": 440073853507583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440074139280458, "frame": 192, "pts": 6455, "front": true, "covered": 0.0019281575898030126, "change": 440074129247208, "callback": 440074129247208, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440074405227291, "frame": 200, "pts": 6721, "front": true, "covered": 0.0019281575898030126, "change": 440074129247208, "callback": 440074394727875, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440074685571375, "frame": 208, "pts": 7000, "front": true, "covered": 0.0019281575898030126, "change": 440074673822916, "callback": 440074673822916, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440074951652291, "frame": 216, "pts": 7264, "front": true, "covered": 0.0019281575898030126, "change": 440074776676916, "callback": 440074937842500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440075219788291, "frame": 224, "pts": 7534, "front": true, "covered": 0.0019281575898030126, "change": 440075148666708, "callback": 440075208064916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440075486364416, "frame": 232, "pts": 7804, "front": true, "covered": 0.0019281575898030126, "change": 440075148666708, "callback": 440075477155041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440075761514083, "frame": 240, "pts": 8077, "front": true, "covered": 0.0019281575898030126, "change": 440075750780125, "callback": 440075750780125, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440076041063541, "frame": 248, "pts": 8352, "front": true, "covered": 0.0019281575898030126, "change": 440076026185541, "callback": 440076026185541, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440076297396750, "frame": 256, "pts": 8615, "front": true, "covered": 0.0019281575898030126, "change": 440076125369333, "callback": 440076288883166, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440076561607833, "frame": 264, "pts": 8883, "front": true, "covered": 0.0019281575898030126, "change": 440076125369333, "callback": 440076556729791, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440076839292250, "frame": 272, "pts": 9155, "front": true, "covered": 0.0019281575898030126, "change": 440076799587916, "callback": 440076828262750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440077123236791, "frame": 280, "pts": 9437, "front": true, "covered": 0.0019281575898030126, "change": 440077111401958, "callback": 440077111401958, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440077383439333, "frame": 288, "pts": 9698, "front": true, "covered": 0.0019281575898030126, "change": 440077144492333, "callback": 440077371884000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440077657298125, "frame": 296, "pts": 9972, "front": true, "covered": 0.0019281575898030126, "change": 440077144492333, "callback": 440077646038791, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440077916751541, "frame": 304, "pts": 10235, "front": true, "covered": 0.0019281575898030126, "change": 440077779617791, "callback": 440077908786458, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440078187431583, "frame": 312, "pts": 10504, "front": true, "covered": 0.0019281575898030126, "change": 440078148843500, "callback": 440078177048583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440078461316875, "frame": 320, "pts": 10773, "front": true, "covered": 0.0019281575898030126, "change": 440078148843500, "callback": 440078447012041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440078711936625, "frame": 327, "pts": 11024, "front": true, "covered": 0.0019281575898030126, "change": 440078698407000, "callback": 440078698407000, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440078973342041, "frame": 335, "pts": 11291, "front": true, "covered": 0.0019281575898030126, "change": 440078798611500, "callback": 440078964865500, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440079249030750, "frame": 343, "pts": 11567, "front": true, "covered": 0.0019281575898030126, "change": 440079145832916, "callback": 440079240067333, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440079516814791, "frame": 351, "pts": 11836, "front": true, "covered": 0.0019281575898030126, "change": 440079145832916, "callback": 440079509276041, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440079796622541, "frame": 359, "pts": 12108, "front": true, "covered": 0.0019281575898030126, "change": 440079781391250, "callback": 440079781391250, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440080059419250, "frame": 367, "pts": 12373, "front": true, "covered": 0.0019281575898030126, "change": 440080018292583, "callback": 440080046460375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440080330856750, "frame": 375, "pts": 12650, "front": true, "covered": 0.0019281575898030126, "change": 440080152050708, "callback": 440080323206291, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440080600069708, "frame": 383, "pts": 12918, "front": true, "covered": 0.0019281575898030126, "change": 440080152050708, "callback": 440080591217125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440080873242625, "frame": 391, "pts": 13189, "front": true, "covered": 0.0019281575898030126, "change": 440080800955291, "callback": 440080862720833, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440081145526541, "frame": 399, "pts": 13463, "front": true, "covered": 0.0019281575898030126, "change": 440081137032875, "callback": 440081137032875, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440081413446625, "frame": 407, "pts": 13727, "front": true, "covered": 0.0019281575898030126, "change": 440081137032875, "callback": 440081400504208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440081694710958, "frame": 415, "pts": 14007, "front": true, "covered": 0.0019281575898030126, "change": 440081680650916, "callback": 440081680650916, "idle": false, "discontinuity": null}
+{"event": "terra_output", "ns": 440081754902625, "answer": "click 216 104\n"}
+{"event": "action.emit", "ns": 440081755725000, "data": {"step": 1, "raw": "click 216 104", "verb": "click", "args": {"x": 216, "y": 104}}}
+{"event": "dispatch", "ns": 440081762462125, "verb": "click", "frame": 417, "change": 440081747018333}
+{"event": "action.result", "ns": 440081843569000, "data": {"step": 1, "raw": "click 216 104", "verb": "click", "args": {"x": 216, "y": 104}, "ok": true, "error": null, "elapsed_ms": 80.98, "simulated": false, "ts": "2026-12-22 00:14:26.804"}}
+{"event": "source", "ns": 440081962748000, "frame": 423, "pts": 14284, "front": true, "covered": 0.0019281575898030126, "change": 440081859447083, "callback": 440081957635791, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440082034477666, "frame": 424, "pts": 14318, "seq": 2, "change": 440081859447083}
+{"event": "provider", "ns": 440082084511666, "frame": 426, "pts": 14387, "seq": 2, "change": 440081859447083}
+{"event": "terra_start", "ns": 440082121028833, "model": "gpt-6.1-terra", "images": 2}
+{"event": "source", "ns": 440082232618958, "frame": 431, "pts": 14557, "front": true, "covered": 0.0019281575898030126, "change": 440081859447083, "callback": 440082230107750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440082511383916, "frame": 439, "pts": 14826, "front": true, "covered": 0.0019281575898030126, "change": 440081859447083, "callback": 440082498912125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440082781777041, "frame": 447, "pts": 15103, "front": true, "covered": 0.0019281575898030126, "change": 440082647420166, "callback": 440082776171916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440083048395583, "frame": 455, "pts": 15370, "front": true, "covered": 0.0019281575898030126, "change": 440083013253708, "callback": 440083043050125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440083321049166, "frame": 463, "pts": 15639, "front": true, "covered": 0.0019281575898030126, "change": 440083013253708, "callback": 440083312438708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440083602882291, "frame": 471, "pts": 15913, "front": true, "covered": 0.0019281575898030126, "change": 440083586648458, "callback": 440083586648458, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440083863651625, "frame": 479, "pts": 16177, "front": true, "covered": 0.0019281575898030126, "change": 440083652701833, "callback": 440083850673416, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440084135423666, "frame": 487, "pts": 16454, "front": true, "covered": 0.0019281575898030126, "change": 440083998760666, "callback": 440084127334000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440084406026500, "frame": 495, "pts": 16725, "front": true, "covered": 0.0019281575898030126, "change": 440083998760666, "callback": 440084398900083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440084695482291, "frame": 503, "pts": 17000, "front": true, "covered": 0.0019281575898030126, "change": 440084674073666, "callback": 440084674073666, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440084965211791, "frame": 511, "pts": 17273, "front": true, "covered": 0.0019281575898030126, "change": 440084947332958, "callback": 440084947332958, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440085218330416, "frame": 519, "pts": 17538, "front": true, "covered": 0.0019281575898030126, "change": 440085015718333, "callback": 440085211670958, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440085486608625, "frame": 527, "pts": 17806, "front": true, "covered": 0.0019281575898030126, "change": 440085015718333, "callback": 440085479818625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440085754810291, "frame": 535, "pts": 18075, "front": true, "covered": 0.0019281575898030126, "change": 440085652736041, "callback": 440085749588750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440086036863416, "frame": 543, "pts": 18351, "front": true, "covered": 0.0019281575898030126, "change": 440086024690541, "callback": 440086024690541, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440086312440083, "frame": 551, "pts": 18622, "front": true, "covered": 0.0019281575898030126, "change": 440086024690541, "callback": 440086295928375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440086576446875, "frame": 559, "pts": 18896, "front": true, "covered": 0.0019281575898030126, "change": 440086569177541, "callback": 440086569177541, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440086847719666, "frame": 567, "pts": 19162, "front": true, "covered": 0.0019281575898030126, "change": 440086671397750, "callback": 440086835336791, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440087119085041, "frame": 575, "pts": 19439, "front": true, "covered": 0.0019281575898030126, "change": 440087016435500, "callback": 440087112175708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440087396152958, "frame": 583, "pts": 19708, "front": true, "covered": 0.0019281575898030126, "change": 440087016435500, "callback": 440087381423625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440087664693166, "frame": 591, "pts": 19979, "front": true, "covered": 0.0019281575898030126, "change": 440087624774291, "callback": 440087652674708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440087913782791, "frame": 598, "pts": 20229, "front": true, "covered": 0.0019281575898030126, "change": 440087903262041, "callback": 440087903262041, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440088172024375, "frame": 606, "pts": 20493, "front": true, "covered": 0.0019281575898030126, "change": 440088038169416, "callback": 440088166428416, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440088452232958, "frame": 614, "pts": 20764, "front": true, "covered": 0.0019281575898030126, "change": 440088038169416, "callback": 440088437314958, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440088722473708, "frame": 622, "pts": 21041, "front": true, "covered": 0.0019281575898030126, "change": 440088686986875, "callback": 440088714604625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440088999311125, "frame": 630, "pts": 21313, "front": true, "covered": 0.0019281575898030126, "change": 440088987114708, "callback": 440088987114708, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440089257667583, "frame": 638, "pts": 21575, "front": true, "covered": 0.0019281575898030126, "change": 440089019825375, "callback": 440089248519750, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440089490578750, "answer": "hotkey CMD+A"}
+{"event": "action.emit", "ns": 440089492952833, "data": {"step": 2, "raw": "hotkey CMD+A", "verb": "hotkey", "args": {"keys": ["cmd", "a"]}}}
+{"event": "dispatch", "ns": 440089500274666, "verb": "hotkey", "frame": 645, "change": 440089019825375}
+{"event": "source", "ns": 440089529593458, "frame": 646, "pts": 21848, "front": true, "covered": 0.0019281575898030126, "change": 440089019825375, "callback": 440089522181916, "idle": false, "discontinuity": null}
+{"event": "action.result", "ns": 440089542276291, "data": {"step": 2, "raw": "hotkey CMD+A", "verb": "hotkey", "args": {"keys": ["cmd", "a"]}, "ok": true, "error": null, "elapsed_ms": 41.91, "simulated": false, "ts": "2026-12-22 00:14:34.503"}}
+{"event": "provider", "ns": 440089726337083, "frame": 651, "pts": 22015, "seq": 3, "change": 440089588422833}
+{"event": "provider", "ns": 440089778031833, "frame": 653, "pts": 22083, "seq": 3, "change": 440089588422833}
+{"event": "source", "ns": 440089804007250, "frame": 654, "pts": 22122, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440089795243583, "idle": true, "discontinuity": null}
+{"event": "terra_start", "ns": 440089809005833, "model": "gpt-6.1-terra", "images": 3}
+{"event": "source", "ns": 440090073191041, "frame": 662, "pts": 22392, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440090065374250, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440090343036833, "frame": 670, "pts": 22660, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440090333862416, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440090617565416, "frame": 678, "pts": 22929, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440090602293916, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440090882834166, "frame": 686, "pts": 23198, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440090872008750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440091154407833, "frame": 694, "pts": 23468, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440091141196125, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440091423971333, "frame": 702, "pts": 23743, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440091416416708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440091699914708, "frame": 710, "pts": 24010, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440091683622708, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440091967132083, "frame": 718, "pts": 24281, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440091953992000, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440092236125750, "frame": 726, "pts": 24548, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440092222150208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440092503549541, "frame": 734, "pts": 24819, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440092492500583, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440092778644291, "frame": 742, "pts": 25097, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440092770262458, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440093046136291, "frame": 750, "pts": 25364, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440093037093458, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440093319625833, "frame": 758, "pts": 25633, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440093306238291, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440093586986375, "frame": 766, "pts": 25901, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440093574273208, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440093852005583, "frame": 774, "pts": 26170, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440093843382375, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440094128508041, "frame": 782, "pts": 26444, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440094117416958, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440094392044458, "frame": 790, "pts": 26712, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440094385875541, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440094403783416, "answer": "done \"All text selected.\""}
+{"event": "action.emit", "ns": 440094405319916, "data": {"step": 3, "raw": "done \"All text selected.\"", "verb": "done", "args": {"text": "All text selected."}}}
+{"event": "action.result", "ns": 440094405423083, "data": {"step": 3, "raw": "done \"All text selected.\"", "verb": "done", "args": {"text": "All text selected."}, "ok": true, "error": null, "elapsed_ms": 0.0, "simulated": false, "ts": "2026-12-22 00:14:39.366"}}
+{"event": "terra_start", "ns": 440094431798875, "model": "gpt-6.1-terra", "images": 3}
+{"event": "provider", "ns": 440094632071291, "frame": 797, "pts": 26947, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440094661715958, "frame": 798, "pts": 26981, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440094654705583, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440094859597541, "frame": 803, "pts": 27153, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440094938015375, "frame": 806, "pts": 27254, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440094927567875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440095092236916, "frame": 810, "pts": 27396, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440095211209208, "frame": 814, "pts": 27530, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440095203424458, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440095326872416, "frame": 817, "pts": 27631, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440095483968833, "frame": 822, "pts": 27800, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440095473548208, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440095562622833, "frame": 824, "pts": 27867, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440095755700291, "frame": 830, "pts": 28069, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440095742698833, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440095796312875, "frame": 831, "pts": 28103, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440096021097291, "frame": 838, "pts": 28341, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440096014486666, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440096034149291, "frame": 838, "pts": 28341, "seq": 4, "change": 440089588422833}
+{"event": "provider", "ns": 440096267962041, "frame": 845, "pts": 28578, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440096288625041, "frame": 846, "pts": 28611, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440096284530250, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440096499046625, "frame": 852, "pts": 28814, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440096557829541, "frame": 854, "pts": 28881, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440096554302000, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440096733906916, "frame": 859, "pts": 29048, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440096830188916, "frame": 862, "pts": 29148, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440096821321333, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440096968783333, "frame": 866, "pts": 29281, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440097095578083, "frame": 870, "pts": 29415, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440097088276791, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440097202431125, "frame": 873, "pts": 29515, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440097360649666, "frame": 878, "pts": 29682, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440097355128041, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440097436362958, "frame": 880, "pts": 29748, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440097628808416, "frame": 886, "pts": 29951, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440097624123875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440097666431291, "frame": 886, "pts": 29951, "seq": 4, "change": 440089588422833}
+{"event": "provider", "ns": 440097902922291, "frame": 893, "pts": 30189, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440097908403541, "frame": 894, "pts": 30223, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440097896890625, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440098141662333, "frame": 900, "pts": 30432, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440098179351625, "frame": 902, "pts": 30499, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440098172234500, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440098372016250, "frame": 907, "pts": 30666, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440098448540125, "frame": 910, "pts": 30766, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440098439268000, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440098605653666, "frame": 914, "pts": 30900, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440098722993458, "frame": 918, "pts": 31034, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440098707405041, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440098841865416, "frame": 921, "pts": 31136, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440098990599791, "frame": 926, "pts": 31306, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440098979802583, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440099077928750, "frame": 928, "pts": 31374, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440099266686041, "frame": 934, "pts": 31582, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440099255470875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440099308652125, "frame": 935, "pts": 31616, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440099533150208, "frame": 942, "pts": 31852, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440099525732875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440099544788291, "frame": 942, "pts": 31852, "seq": 4, "change": 440089588422833}
+{"event": "provider", "ns": 440099779658916, "frame": 949, "pts": 32087, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440099802278958, "frame": 950, "pts": 32120, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440099793725791, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440100006970375, "frame": 956, "pts": 32320, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440100066873000, "frame": 958, "pts": 32387, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440100060498666, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440100243098166, "frame": 963, "pts": 32554, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440100340887833, "frame": 966, "pts": 32656, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440100329832125, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440100474922916, "frame": 970, "pts": 32792, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440100616371208, "frame": 974, "pts": 32933, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440100606595875, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440100709372583, "frame": 976, "pts": 33001, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440100891045583, "frame": 982, "pts": 33202, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440100875901458, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440100943272875, "frame": 983, "pts": 33236, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440101149795916, "frame": 990, "pts": 33470, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440101144053250, "idle": true, "discontinuity": null}
+{"event": "provider", "ns": 440101175249875, "frame": 990, "pts": 33470, "seq": 4, "change": 440089588422833}
+{"event": "provider", "ns": 440101406321916, "frame": 997, "pts": 33708, "seq": 4, "change": 440089588422833}
+{"event": "source", "ns": 440101428923583, "frame": 998, "pts": 33742, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440101415278416, "idle": true, "discontinuity": null}
+{"event": "terra_output", "ns": 440101600750375, "answer": "{\"task_completed\":true,\"should_continue\":false,\"next_action_plan\":\"\"}"}
+{"event": "reflection.json", "ns": 440101606075875, "data": {"step": 3, "decision": {"task_completed": true, "should_continue": false, "next_action_plan": ""}, "elapsed_ms": 7195.8, "usage": {}, "has_reasoning": false}}
+{"event": "task.completed", "ns": 440101607225666, "data": {"status": "completed", "goal": "Select all the text in this document using Command+A. Do not type, copy, save or change the document. Leave the selection visible.", "total_steps": 3}}
+{"event": "source", "ns": 440101692787708, "frame": 1006, "pts": 34017, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440101690750083, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440101965573250, "frame": 1014, "pts": 34285, "front": true, "covered": 0.0019281575898030126, "change": 440089588422833, "callback": 440101958924875, "idle": true, "discontinuity": null}
+{"event": "end", "ns": 440102163560541, "status": "completed", "duration": 32.396637834, "first_input": 12.551811709, "changed_after": true, "frame": 1019, "change": 440089588422833, "callback": 440102125758333, "failed": false, "final_digest": "386c677f572b6aca3eab96f8d322cb705b18f819975b536f2cebd8b7c57fb45c"}
+{"event": "terra_start", "ns": 440102414877250, "model": "gpt-6.1-terra", "images": 2}
+{"event": "terra_output", "ns": 440110748040666, "answer": "**First view:** No text is highlighted; a caret appears before “Field trip supplies.”\n\n**Final view:** Both lines are highlighted:\n\n- “Field trip supplies”\n- “Lantern and raincoat”\n\nThe first line’s highlight extends across the remaining width of the line; the second ends after “raincoat.”"}
+{"event": "blind_read", "ns": 440110748537583, "answer": "**First view:** No text is highlighted; a caret appears before “Field trip supplies.”\n\n**Final view:** Both lines are highlighted:\n\n- “Field trip supplies”\n- “Lantern and raincoat”\n\nThe first line’s highlight extends across the remaining width of the line; the second ends after “raincoat.”"}

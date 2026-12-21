@@ -1,0 +1,14 @@
+{"event": "window", "ns": 440503948786500, "bounds": [830.0, 676.0, 198.0, 350.0], "window": 23882}
+{"event": "source", "ns": 440504099409750, "frame": 0, "pts": 0, "front": true, "covered": 0.015007215007215007, "change": 440504074129750, "callback": 440504074129750, "idle": false, "discontinuity": null}
+{"event": "source", "ns": 440504343032416, "frame": 8, "pts": 269, "front": true, "covered": 0.015007215007215007, "change": 440504102834333, "callback": 440504337527666, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440504616521208, "frame": 16, "pts": 540, "front": true, "covered": 0.015007215007215007, "change": 440504102834333, "callback": 440504608899208, "idle": true, "discontinuity": null}
+{"event": "dispatch", "ns": 440504708515083, "verb": "press", "frame": 18, "change": 440504102834333}
+{"event": "source", "ns": 440504892321041, "frame": 24, "pts": 811, "front": true, "covered": 0.015007215007215007, "change": 440504849027000, "callback": 440504879982250, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440505163866375, "frame": 32, "pts": 1087, "front": true, "covered": 0.015007215007215007, "change": 440504952973750, "callback": 440505156201916, "idle": true, "discontinuity": null}
+{"event": "dispatch", "ns": 440505184004708, "verb": "press", "frame": 32, "change": 440504952973750}
+{"event": "source", "ns": 440505432195041, "frame": 40, "pts": 1356, "front": true, "covered": 0.015007215007215007, "change": 440505295342166, "callback": 440505425018166, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440505703850541, "frame": 48, "pts": 1625, "front": true, "covered": 0.015007215007215007, "change": 440505295342166, "callback": 440505694210750, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440505979058375, "frame": 56, "pts": 1895, "front": true, "covered": 0.015007215007215007, "change": 440505295342166, "callback": 440505964226625, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440506251780875, "frame": 64, "pts": 2173, "front": true, "covered": 0.015007215007215007, "change": 440505295342166, "callback": 440506241661541, "idle": true, "discontinuity": null}
+{"event": "source", "ns": 440506517638000, "frame": 72, "pts": 2444, "front": true, "covered": 0.015007215007215007, "change": 440505295342166, "callback": 440506513189958, "idle": true, "discontinuity": null}
+{"event": "prepared", "ns": 440506628741958, "digest": "9d78a2d1acc8478d98719a805f536067204b47988a99e0f6d8c1c6a26a92542f"}
