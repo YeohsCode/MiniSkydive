@@ -1,0 +1,439 @@
+{
+  "release": "osworld-v2.1",
+  "task": "052",
+  "task_sha256": "88c139f58cbfa48c0d0a927e6e4f6c2cf474b97183fa38934e23bd3de8e0dda4",
+  "host_commit": "06b97d6a82dac53119718b7382c56756b9a57994",
+  "host_dirty": true,
+  "host_sha256": "777fa44de5ca69abbf849d6b2af165afb8b57daf822bbceff7f5150c784d1d69",
+  "environment": {
+    "runtime": "happysixd/osworld-docker@sha256:0e6497a9295647cf05bf2b2af522fdd79bdeba2737595259cab310a3bcf6baa9",
+    "provider_mode": "mac-docker-tcg",
+    "size": [
+      1920,
+      1080
+    ],
+    "fps_target": 4,
+    "capture": "display",
+    "web": "localhost:18521",
+    "host": "mac-orbstack-tcg-local",
+    "interface": "upstream-runtime-osworld"
+  },
+  "budget": {
+    "steps": 200,
+    "seconds": 900,
+    "decision_calls": 16
+  },
+  "snapshot": "sha256:14b08aa7ba6c023ecb91d46de8df5de32af4d1d6bd75ea925519caf9677fc8b3",
+  "comparison": {
+    "status": "paired",
+    "interface_order": [
+      "MiniSkydive-A",
+      "MiniSkydive-B"
+    ],
+    "different_interfaces": {},
+    "tasks": 1,
+    "joint_successes": [],
+    "systems": {
+      "MiniSkydive-A": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 171.60123658296652,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.0
+      },
+      "MiniSkydive-B": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 217.0152088329778,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.0
+      }
+    }
+  },
+  "arms": {
+    "A": {
+      "directory": "runs/osworld/A-052-first",
+      "file_sha256": {
+        "score/run.json": "1180b9fe46ea7a8833da17d3d46cd061b7b8c93333b7266a6cd8ddea638f60f4",
+        "score/052/result.txt": "51ff0d2f0d3a5d61edec31785532ea0d570f8c348d58b15b94ff9c2ca6e926a4",
+        "score/052/actions.jsonl": "62cc9d7c62a8ef6edfa5de5631eb07369c3cb82bc3a2b08a537c10430cef5e40",
+        "events.jsonl": "c0ef8f5d44d5aea66e95f94282234f7b4cb5d53181dc453f0128b5fcc8a2551a"
+      },
+      "metrics": {
+        "group": "A",
+        "task": "052",
+        "score": 0.0,
+        "termination": "decision_limit",
+        "status": "decision_limit",
+        "host_seconds": 171.601,
+        "runtime_seconds": 171.179,
+        "first_guest_input_seconds": 16.365,
+        "actions": 7,
+        "host_target_changed": 2,
+        "guest_step_seconds": 68.578,
+        "fps": 2.647,
+        "max_frame_gap_ms": 465,
+        "waits": 6,
+        "observer_startup_s": null,
+        "refreshes": 0,
+        "invalidated": 0,
+        "review_logged_ns": 468815581050833,
+        "begin_ns": 468631473606250,
+        "ack_with_change": 7,
+        "frames": 454,
+        "model_calls": 16,
+        "hints": 0,
+        "interrupts": 0,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "08891b4f9faaff9bbb2c34cc311fe631a480e806c636913845a90795054e318a",
+        "review": "**First view:** Google Chrome shows a blank page in a TravelHub tab at `travelhubpro.localhost:18521`. Chrome displays a **“Restore pages?”** dialog saying it didn’t shut down correctly.\n\n**Final view:** TravelHub’s stays search results page is visible.\n\n- **Destination:** Le Meurice\n- **Dates:** Check-in and check-out both show “Add date.”\n- **Guests:** 2 adults, 1 room; the URL also shows 0 children.\n- **Selections:** “Our top picks” sorting and “Any” review score are selected. No star-rating or Genius discount checkbox appears selected.\n- **Result:** “Le Meurice: 0 properties found,” with a message that no properties could be found.\n- **Dialogs:** A TravelHub Limited Offer popup advertises “Save $88 and travel tonight,” with **Close** and **Claim Now** buttons. Chrome’s **“Restore pages?”** dialog remains open.\n\nNo numeric review score is shown."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        19,
+        20
+      ],
+      "signals": [],
+      "host_actions": [
+        {
+          "frame": 43,
+          "proposal_received_ns": 468647416603291,
+          "step_started_ns": 468647416650500,
+          "step_returned_ns": 468664596534666,
+          "guest_input_processed_ns": null,
+          "issued_s": 16.365000290970784,
+          "returned_s": 33.544878375018016,
+          "action": {
+            "action_type": "HOTKEY",
+            "keys": [
+              "ctrl",
+              "r"
+            ]
+          }
+        },
+        {
+          "frame": 105,
+          "proposal_received_ns": 468670674198625,
+          "step_started_ns": 468670822908083,
+          "step_returned_ns": 468678095975708,
+          "guest_input_processed_ns": null,
+          "issued_s": 39.771257790969685,
+          "returned_s": 47.044316999963485,
+          "action": {
+            "action_type": "CLICK",
+            "x": 555,
+            "y": 420
+          }
+        },
+        {
+          "frame": 155,
+          "proposal_received_ns": 468689565255875,
+          "step_started_ns": 468689565274375,
+          "step_returned_ns": 468692269233333,
+          "guest_input_processed_ns": null,
+          "issued_s": 58.51362416596385,
+          "returned_s": 61.21757941599935,
+          "action": {
+            "action_type": "TYPING",
+            "length": 10
+          }
+        },
+        {
+          "frame": 187,
+          "proposal_received_ns": 468701833622958,
+          "step_started_ns": 468701976711458,
+          "step_returned_ns": 468722699291125,
+          "guest_input_processed_ns": null,
+          "issued_s": 70.92506116599543,
+          "returned_s": 91.64763370796572,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1610,
+            "y": 422
+          }
+        },
+        {
+          "frame": 290,
+          "proposal_received_ns": 468740912034875,
+          "step_started_ns": 468741078839958,
+          "step_returned_ns": 468747030343916,
+          "guest_input_processed_ns": null,
+          "issued_s": 110.02718962496147,
+          "returned_s": 115.97868716600351,
+          "action": {
+            "action_type": "CLICK",
+            "x": 384,
+            "y": 585
+          }
+        },
+        {
+          "frame": 346,
+          "rejected": "target_changed",
+          "at_s": 131.1454069999745
+        },
+        {
+          "frame": 362,
+          "proposal_received_ns": 468768284649541,
+          "step_started_ns": 468768426984000,
+          "step_returned_ns": 468775383584208,
+          "guest_input_processed_ns": null,
+          "issued_s": 137.3753337910166,
+          "returned_s": 144.3319258330157,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1238,
+            "y": 388
+          }
+        },
+        {
+          "frame": 415,
+          "rejected": "target_changed",
+          "at_s": 157.36300408298848
+        },
+        {
+          "frame": 431,
+          "proposal_received_ns": 468794211211416,
+          "step_started_ns": 468794211256250,
+          "step_returned_ns": 468802001607833,
+          "guest_input_processed_ns": null,
+          "issued_s": 163.15960604097927,
+          "returned_s": 170.94995208299952,
+          "action": {
+            "action_type": "PRESS",
+            "key": "esc"
+          }
+        }
+      ]
+    },
+    "B": {
+      "directory": "runs/osworld/B-052-first",
+      "file_sha256": {
+        "score/run.json": "86e9b389d85352990c4e20c0bf88a4515a43178b318604620de3bc1adffd7763",
+        "score/052/result.txt": "51ff0d2f0d3a5d61edec31785532ea0d570f8c348d58b15b94ff9c2ca6e926a4",
+        "score/052/actions.jsonl": "052f3855fc949edfca3bd413cdc5e48508ddad4aaae2c3c1f6fb31d1a7d84ef8",
+        "events.jsonl": "fe6cf6ad5795e6d6f3eb81dd7388f4e166099bb5d9f0e44e1c524f79b2d5de2a"
+      },
+      "metrics": {
+        "group": "B",
+        "task": "052",
+        "score": 0.0,
+        "termination": "decision_limit",
+        "status": "decision_limit",
+        "host_seconds": 217.015,
+        "runtime_seconds": 214.184,
+        "first_guest_input_seconds": 17.389,
+        "actions": 9,
+        "host_target_changed": 1,
+        "guest_step_seconds": 94.32,
+        "fps": 2.631,
+        "max_frame_gap_ms": 488,
+        "waits": 3,
+        "observer_startup_s": 2.488,
+        "refreshes": 6,
+        "invalidated": 1,
+        "review_logged_ns": 469557598258500,
+        "begin_ns": 469329781748916,
+        "ack_with_change": 7,
+        "frames": 564,
+        "model_calls": 16,
+        "hints": 1,
+        "interrupts": 1,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "3f5782864fa433ca1ba63ac2ab00c1a5af78cee829c8be4273f1167ba18ea853",
+        "review": "**First view:** Google Chrome shows a blank page in a TravelHub tab at `travelhubpro.localhost:18521`. Chrome displays a **“Restore pages?”** dialog saying it didn’t shut down correctly.\n\n**Final view:** TravelHub shows search results for **Paris: 3 properties found**.\n\n- Search values: **Paris**, **2 adults · 1 room**; check-in and check-out both say **“Add date.”**\n- Selected options: **Our top picks** sorting and **Any** review score. The visible deal and star-rating checkboxes are unchecked.\n- Visible property scores: **Le Meurice — 9.5, Superb**; **Hotel des Arts Montmartre — 8.4, Very good**.\n- A **TravelHub Limited Offer** dialog overlays the results, advertising **“Save $88 and travel tonight,”** with **Close** and **Claim Now** buttons.\n- Chrome’s **“Restore pages?”** dialog remains visible. No application error is legible."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "signals": [
+        {
+          "event": "refresh",
+          "ns": 469372583407833,
+          "request": 4,
+          "source": 105,
+          "commit": 62,
+          "frame": 112,
+          "latest": 114,
+          "ratio": 0.07380316840277777,
+          "invalidated": true
+        },
+        {
+          "event": "interrupt",
+          "ns": 469373626503625,
+          "request": 4,
+          "verb": "type",
+          "frame": 117
+        },
+        {
+          "event": "used",
+          "ns": 469389193858708,
+          "frame": 156,
+          "generation": 1,
+          "pts_ms": 61243,
+          "commit": 86,
+          "age_ms": 1000.201542
+        }
+      ],
+      "host_actions": [
+        {
+          "frame": 39,
+          "proposal_received_ns": 469344339442083,
+          "step_started_ns": 469344339462250,
+          "step_returned_ns": 469354316993750,
+          "guest_input_processed_ns": null,
+          "issued_s": 17.388763332972303,
+          "returned_s": 27.366288665973116,
+          "action": {
+            "action_type": "PRESS",
+            "key": "r"
+          }
+        },
+        {
+          "frame": 94,
+          "proposal_received_ns": 469364899356708,
+          "step_started_ns": 469365038101083,
+          "step_returned_ns": 469368346185000,
+          "guest_input_processed_ns": null,
+          "issued_s": 38.08740187500371,
+          "returned_s": 41.395475708006416,
+          "action": {
+            "action_type": "CLICK",
+            "x": 570,
+            "y": 419
+          }
+        },
+        {
+          "frame": 131,
+          "proposal_received_ns": 469378939494708,
+          "step_started_ns": 469378939511916,
+          "step_returned_ns": 469382226661875,
+          "guest_input_processed_ns": null,
+          "issued_s": 51.98881299997447,
+          "returned_s": 55.27595945796929,
+          "action": {
+            "action_type": "TYPING",
+            "length": 10
+          }
+        },
+        {
+          "frame": 172,
+          "proposal_received_ns": 469394389100666,
+          "step_started_ns": 469394546505875,
+          "step_returned_ns": 469397418697750,
+          "guest_input_processed_ns": null,
+          "issued_s": 67.5958069160115,
+          "returned_s": 70.46797920798417,
+          "action": {
+            "action_type": "CLICK",
+            "x": 388,
+            "y": 585
+          }
+        },
+        {
+          "frame": 194,
+          "proposal_received_ns": 469402919166500,
+          "step_started_ns": 469403042932291,
+          "step_returned_ns": 469405718668000,
+          "guest_input_processed_ns": null,
+          "issued_s": 76.09223308297805,
+          "returned_s": 78.76796641596593,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1608,
+            "y": 425
+          }
+        },
+        {
+          "frame": 231,
+          "proposal_received_ns": 469416949521791,
+          "step_started_ns": 469417192942916,
+          "step_returned_ns": 469425153146458,
+          "guest_input_processed_ns": null,
+          "issued_s": 90.24224395799683,
+          "returned_s": 98.20244208298391,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1426,
+            "y": 415
+          }
+        },
+        {
+          "frame": 269,
+          "proposal_received_ns": 469431505636916,
+          "step_started_ns": 469431646272083,
+          "step_returned_ns": 469479087937625,
+          "guest_input_processed_ns": null,
+          "issued_s": 104.69557300000452,
+          "returned_s": 152.13723566598492,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1071,
+            "y": 730
+          }
+        },
+        {
+          "frame": 424,
+          "proposal_received_ns": 469490280509125,
+          "step_started_ns": 469490280549416,
+          "step_returned_ns": 469499736581958,
+          "guest_input_processed_ns": null,
+          "issued_s": 163.32985045801615,
+          "returned_s": 172.78587933297968,
+          "action": {
+            "action_type": "PRESS",
+            "key": "esc"
+          }
+        },
+        {
+          "frame": 465,
+          "rejected": "target_changed",
+          "at_s": 179.24117012496572
+        },
+        {
+          "frame": 507,
+          "proposal_received_ns": 469521961406000,
+          "step_started_ns": 469522124101375,
+          "step_returned_ns": 469529465957291,
+          "guest_input_processed_ns": null,
+          "issued_s": 195.17340241599595,
+          "returned_s": 202.51525329099968,
+          "action": {
+            "action_type": "CLICK",
+            "x": 794,
+            "y": 391
+          }
+        }
+      ]
+    }
+  }
+}

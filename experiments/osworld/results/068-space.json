@@ -1,0 +1,345 @@
+{
+  "release": "osworld-v2.1",
+  "task": "068",
+  "task_sha256": "acd712ea2090c320e6c79a3fe99e00f2d6f85b1a5a57e05f8f98be0f8a4962aa",
+  "host_commit": "06b97d6a82dac53119718b7382c56756b9a57994",
+  "host_dirty": true,
+  "host_sha256": "777fa44de5ca69abbf849d6b2af165afb8b57daf822bbceff7f5150c784d1d69",
+  "environment": {
+    "runtime": "happysixd/osworld-docker@sha256:0e6497a9295647cf05bf2b2af522fdd79bdeba2737595259cab310a3bcf6baa9",
+    "provider_mode": "mac-docker-tcg",
+    "size": [
+      1920,
+      1080
+    ],
+    "fps_target": 4,
+    "capture": "display",
+    "web": "localhost:18522",
+    "host": "mac-orbstack-tcg-local",
+    "interface": "upstream-runtime-osworld"
+  },
+  "budget": {
+    "steps": 200,
+    "seconds": 900,
+    "decision_calls": 16
+  },
+  "snapshot": "sha256:14b08aa7ba6c023ecb91d46de8df5de32af4d1d6bd75ea925519caf9677fc8b3",
+  "comparison": {
+    "status": "paired",
+    "interface_order": [
+      "MiniSkydive-A",
+      "MiniSkydive-B"
+    ],
+    "different_interfaces": {},
+    "tasks": 1,
+    "joint_successes": [],
+    "systems": {
+      "MiniSkydive-A": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 153.59505883301608,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.04
+      },
+      "MiniSkydive-B": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 173.85523808404105,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.0
+      }
+    }
+  },
+  "arms": {
+    "A": {
+      "directory": "runs/osworld/A-068-space",
+      "file_sha256": {
+        "score/run.json": "a857a5d0a3a08095832ceb204819975c3fa8b782a0e3daa9ab09d1a3ff70515d",
+        "score/068/result.txt": "95d020e1024da4b79092a4cd784eb0e765f045e43c0ca38d1430cf227994358f",
+        "score/068/actions.jsonl": "1381031439b21f44afd35898bc4636481e1561953bb41b5d93515bdab15d5818",
+        "events.jsonl": "56e8551e91ae2c9e2d11d129d5cec34af8d514840c189c22490e2bb550b5eaae"
+      },
+      "metrics": {
+        "group": "A",
+        "task": "068",
+        "score": 0.04,
+        "termination": "decision_limit",
+        "status": "paused",
+        "host_seconds": 153.595,
+        "runtime_seconds": 153.195,
+        "first_guest_input_seconds": 18.76,
+        "actions": 8,
+        "host_target_changed": 0,
+        "guest_step_seconds": 74.47,
+        "fps": 2.653,
+        "max_frame_gap_ms": 442,
+        "waits": 2,
+        "observer_startup_s": null,
+        "refreshes": 0,
+        "invalidated": 0,
+        "review_logged_ns": 472896933621916,
+        "begin_ns": 472733939093291,
+        "ack_with_change": 5,
+        "frames": 407,
+        "model_calls": 13,
+        "hints": 0,
+        "interrupts": 0,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "af513363e35f5a7917c58b4086268a90071078891ede79ec1f3fdd751d6e2941",
+        "review": "**First view:** Google Chrome is open to a local page titled “Dino Game - No Internet.” The page area is blank. The address includes a `cookie` query parameter.\n\n**Final view:** The same local Dino Game page displays a dinosaur, cactus, and “NO INTERNET.” The game shows a current score of **00000** and **HI 00028**. Below it, the visible statistics are **Games: 5**, **Last: 19**, and **High: 28**. The user identifier is truncated.\n\nIn both views, Chrome displays a **“Restore pages?”** dialog saying Chrome didn’t shut down correctly, with an unchecked crash-reporting checkbox and a **Restore** button. No entered form values or other selections are visible."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        5,
+        6,
+        7,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "signals": [],
+      "host_actions": [
+        {
+          "frame": 50,
+          "proposal_received_ns": 472752298785250,
+          "step_started_ns": 472752298800000,
+          "step_returned_ns": 472773159180291,
+          "guest_input_processed_ns": null,
+          "issued_s": 18.759902207995765,
+          "returned_s": 39.620275583001785,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 123,
+          "proposal_received_ns": 472779941628500,
+          "step_started_ns": 472779941657166,
+          "step_returned_ns": 472786527912250,
+          "guest_input_processed_ns": null,
+          "issued_s": 46.402759374992456,
+          "returned_s": 52.98901029198896,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 174,
+          "proposal_received_ns": 472799226013208,
+          "step_started_ns": 472799352148041,
+          "step_returned_ns": 472806488308875,
+          "guest_input_processed_ns": null,
+          "issued_s": 65.8132501670043,
+          "returned_s": 72.94940754200798,
+          "action": {
+            "action_type": "CLICK",
+            "x": 994,
+            "y": 277
+          }
+        },
+        {
+          "frame": 207,
+          "proposal_received_ns": 472811313041375,
+          "step_started_ns": 472811435517750,
+          "step_returned_ns": 472819832910458,
+          "guest_input_processed_ns": null,
+          "issued_s": 77.89661987498403,
+          "returned_s": 86.29400749999331,
+          "action": {
+            "action_type": "CLICK",
+            "x": 994,
+            "y": 277
+          }
+        },
+        {
+          "frame": 260,
+          "proposal_received_ns": 472831507278458,
+          "step_started_ns": 472831507301250,
+          "step_returned_ns": 472839769507250,
+          "guest_input_processed_ns": null,
+          "issued_s": 97.9684034580132,
+          "returned_s": 106.23060354200425,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 294,
+          "proposal_received_ns": 472844307004458,
+          "step_started_ns": 472844441178791,
+          "step_returned_ns": 472852400857041,
+          "guest_input_processed_ns": null,
+          "issued_s": 110.90228091698373,
+          "returned_s": 118.86195325001609,
+          "action": {
+            "action_type": "CLICK",
+            "x": 994,
+            "y": 277
+          }
+        },
+        {
+          "frame": 332,
+          "proposal_received_ns": 472858565248458,
+          "step_started_ns": 472858565633666,
+          "step_returned_ns": 472866176854166,
+          "guest_input_processed_ns": null,
+          "issued_s": 125.02673587499885,
+          "returned_s": 132.637954832986,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 370,
+          "proposal_received_ns": 472872991698791,
+          "step_started_ns": 472873118076666,
+          "step_returned_ns": 472880774540625,
+          "guest_input_processed_ns": null,
+          "issued_s": 139.5791789169889,
+          "returned_s": 147.23563566699158,
+          "action": {
+            "action_type": "CLICK",
+            "x": 994,
+            "y": 277
+          }
+        }
+      ]
+    },
+    "B": {
+      "directory": "runs/osworld/B-068-space",
+      "file_sha256": {
+        "score/run.json": "1a33e2b269498ef3ddb50aee47a60c51f1315fe788a6df85ebaa84a68cf144be",
+        "score/068/result.txt": "51ff0d2f0d3a5d61edec31785532ea0d570f8c348d58b15b94ff9c2ca6e926a4",
+        "score/068/actions.jsonl": "9cdd2f5abceb89968722fad9383da2f1f52ed3dc2cf7d3cb6e28f1cbaefea4d0",
+        "events.jsonl": "b8e0e152b9565f0262dce7cdabaa286d7a090292c6ab2ae1f9248e1ad382154b"
+      },
+      "metrics": {
+        "group": "B",
+        "task": "068",
+        "score": 0.0,
+        "termination": "decision_limit",
+        "status": "decision_limit",
+        "host_seconds": 173.855,
+        "runtime_seconds": 171.06,
+        "first_guest_input_seconds": 19.755,
+        "actions": 5,
+        "host_target_changed": 0,
+        "guest_step_seconds": 75.969,
+        "fps": 2.612,
+        "max_frame_gap_ms": 489,
+        "waits": 9,
+        "observer_startup_s": 2.38,
+        "refreshes": 1,
+        "invalidated": 0,
+        "review_logged_ns": 473663535833333,
+        "begin_ns": 473481897393583,
+        "ack_with_change": 5,
+        "frames": 447,
+        "model_calls": 16,
+        "hints": 0,
+        "interrupts": 0,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "616e71316e20e885c4d212c2211c3fa3233b2b249db2b992e852f665ba680061",
+        "review": "- **Application and page:** Google Chrome displays a local page titled **“Dino Game - No Internet.”**\n- **First view:** The page content is blank. The address includes a `cookie` query parameter. A separate **New Tab** is also visible.\n- **Final view:** The dinosaur game is visible, with a dinosaur, cactus and **“NO INTERNET”** text. The displayed score is **00013**, with **HI 00019**. Below the game: **Games: 3**, **Last: 19**, **High: 19**, and a truncated user identifier.\n- **Selections and entered values:** No form entry or game selection is visible. The checkbox in the Chrome prompt is unchecked.\n- **Dialog/error:** Both views show Chrome’s **“Restore pages?”** prompt, stating **“Chrome didn’t shut down correctly,”** with a **Restore** button."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "signals": [],
+      "host_actions": [
+        {
+          "frame": 45,
+          "proposal_received_ns": 473498857808083,
+          "step_started_ns": 473498857842625,
+          "step_returned_ns": 473525270152083,
+          "guest_input_processed_ns": null,
+          "issued_s": 19.754766750033014,
+          "returned_s": 46.167069000017364,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 127,
+          "proposal_received_ns": 473530277357458,
+          "step_started_ns": 473530277384625,
+          "step_returned_ns": 473546182350833,
+          "guest_input_processed_ns": null,
+          "issued_s": 51.17430866701761,
+          "returned_s": 67.07927175000077,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 210,
+          "proposal_received_ns": 473562209744750,
+          "step_started_ns": 473562209766375,
+          "step_returned_ns": 473573495998833,
+          "guest_input_processed_ns": null,
+          "issued_s": 83.10669054201571,
+          "returned_s": 94.39291566703469,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 294,
+          "proposal_received_ns": 473594419762750,
+          "step_started_ns": 473594419854666,
+          "step_returned_ns": 473607187590166,
+          "guest_input_processed_ns": null,
+          "issued_s": 115.31677879201015,
+          "returned_s": 128.0845089170034,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        },
+        {
+          "frame": 388,
+          "proposal_received_ns": 473630260905166,
+          "step_started_ns": 473630260927916,
+          "step_returned_ns": 473639858623541,
+          "guest_input_processed_ns": null,
+          "issued_s": 151.15785208402667,
+          "returned_s": 160.75554133404512,
+          "action": {
+            "action_type": "TYPING",
+            "length": 1
+          }
+        }
+      ]
+    }
+  }
+}

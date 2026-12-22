@@ -1,0 +1,212 @@
+{
+  "release": "osworld-v2.1",
+  "task": "101",
+  "task_sha256": "a064d9cc7800b5817bfa29ba0d93ff81a78ca1f1c4b9a62c923a365228d42168",
+  "host_commit": "06b97d6a82dac53119718b7382c56756b9a57994",
+  "host_dirty": true,
+  "host_sha256": "777fa44de5ca69abbf849d6b2af165afb8b57daf822bbceff7f5150c784d1d69",
+  "environment": {
+    "runtime": "happysixd/osworld-docker@sha256:0e6497a9295647cf05bf2b2af522fdd79bdeba2737595259cab310a3bcf6baa9",
+    "provider_mode": "mac-docker-tcg",
+    "size": [
+      1920,
+      1080
+    ],
+    "fps_target": 4,
+    "capture": "display",
+    "web": "localhost:18523",
+    "host": "mac-orbstack-tcg-local",
+    "interface": "upstream-runtime-osworld"
+  },
+  "budget": {
+    "steps": 200,
+    "seconds": 900,
+    "decision_calls": 16
+  },
+  "snapshot": "sha256:14b08aa7ba6c023ecb91d46de8df5de32af4d1d6bd75ea925519caf9677fc8b3",
+  "comparison": {
+    "status": "paired",
+    "interface_order": [
+      "MiniSkydive-A",
+      "MiniSkydive-B"
+    ],
+    "different_interfaces": {},
+    "tasks": 1,
+    "joint_successes": [],
+    "systems": {
+      "MiniSkydive-A": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 101.65061874996172,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.0
+      },
+      "MiniSkydive-B": {
+        "completion_rate": 0.0,
+        "timeouts": 1,
+        "all_elapsed_s": 107.32897733297432,
+        "joint_success_median_s": null,
+        "mean_evaluator_score": 0.0
+      }
+    }
+  },
+  "arms": {
+    "A": {
+      "directory": "runs/osworld/A-101-first",
+      "file_sha256": {
+        "score/run.json": "e322206b0d6a5b2053a785f25568ec6bccb8dbc4aa602810e126609fd13e705d",
+        "score/101/result.txt": "51ff0d2f0d3a5d61edec31785532ea0d570f8c348d58b15b94ff9c2ca6e926a4",
+        "score/101/actions.jsonl": "757f505917658fa09664855bf48771ca44392202da0ad986cd4a56320fc616bb",
+        "events.jsonl": "73eff3fa1b9f009c59648b16b7ec1fa51603558bb3790df254328412200c05a8"
+      },
+      "metrics": {
+        "group": "A",
+        "task": "101",
+        "score": 0.0,
+        "termination": "decision_limit",
+        "status": "paused",
+        "host_seconds": 101.651,
+        "runtime_seconds": 101.306,
+        "first_guest_input_seconds": 42.602,
+        "actions": 2,
+        "host_target_changed": 0,
+        "guest_step_seconds": 22.196,
+        "fps": 2.66,
+        "max_frame_gap_ms": 394,
+        "waits": 5,
+        "observer_startup_s": null,
+        "refreshes": 0,
+        "invalidated": 0,
+        "review_logged_ns": 471128283672041,
+        "begin_ns": 470988362964541,
+        "ack_with_change": 0,
+        "frames": 270,
+        "model_calls": 13,
+        "hints": 0,
+        "interrupts": 0,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "6806dfdac17cbafc148467cbe06c67c002596f4d82981badc74aebe52d37c718",
+        "review": "- **Application and page:** Both views show Google Chrome on a local page titled **GLB Viewer**.\n- **First view:** The page has a dark background and displays **“Initializing…”**. Chrome shows a **“Restore pages?”** dialog saying it didn’t shut down correctly, with a Restore button and an unchecked crash-reporting checkbox.\n- **Final view:** The page area is blank white. The restore dialog is no longer visible.\n- **Selections, entered values, and score:** None are visible in either view. No application error message is visible."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        5,
+        6,
+        7,
+        8,
+        9,
+        9,
+        9,
+        9
+      ],
+      "signals": [],
+      "host_actions": [
+        {
+          "frame": 113,
+          "proposal_received_ns": 471030482044375,
+          "step_started_ns": 471030621428750,
+          "step_returned_ns": 471046044910916,
+          "guest_input_processed_ns": null,
+          "issued_s": 42.60217766696587,
+          "returned_s": 58.02565570897423,
+          "action": {
+            "action_type": "CLICK",
+            "x": 1890,
+            "y": 139
+          }
+        },
+        {
+          "frame": 185,
+          "proposal_received_ns": 471057509655541,
+          "step_started_ns": 471057509677000,
+          "step_returned_ns": 471064282439083,
+          "guest_input_processed_ns": null,
+          "issued_s": 69.49042599997483,
+          "returned_s": 76.26318570895819,
+          "action": {
+            "action_type": "HOTKEY",
+            "keys": [
+              "ctrl",
+              "r"
+            ]
+          }
+        }
+      ]
+    },
+    "B": {
+      "directory": "runs/osworld/B-101-first",
+      "file_sha256": {
+        "score/run.json": "99383b43db7af922f9c2b27309cb15097610f803a353a95c16a1d6d25ebda846",
+        "score/101/result.txt": "51ff0d2f0d3a5d61edec31785532ea0d570f8c348d58b15b94ff9c2ca6e926a4",
+        "score/101/actions.jsonl": "a47b9af048c917f76a8f38f73ec2003e457ce0b45b7491cb3f979d1501ebbf88",
+        "events.jsonl": "e672453bb6b1dafd77eff74ca195cf5fbf6d8bcf1f2f971da9568f1112cbc804"
+      },
+      "metrics": {
+        "group": "B",
+        "task": "101",
+        "score": 0.0,
+        "termination": "decision_limit",
+        "status": "paused",
+        "host_seconds": 107.329,
+        "runtime_seconds": 104.43,
+        "first_guest_input_seconds": 56.945,
+        "actions": 1,
+        "host_target_changed": 0,
+        "guest_step_seconds": 24.686,
+        "fps": 2.643,
+        "max_frame_gap_ms": 448,
+        "waits": 5,
+        "observer_startup_s": 2.537,
+        "refreshes": 1,
+        "invalidated": 0,
+        "review_logged_ns": 472225678096041,
+        "begin_ns": 472039646719375,
+        "ack_with_change": 1,
+        "frames": 277,
+        "model_calls": 12,
+        "hints": 0,
+        "interrupts": 0,
+        "gaps_over_1_5s": 0,
+        "dropped": 0,
+        "initial": "f16d26ebc459e25ad8e47fde5bc07a245c5cf0eea5e073ae4f274701310055eb",
+        "review": "- **Application and page:** Google Chrome displays a local page titled **GLB Viewer**.\n- **First view:** The page shows “Initializing…” on a dark background.\n- **Final view:** The GLB Viewer header and an empty dark viewing area are visible. The footer says “Drag to rotate · Scroll to zoom · Right-click drag to pan.”\n- **Dialog in both views:** Chrome’s **“Restore pages?”** notice says Chrome didn’t shut down correctly. It includes an unchecked crash-reporting checkbox and a **Restore** button.\n- **Selections, entered values, and score:** None are visible. No application error is displayed."
+      },
+      "model_image_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        5,
+        6,
+        7,
+        8,
+        8,
+        8,
+        8
+      ],
+      "signals": [],
+      "host_actions": [
+        {
+          "frame": 144,
+          "proposal_received_ns": 472093562611250,
+          "step_started_ns": 472093692917750,
+          "step_returned_ns": 472118378517000,
+          "guest_input_processed_ns": null,
+          "issued_s": 56.945352915965486,
+          "returned_s": 81.63094649999402,
+          "action": {
+            "action_type": "CLICK",
+            "x": 163,
+            "y": 90
+          }
+        }
+      ]
+    }
+  }
+}
