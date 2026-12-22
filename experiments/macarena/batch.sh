@@ -12,7 +12,7 @@ mkdir -p "$dir"
 shasum -a 256 -c "$here/frozen.sha256"
 manifest=$here/tasks.json
 arms=(A B C)
-if [[ "$label" == stream || "$label" == combo || "$label" == native ]]; then
+if [[ "$label" == stream || "$label" == combo || "$label" == native || "$label" == live ]]; then
     manifest=$here/$label/tasks.json
     shasum -a 256 -c "$here/$label/frozen.sha256"
 fi
@@ -32,7 +32,9 @@ while [ ! -s "$root/.transfer/verified" ];do sleep 15;done
 "$here/build.sh"
 index=0
 for k in $(.local/arenaenv/bin/python -c 'import json,sys;print(" ".join(x["id"][:8] for x in json.load(open(sys.argv[1]))))' "$manifest"); do
-    if [[ "$label" == native ]]; then
+    if [[ "$label" == live ]]; then
+        arms=(A D H)
+    elif [[ "$label" == native ]]; then
         arms=(A D F)
     elif [[ "$label" == combo ]]; then
         arms=(A D F G)

@@ -39,6 +39,7 @@ MODELS = {
     "D": None,
     "E": None,
     "F": NAME,
+    "H": NAME,
     "G": None,
 }
 
@@ -142,6 +143,7 @@ class Video:
         self.latest = self.anchor = self.signal = self.observer = None
         self.change = self.request = 0
         self.native = False
+        self.relay = None
         self.guard = None
         self.failed = False
         self.tick = asyncio.Event()
@@ -203,10 +205,15 @@ class Video:
 
     def frame(self, seq):
         f = self.current()
+        if self.relay:
+            self.relay.seen(f)
         self.log("provider", frame=f.frame, seq=seq)
         return screen(f, seq)
 
     def refresh(self, e):
+        if self.relay:
+            self.relay.refresh(e, self.current(), now())
+            return
         anchor = self.anchor
         if not anchor or e.frame <= anchor.frame:
             return
@@ -332,7 +339,7 @@ async def episode(
     video = Video(env, pid, window, log)
     video.native = native
     adapter = Budget(video)
-    adapter.client.reuse = arm in ("D", "F", "G")
+    adapter.client.reuse = arm in ("D", "F", "G", "H")
     if arm in ("E", "G"):
         from sequence import EditGuard
 
@@ -386,9 +393,16 @@ async def episode(
                     video.observer = await stack.enter_async_context(
                         observe(video, log, MODELS[arm], changes_only=changes_only)
                     )
-                    adapter.hint = (
-                        adapter.change_hint if changes_only else video.observer.hint
-                    )
+                    if arm == "H":
+                        from relay import ChangeRelay
+
+                        video.relay = ChangeRelay(
+                            runtime.push_live_stream_update, screen, changed, log
+                        )
+                    else:
+                        adapter.hint = (
+                            adapter.change_hint if changes_only else video.observer.hint
+                        )
                 first = await video.after(now())
                 if max(b - a for a, b in first.pixels.getextrema()) < 32:
                     raise RuntimeError("Empty display")
@@ -415,6 +429,7 @@ async def episode(
                 budget.cancel()
                 duration = (now() - start) / 1e9
                 log("end", status=status, calls=adapter.calls, seconds=duration)
+                video.relay = None
                 video.observer = None
                 await asyncio.sleep(task["before_grading_delay_seconds"])
                 final = await video.after(now())
@@ -455,7 +470,7 @@ def main(arm, key, label):
         from audit import check
 
         check(folder.with_name(f"A-{key}-{label}"))
-        if arm in ("F", "G"):
+        if arm in ("F", "G", "H"):
             check(folder.with_name(f"D-{key}-{label}"))
         if label == "changes" and arm == "C":
             check(folder.with_name(f"B-{key}-{label}"))
@@ -484,15 +499,23 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo", "native"):
+        if label in ("changes", "stream", "combo", "native", "live"):
             config["protocol"] = label
-        if label == "native":
+        if label == "live":
+            config["suite"] = "macosworld"
+        if label in ("native", "live"):
             config["launcher"] = "guest_open_a"
         log("config", **config)
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())
             env.reset(task_config=task)
-            if env.instruction != task["instruction"] or not env.is_environment_used:
+            configured = bool(task.get("pre_command"))
+            if (
+                env.instruction != task["instruction"]
+                or bool(env.config) != configured
+                or env.is_environment_used != configured
+                or env.evaluator != task["evaluator"]
+            ):
                 raise RuntimeError("Setup failed")
             time.sleep(task["before_action_delay_seconds"])
             image = source_image(label, task["id"]) if label == "native" else None
@@ -519,8 +542,8 @@ def main(arm, key, label):
                     task,
                     arm,
                     log,
-                    changes_only=label in ("changes", "combo", "native"),
-                    native=label == "native",
+                    changes_only=label in ("changes", "combo", "native", "live"),
+                    native=label in ("native", "live"),
                 )
             )
             if image:

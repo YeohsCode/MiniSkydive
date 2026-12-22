@@ -161,7 +161,7 @@ def main(label):
             data = list(turns(folder))
             assert row["calls"] == len(data)
             extra = {}
-            if label in ("combo", "native"):
+            if label in ("combo", "native", "live"):
                 extra = {
                     k: row[k]
                     for k in (
@@ -191,6 +191,8 @@ def main(label):
                 assert sum(r["interrupts"] for r in data) == row["interrupts"]
                 if arm == "G":
                     assert all(r["inputs"] <= 3 for r in data)
+            if label == "live":
+                extra["live_pushes"] = row["live_pushes"]
             meta = {"task": key, "arm": arm, "regression": item["regression"]}
             raw.extend(dict(**meta, **d) for d in data)
             episodes.append(
@@ -225,6 +227,9 @@ def main(label):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "label", nargs="?", default="stream", choices=("stream", "combo", "native")
+        "label",
+        nargs="?",
+        default="stream",
+        choices=("stream", "combo", "native", "live"),
     )
     main(parser.parse_args().label)

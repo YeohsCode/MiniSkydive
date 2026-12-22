@@ -109,3 +109,22 @@ caffeinate -i experiments/macarena/batch.sh native 2>&1 | tee -a runs/macarena/n
 ```
 
 已评分记录仅使用最后两行复核。每次决策原始输出、控制器回执与视频变化存在本地 runs/macarena 下。报告中的严格验收还要逐项检查首尾盲读、操作和评分是否支持冻结条件。
+
+## 第六轮 · 观察器触发原版实时事件
+
+[协议](live/PLAN.md)和[五题清单](live/tasks.json)使用 MacArena 固定提交随附的 macOSWorld 子集。仅作本地非商业研究。保留 MacArena 的来宾镜像与 DesktopEnv 适配，和前五轮 MacArena 自有题分表。[第六轮报告](live/RESULTS.md)包含逐题复核和实际等待时间。独立副本内的初始化命令可能清空备忘录，禁止在真实用户环境执行。网页题没有预处理命令，使用空配置正常启动。它带有 force_ec2 字段，实际测试在本地来宾运行。
+
+H 和 D 共用同题会话复用。H 由连续视频观察器的刷新回调驱动 relay.py。若与上游已看到的参考画面相比出现足量新变化，且符合时效和间隔要求，就通过 SkyDiveRuntime.push_live_stream_update 交给原版运行时。运行时自行处理动态帧、等待和反思。H 禁用上一批的每请求文字提醒与指针拒绝，不让观察器接管决策或完成判定。事件数不等于实际唤醒次数。
+
+在上文环境和专用内存卷下从项目根目录执行。保留批次标准输出，不覆盖已有评分。
+
+```bash
+set -o pipefail
+mkdir -p runs/macarena
+caffeinate -i experiments/macarena/batch.sh live 2>&1 | tee -a runs/macarena/live-batch.log
+.local/arenaenv/bin/python experiments/macarena/stream_metrics.py live >runs/macarena/live-summary.jsonl
+.local/arenaenv/bin/python experiments/macarena/report.py live >runs/macarena/live-report.jsonl
+.local/arenaenv/bin/python experiments/macarena/live/timeline.py >runs/macarena/live-waits.csv
+```
+
+后三行只读已有运行记录、重建本地表格与审计输出。timeline.py 将已完成的 wait 的派发与执行回执配对，记录从本轮请求开始到 wait 发出前是否有事件，以及 wait 执行中是否有事件。delta_ms 是上游约束后的等待目标减去实际时长。较小的负数可由调度开销造成。需结合日志判断，不能把每个差值视为观察器产生的净加速。

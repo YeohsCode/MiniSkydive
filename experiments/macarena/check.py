@@ -6,12 +6,14 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import Quartz
 from actions import script
 from environment import Environment
 from helljumper.models.weights import MANIFEST
 from helljumper.models.weights import verify as weights
+from relay import ChangeRelay
 from storage import ARENA, HERE, verify
 from trial import MODELS, RAM, UP, load_config, skydive_agent
 
@@ -68,6 +70,40 @@ class Preflight(unittest.TestCase):
         self.assertIn("/usr/bin/open", action)
         compile("import time; " + action, "<guest launch>", "exec")
 
+    def test_relay(self):
+        sent, events = [], []
+        relay = ChangeRelay(
+            lambda **kw: sent.append(kw),
+            lambda f, seq: seq,
+            lambda a, b: abs(a - b),
+            lambda kind, **kw: events.append(kw),
+        )
+
+        def offer(seq, pixels, ms, latency=100, lag=10):
+            now = ms * 1_000_000
+            event = SimpleNamespace(
+                frame=seq,
+                metrics={"commit": seq, "callback_ns": now - latency * 1_000_000},
+            )
+            frame = SimpleNamespace(
+                frame=seq, pixels=pixels, callback_ns=now - lag * 1_000_000
+            )
+            relay.refresh(event, frame, now)
+
+        offer(1, 1, 1000)
+        relay.seen(SimpleNamespace(frame=2, pixels=0))
+        offer(2, 1, 2000)
+        offer(3, 0.01, 3000)
+        offer(4, 1, 4000, 2600)
+        offer(5, 1, 5000, 800, 600)
+        self.assertFalse(sent)
+        offer(6, 1, 6000)
+        offer(7, 0, 6200)
+        offer(8, 1, 6800)
+        offer(9, 0, 7000)
+        self.assertEqual([s["frame"] for s in sent], [6, 9])
+        self.assertEqual([e["previous"] for e in events], [2, 6])
+
     def test_environment(self):
         self.assertTrue(RAM.is_mount() and Quartz.CGPreflightScreenCaptureAccess())
         self.assertTrue(Path(skydive_agent.__file__).resolve().is_relative_to(UP))
@@ -79,9 +115,12 @@ class Preflight(unittest.TestCase):
                 env._set_task_info(task)
                 self.assertEqual(env._get_evaluator_type(), "macosworld")
                 self.assertEqual(env.instruction, task["instruction"])
-                self.assertEqual(
-                    env.config[0]["parameters"]["command"], task["pre_command"]
-                )
+                if task.get("pre_command"):
+                    self.assertEqual(
+                        env.config[0]["parameters"]["command"], task["pre_command"]
+                    )
+                else:
+                    self.assertEqual(env.config, [])
                 self.assertEqual(env.evaluator, task["evaluator"])
 
     def test_service(self):

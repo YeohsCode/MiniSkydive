@@ -1,0 +1,37 @@
+[
+  {
+    "id": "12c3de99-51a3-371b-7a00-47887565bfd0",
+    "path": "productivity/12c3de99-51a3-371b-7a00-47887565bfd0.json",
+    "sha256": "3ad1cae2a6f572ad67932f81ec633ba74c4cb8c7bca7a2ce7f0bd895a9b4503b",
+    "app": "Notes",
+    "regression": false
+  },
+  {
+    "id": "79520236-7b21-20e7-7b23-1d4d2b98e2b9",
+    "path": "media/79520236-7b21-20e7-7b23-1d4d2b98e2b9.json",
+    "sha256": "f76f7da7b16da6028637d7c15457dfc297825bb768764a066d77960dedffca79",
+    "app": "Music",
+    "regression": false
+  },
+  {
+    "id": "442eff62-9cdd-5657-580d-8c6205050e19",
+    "path": "multi_apps/442eff62-9cdd-5657-580d-8c6205050e19.json",
+    "sha256": "681fb1a28a3957d56f2e44186ed03f77450bcf50c1b552936fbed3656abd9700",
+    "app": "Safari + Maps",
+    "regression": false
+  },
+  {
+    "id": "6a40e62d-c990-7d55-81fb-f2ced53664b7",
+    "path": "productivity/6a40e62d-c990-7d55-81fb-f2ced53664b7.json",
+    "sha256": "2b6cd1b509fe54d4e738bd71dd672eee6fdaf0048288022f53f9d20f9b6474f4",
+    "app": "Notes",
+    "regression": false
+  },
+  {
+    "id": "9e3fc2a6-d0f4-5c7a-999a-b01ebcacaf94",
+    "path": "media/9e3fc2a6-d0f4-5c7a-999a-b01ebcacaf94.json",
+    "sha256": "096f9954e082d9721bd49ef1bf6df325b04ad0f04a153a481dcbe67d561c94fc",
+    "app": "Music",
+    "regression": false
+  }
+]

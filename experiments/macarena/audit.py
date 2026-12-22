@@ -55,9 +55,10 @@ def grader_status(folder):
                 found = "missing_command"
             elif response["returncode"] or output not in ("true", "false"):
                 found = "inspect"
-            else:
+            elif found == "unavailable":
                 found = "ok"
-            active = False
+            # Several macOSWorld tasks have alternative full-score evaluators.
+            active = label == "live" and output == "false"
     return found
 
 
@@ -104,6 +105,7 @@ def check(folder):
             "D": None,
             "E": None,
             "F": "efficientstream-mlx",
+            "H": "efficientstream-mlx",
             "G": None,
         }[arm]
     )
@@ -138,9 +140,32 @@ def check(folder):
         assert issue["frame"] == receipt["frame"] < receipt["after"] <= final["frame"]
         assert source[receipt["after"]]["callback"] > receipt["returned"] > issue["ns"]
     commits = events["observer_commit"]
-    if mode == "native":
-        assert cfg["launcher"] == "guest_open_a" and folder.name.endswith("-native")
-    if mode in ("stream", "combo", "native"):
+    if mode in ("native", "live"):
+        assert cfg["launcher"] == "guest_open_a" and folder.name.endswith("-" + mode)
+    if mode == "live":
+        assert cfg["suite"] == "macosworld"
+        assert not events["used"] and not events["interrupt"]
+        previous_push = None
+        for push in events["live_push"]:
+            assert arm == "H" and begin["ns"] < push["ns"] < end["ns"]
+            assert push["previous"] < push["frame"] <= push["current"]
+            assert push["ratio"] >= 0.02 and 0 <= push["lag_ms"] <= 500
+            assert push["lag_ms"] <= push["age_ms"] <= 2500
+            assert any(
+                c["commit"] == push["commit"]
+                and c["frame"] == push["frame"]
+                and c["refresh"]
+                and c["ns"] <= push["ns"]
+                for c in commits
+            )
+            assert (
+                source[push["current"]]["callback"] + round(push["lag_ms"] * 1e6)
+                == push["checked_ns"]
+            )
+            if previous_push is not None:
+                assert push["checked_ns"] - previous_push >= 500_000_000
+            previous_push = push["checked_ns"]
+    if mode in ("stream", "combo", "native", "live"):
         assert arm in arms(mode)
         assert (
             len(events["first_visible"]) == len(events["thread_prepare"]) == len(calls)
@@ -148,7 +173,7 @@ def check(folder):
         assert not events["thread_prepare"][-1]["reused"]
         if arm in ("A", "E"):
             assert not any(e["reused"] for e in events["thread_prepare"])
-        if mode in ("combo", "native"):
+        if mode in ("combo", "native", "live"):
             assert not events["thread_prepare"][0]["reused"]
             assert sum(e["has_hint"] for e in events["thread_prepare"]) == len(
                 events["used"]
@@ -165,14 +190,14 @@ def check(folder):
         assert only("observer")["bits"] == 4 and any(
             c["commit"] is not None for c in commits
         )
-        if mode in ("changes", "combo", "native"):
-            assert arm in ("B", "C", "F") and only("observer")["changes_only"]
+        if mode in ("changes", "combo", "native", "live"):
+            assert arm in ("B", "C", "F", "H") and only("observer")["changes_only"]
             assert not events["observation"]
         else:
             assert events["observation"]
         assert all(o["additional_vision_calls"] == 0 for o in events["observation"])
         for u in events["used"]:
-            if mode in ("changes", "combo", "native"):
+            if mode in ("changes", "combo", "native", "live"):
                 assert u["ratio"] >= 0.02 and 0 <= u["age_ms"] <= 2500
                 assert u["previous"] < u["frame"] <= u["current"]
                 assert any(
@@ -195,8 +220,8 @@ def check(folder):
                 for c in commits
             )
     finished = end["status"] == "completed"
-    grader = grader_status(folder) if mode in ("combo", "native") else None
-    shell_review = mode in ("combo", "native") and spotlight_shell(
+    grader = grader_status(folder) if mode in ("combo", "native", "live") else None
+    shell_review = mode in ("combo", "native", "live") and spotlight_shell(
         events["action.result"]
     )
     uncertain = grader not in (None, "ok") or shell_review
@@ -225,6 +250,7 @@ def check(folder):
         "commits": sum(c["commit"] is not None for c in commits),
         "dropped_samples": sum(c["dropped"] for c in commits),
         "missing_samples": sum(e["reset"] == "missing_samples" for e in commits),
+        **({"live_pushes": len(events["live_push"])} if mode == "live" else {}),
         "hints": len(events["used"]),
         "interrupts": len(events["interrupt"]),
         "review": data["blind_read"],
