@@ -1,0 +1,32 @@
+[
+  {
+    "id": "a13331ed-680f-4ec6-85f1-172ed6ca8ec5",
+    "path": "productivity/a13331ed-680f-4ec6-85f1-172ed6ca8ec5.json",
+    "sha256": "04eeb1945a91bb8e19fbdba6e188474490f9860802204ccbe9a0c2d2303d995e",
+    "app": "TextEdit"
+  },
+  {
+    "id": "f2031b4e-3098-4eae-8b57-9153189b81ba",
+    "path": "system_apps/f2031b4e-3098-4eae-8b57-9153189b81ba.json",
+    "sha256": "cccc1fd37439fe3004e8a310bbc3a86f8ba24b8a02169724933f4547bfb3e772",
+    "app": "Safari"
+  },
+  {
+    "id": "4f0d1950-473a-4aa8-b2e1-8bfe4a944e5c",
+    "path": "productivity/4f0d1950-473a-4aa8-b2e1-8bfe4a944e5c.json",
+    "sha256": "d662eb866bd4995cec617e5b7a15d8539aa4be29b21589884e086cd09c95c58b",
+    "app": "Notes"
+  },
+  {
+    "id": "7bcb0652-377b-4f59-af75-d4dc61f54bd5",
+    "path": "system_apps/7bcb0652-377b-4f59-af75-d4dc61f54bd5.json",
+    "sha256": "ee395b06c4689b412f0104499b4874c8ad353ea27f2f7254d89014abba4bf0d4",
+    "app": "Reminders"
+  },
+  {
+    "id": "e7480f08-f2f3-486d-a507-63749992b401",
+    "path": "system_apps/e7480f08-f2f3-486d-a507-63749992b401.json",
+    "sha256": "8d5bb23b4016e442b2916bc709459cf8d8ca7eb5eda3f539fc2e8c89eb4f0e4c",
+    "app": "Contacts"
+  }
+]

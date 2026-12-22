@@ -1,0 +1,37 @@
+[
+  {
+    "id": "ace64a35-bae6-49ba-ad4c-d91637bb2200",
+    "path": "productivity/ace64a35-bae6-49ba-ad4c-d91637bb2200.json",
+    "sha256": "4f6a26ba1e6579dc62d7bb24ece302c5ed0588e07e56231dd54303c4c9353eab",
+    "app": "Obsidian",
+    "regression": false
+  },
+  {
+    "id": "0824270c-c41f-4db0-a4f7-70e716f0f53c",
+    "path": "advanced_apps/0824270c-c41f-4db0-a4f7-70e716f0f53c.json",
+    "sha256": "86a16da488247c8e9386f302a345cea0f92f4015a169738e0379bba78f6292e5",
+    "app": "Visual Studio Code",
+    "regression": false
+  },
+  {
+    "id": "bf14258a-59b8-4cbb-9827-37cb9b672cb2",
+    "path": "system_apps/bf14258a-59b8-4cbb-9827-37cb9b672cb2.json",
+    "sha256": "f8f1e51e17cfd2f9414ec20141c83cd238318ec1905e6e1683d1a960edf05da2",
+    "app": "Contacts",
+    "regression": false
+  },
+  {
+    "id": "44b39163-bd89-4aee-8752-36254f37aa74",
+    "path": "file_management/44b39163-bd89-4aee-8752-36254f37aa74.json",
+    "sha256": "372e0998342997a67e3cd74f575696ae9333f5935f66f32610e37032b3abb95a",
+    "app": "Keka",
+    "regression": false
+  },
+  {
+    "id": "cf866135-a6eb-4bb3-81ef-1f6199addc4c",
+    "path": "advanced_apps/cf866135-a6eb-4bb3-81ef-1f6199addc4c.json",
+    "sha256": "7da67855703346310126503a8c9cd48e0f157b7ecfa5919eee4a2b239775f476",
+    "app": "Anaconda-Navigator",
+    "regression": false
+  }
+]

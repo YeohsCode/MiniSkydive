@@ -1,0 +1,37 @@
+[
+  {
+    "id": "99ab4414-4d61-4952-abb8-b750158bb8ac",
+    "path": "productivity/99ab4414-4d61-4952-abb8-b750158bb8ac.json",
+    "sha256": "b36640a30b6fcc7f3f29ba78d9a2fdec4b654fb92dbc3c89793b66c2d6dcca51",
+    "app": "Notes",
+    "regression": false
+  },
+  {
+    "id": "554ef923-aa9d-41c3-a18f-0c059c5a5aed",
+    "path": "system_apps/554ef923-aa9d-41c3-a18f-0c059c5a5aed.json",
+    "sha256": "6985cb43eb2803303a1a2df3245a1b62b9e54bfa0899a26cec29853bdc2686b5",
+    "app": "Contacts",
+    "regression": false
+  },
+  {
+    "id": "dc6870aa-2ce4-4447-99d7-6af5b6638ee3",
+    "path": "productivity/dc6870aa-2ce4-4447-99d7-6af5b6638ee3.json",
+    "sha256": "b5e60e530e59908a296b679a2f59520543a5df7dff4aa1f3918944fd41b2db74",
+    "app": "Obsidian",
+    "regression": false
+  },
+  {
+    "id": "57d79cb5-ea19-4079-af27-200bf53421cd",
+    "path": "productivity/57d79cb5-ea19-4079-af27-200bf53421cd.json",
+    "sha256": "b22f535e57d81fa458b08e9f4c6527925580ad4df23758ce307fe4f0c5d9cd76",
+    "app": "Obsidian",
+    "regression": false
+  },
+  {
+    "id": "f2031b4e-3098-4eae-8b57-9153189b81ba",
+    "path": "system_apps/f2031b4e-3098-4eae-8b57-9153189b81ba.json",
+    "sha256": "cccc1fd37439fe3004e8a310bbc3a86f8ba24b8a02169724933f4547bfb3e772",
+    "app": "Safari",
+    "regression": true
+  }
+]

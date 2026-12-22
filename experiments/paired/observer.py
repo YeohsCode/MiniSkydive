@@ -5,7 +5,7 @@ import time
 from contextlib import asynccontextmanager
 
 from helljumper.contracts import SessionConfig, UserCommand
-from helljumper.models.weights import MANIFEST
+from helljumper.models.weights import MANIFEST, MINICPM
 from helljumper.streaming.backend import Backend
 
 NAME = "efficientstream-mlx"
@@ -14,16 +14,20 @@ QUESTION = "Briefly quote the current visible values, selection or expanded text
 
 
 class Observer:
-    def __init__(self, video, record):
+    def __init__(self, video, record, name=NAME, *, changes_only=False):
         self.video = video
         self.log = record
-        self.model = Backend(NAME, bits=4, compact=True, bridge_ms=1500)
+        if name not in (NAME, MINICPM):
+            raise ValueError("Unsupported observer")
+        self.model = Backend(name, bits=4, compact=name == NAME, bridge_ms=1500)
         self.schedule = self.model.scheduler(4, 500)
         self.queue = asyncio.Queue(maxsize=6)
         self.last = None
         self.floor = 0
         self.page = None
         self.reading = None
+        self.changes_only = changes_only
+        self.last_refresh = None
 
     def feed(self, frame):
         for chunk in self.schedule.push(frame):
@@ -71,11 +75,25 @@ class Observer:
                 latency_ms=m.get("update_ms"),
             )
             if m.get("dropped"):
+                self.last_refresh = None
                 self.floor = max(self.floor, e.frame + 1)
                 continue
             if m.get("reset") or m.get("page_refresh"):
+                self.last_refresh = None
                 self.floor = max(self.floor, e.frame)
+            if (
+                m.get("page_refresh")
+                and not m.get("reset")
+                and e.generation == 1
+                and e.window == self.video.w.number
+                and e.frame >= self.floor
+                and hasattr(self.video, "refresh")
+            ):
+                self.last_refresh = e
+                self.video.refresh(e)
             self.page = m.get("page_index")
+            if self.changes_only:
+                continue
             if self.reading is not None and not self.reading.done():
                 continue
             if (
@@ -118,21 +136,22 @@ class Observer:
 
 
 @asynccontextmanager
-async def observe(video, record):
+async def observe(video, record, name=NAME, *, changes_only=False):
     start = time.monotonic()
-    observer = Observer(video, record)
+    observer = Observer(video, record, name, changes_only=changes_only)
     model = observer.model
     await model.start(SessionConfig("paired", capacity=2))
     try:
         await model.instruct(UserCommand(1, ANCHOR))
         record(
             "observer",
-            checkpoint=MANIFEST[NAME],
+            checkpoint=MANIFEST[name],
             bits=4,
-            compact=True,
+            compact=name == NAME,
             startup=time.monotonic() - start,
             fps=4,
             chunk_ms=500,
+            changes_only=changes_only,
         )
         async with asyncio.TaskGroup() as group:
             supply = group.create_task(observer.supply())

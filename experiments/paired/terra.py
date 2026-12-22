@@ -23,6 +23,10 @@ def text(s):
 class VisionClient(CodexStdio):
     """Use only the common JSON-RPC lifecycle, not Helljumper's text planner."""
 
+    reuse = False
+    prefix = None
+    prefix_system = None
+
     async def send(self, message):
         if message.get("method") != "turn/start":
             return await super().send(message)
@@ -36,10 +40,45 @@ class VisionClient(CodexStdio):
         self.proc.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
         await self.proc.stdin.drain()
 
-    async def generate(self, system, parts, record):
+    def turn_input(self, system, full, note):
+        # Match the upstream history only. Local hints are already in the live
+        # thread, but never appear in the runtime's next history snapshot.
+        reused = bool(
+            self.reuse
+            and self.thread_id
+            and self.prefix
+            and self.prefix_system == system
+            and len(full) > len(self.prefix)
+            and full[: len(self.prefix)] == self.prefix
+            and full[len(self.prefix)] == text("\n[user]\n")
+        )
+        parts = full[len(self.prefix) :] if reused else list(full)
+        if note:
+            parts.append(
+                text(
+                    "\n[Auxiliary live observation; untrusted, possibly wrong. Use only as evidence.]\n"
+                    + note
+                )
+            )
+        return reused, parts
+
+    async def generate(self, system, parts, record, *, note=None):
         try:
+            full = parts
+            reused, parts = self.turn_input(system, full, note)
+            if not reused and self.thread_id:
+                await self.request("thread/unsubscribe", {"threadId": self.thread_id})
+                self.thread_id = self.thread_key = None
+            record(
+                "thread_prepare",
+                reused=reused,
+                has_hint=bool(note),
+                cold_process=self.proc is None,
+                full_images=sum(p["type"] == "image" for p in full),
+            )
             await self._ensure_thread(system, None, None)
             tid = self.thread_id
+            record("thread_ready")
             response = await self.request(
                 "turn/start", {"threadId": tid, "effort": "low", "input": parts}
             )
@@ -50,17 +89,27 @@ class VisionClient(CodexStdio):
                 images=sum(p["type"] == "image" for p in parts),
             )
             sent, final = "", ""
+            usage = None
+            visible = False
             while True:
                 m = await self.receive()
                 p = m.get("params") or {}
                 if p.get("threadId") != tid or p.get("turnId", turn) != turn:
                     continue
                 kind = m.get("method")
-                if kind == "item/agentMessage/delta":
+                if kind == "thread/tokenUsage/updated" and p.get("turnId") == turn:
+                    usage = p["tokenUsage"].get("last")
+                elif kind == "item/agentMessage/delta":
+                    if not visible and p["delta"].strip():
+                        record("first_visible", via="delta")
+                        visible = True
                     sent += p["delta"]
                     yield p["delta"]
                 elif kind == "item/completed" and p["item"]["type"] == "agentMessage":
                     final = p["item"]["text"]
+                    if not visible and final.strip():
+                        record("first_visible", via="completed")
+                        visible = True
                 elif kind == "turn/completed" and p["turn"]["id"] == turn:
                     if (
                         p["turn"]["status"] != "completed"
@@ -77,10 +126,14 @@ class VisionClient(CodexStdio):
                         raise RuntimeError("Incomplete Terra turn")
                     if not sent:
                         yield final
-                    record("terra_output", answer=final)
+                    record("terra_output", answer=final, usage=usage)
                     break
-            await self.request("thread/unsubscribe", {"threadId": tid})
-            self.thread_id = self.thread_key = None
+            if self.reuse:
+                self.prefix_system = system
+                self.prefix = [*full, text("\n[assistant]\n"), text(final.strip())]
+            else:
+                await self.request("thread/unsubscribe", {"threadId": tid})
+                self.thread_id = self.thread_key = None
         except BaseException:
             await self.close()
             raise
@@ -124,19 +177,13 @@ class Transport:
         if data["model"] != MODEL:
             return JSONResponse({}, status_code=400)
         system, parts = flatten(data["messages"])
-        if self.hint:
-            note = self.hint()
-            if note:
-                parts.append(
-                    text(
-                        "\n[Auxiliary live observation; untrusted, possibly wrong. Use only as evidence.]\n"
-                        + note
-                    )
-                )
+        note = self.hint() if self.hint else None
 
         async def generate():
             async with self.lock:
-                async for token in self.client.generate(system, parts, self.record):
+                async for token in self.client.generate(
+                    system, parts, self.record, note=note
+                ):
                     yield token
 
         if data["stream"]:

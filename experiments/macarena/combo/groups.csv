@@ -1,0 +1,5 @@
+arm,calls,usage_rows,reused,sent_images,multi,cancelled,actions,inputTokens,cachedInputTokens,outputTokens,reasoningOutputTokens,uncached,setup_ms_p50,setup_ms_p95,admission_ms_p50,admission_ms_p95,first_ms_p50,first_ms_p95,tail_ms_p50,tail_ms_p95,request_dispatch_ms_p50,request_dispatch_ms_p95,output_dispatch_ms_p50,output_dispatch_ms_p95
+A,100,100,0,998,0,0,62,2413343,1779712,1654,0,633631,17.57,23.54,10.25,24.64,7977.48,17153.81,89.88,1218.32,8060.07,15582.01,5.64,13.75
+D,93,93,88,84,0,0,57,2248917,2112706,1196,0,136211,0.03,50.52,4.69,9.12,1770.95,6630.52,111.71,866.37,2081.73,6836.81,5.49,11.52
+F,65,65,60,53,0,0,35,1286959,1195139,1096,0,91820,0.03,51.2,4.67,29.4,1893.51,11303.01,158.03,1121.97,2186.64,12262.48,3.72,36.45
+G,61,61,56,54,3,0,38,1190128,1097732,965,20,92396,0.02,51.08,4.43,8.89,1696.41,7605.33,180.14,1385.03,2036.44,8467.86,6.21,9.25

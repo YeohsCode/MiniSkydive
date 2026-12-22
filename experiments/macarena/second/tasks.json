@@ -1,0 +1,32 @@
+[
+  {
+    "id": "4ff150c8-a9b9-46f1-97bc-6521d2e3ada7",
+    "path": "system_apps/4ff150c8-a9b9-46f1-97bc-6521d2e3ada7.json",
+    "sha256": "75f8f502bd1a7de1bf53d40e651b15e6ce7e10e156399dda5ef3c583de3a10a5",
+    "app": "Reminders"
+  },
+  {
+    "id": "46649835-9e26-4f1e-aab7-0e57900a4730",
+    "path": "productivity/46649835-9e26-4f1e-aab7-0e57900a4730.json",
+    "sha256": "9215c50f61356cca89d41e9160d724fbbb0e0c43a8a479355340213fe42bfaef",
+    "app": "Notes"
+  },
+  {
+    "id": "9e632e2e-aebc-44f7-a2da-0168a73822f5",
+    "path": "system_apps/9e632e2e-aebc-44f7-a2da-0168a73822f5.json",
+    "sha256": "895fdbbd8cf2af4f20adef36e905952b052df8c077e62b2d6e09071f510b8062",
+    "app": "Contacts"
+  },
+  {
+    "id": "ff75f02b-e0b1-46b0-ac1f-6cd6b33408d2",
+    "path": "advanced_apps/ff75f02b-e0b1-46b0-ac1f-6cd6b33408d2.json",
+    "sha256": "c3297fc62bc64ae6c435dff5d288db740d6dd88f962546a57b8a418c416b16b1",
+    "app": "Visual Studio Code"
+  },
+  {
+    "id": "e889968b-c6a6-4d45-a5de-3cd4285dcac1",
+    "path": "advanced_apps/e889968b-c6a6-4d45-a5de-3cd4285dcac1.json",
+    "sha256": "edfd5f05fa9adbfb6831af5a8a5052f5f16f29b6af7d649c16cc176074d99739",
+    "app": "Visual Studio Code"
+  }
+]
