@@ -1,0 +1,42 @@
+[
+  {
+    "id": "3a7c8361-5b0d-4f4c-b6a8-8cf006e91dce",
+    "path": "productivity/3a7c8361-5b0d-4f4c-b6a8-8cf006e91dce.json",
+    "sha256": "150f9729d30df93e12ab37b9d239ea8e83dfb55a8c44b3a9b98a968b4f8d8ddd",
+    "app": "Notes",
+    "regression": false,
+    "source_image": "Desktop/Vacation.jpg"
+  },
+  {
+    "id": "92ee67c9-550e-4548-9943-63fbee8aabd5",
+    "path": "system_and_interface/92ee67c9-550e-4548-9943-63fbee8aabd5.json",
+    "sha256": "94ae2a0b5fa8800eab936c54a372511c44cd7c4a75e5cd9ac925d7f8a56d321b",
+    "app": "System Settings",
+    "regression": false,
+    "source_image": ""
+  },
+  {
+    "id": "d012561d-e446-47bc-965a-1717abba9eff",
+    "path": "file_management/d012561d-e446-47bc-965a-1717abba9eff.json",
+    "sha256": "9144592342c28fb242f46dbebe147fe6fe9ce744f5fd9f725d321f81faadd11d",
+    "app": "Preview",
+    "regression": false,
+    "source_image": "Pictures/photo.jpg"
+  },
+  {
+    "id": "385645e8-b520-4611-ad07-9a6173af2bfc",
+    "path": "system_and_interface/385645e8-b520-4611-ad07-9a6173af2bfc.json",
+    "sha256": "66c99e7fcf9e397b0ea8577e79b0f38c4716351a6969a0542a4740b8133986ad",
+    "app": "System Settings",
+    "regression": false,
+    "source_image": ""
+  },
+  {
+    "id": "95575366-d520-45a6-a012-e8d96cfbcea4",
+    "path": "file_management/95575366-d520-45a6-a012-e8d96cfbcea4.json",
+    "sha256": "92ed816075b7ec69bea67d4d4f51d31fe523c3c2f8b6f796c3b7f2e79c1b2f9a",
+    "app": "Preview",
+    "regression": false,
+    "source_image": "Documents/PreviewTasks/product_shot.png"
+  }
+]

@@ -54,6 +54,20 @@ class Preflight(unittest.TestCase):
         ):
             compile(parse(line), "<guest input>", "exec")
 
+    def test_native_launcher(self):
+        def launch(name):
+            (cmd,) = LineActionParser().feed(f'open_app "{name}"\n')
+            return script(cmd, (1280, 800), native=True)
+
+        for name in ("Terminal", "终端", "script-editor", "-a", "../Finder", "iTerm2"):
+            with self.assertRaises(ValueError):
+                launch(name)
+        action = launch("设置")
+        self.assertIn("System Settings", action)
+        self.assertNotIn("hotkey", action)
+        self.assertIn("/usr/bin/open", action)
+        compile("import time; " + action, "<guest launch>", "exec")
+
     def test_environment(self):
         self.assertTrue(RAM.is_mount() and Quartz.CGPreflightScreenCaptureAccess())
         self.assertTrue(Path(skydive_agent.__file__).resolve().is_relative_to(UP))

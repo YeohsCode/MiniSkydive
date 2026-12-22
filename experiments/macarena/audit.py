@@ -37,13 +37,14 @@ def spotlight_shell(results):
 
 def grader_status(folder):
     """Read official stdout without changing the score or re-running a grader."""
-    path = folder.parent / "combo-batch.log"
+    label = folder.name.rsplit("-", 1)[1]
+    path = folder.parent / f"{label}-batch.log"
     if not path.is_file():
         return "unavailable"
     active = False
     found = "unavailable"
     for line in path.read_text().splitlines():
-        if " runs/macarena/" in line and line.endswith("-combo"):
+        if " runs/macarena/" in line and line.endswith("-" + label):
             active = line.endswith(" runs/macarena/" + folder.name)
         elif active and line.startswith("{'error':"):
             response = ast.literal_eval(line)
@@ -137,7 +138,9 @@ def check(folder):
         assert issue["frame"] == receipt["frame"] < receipt["after"] <= final["frame"]
         assert source[receipt["after"]]["callback"] > receipt["returned"] > issue["ns"]
     commits = events["observer_commit"]
-    if mode in ("stream", "combo"):
+    if mode == "native":
+        assert cfg["launcher"] == "guest_open_a" and folder.name.endswith("-native")
+    if mode in ("stream", "combo", "native"):
         assert arm in arms(mode)
         assert (
             len(events["first_visible"]) == len(events["thread_prepare"]) == len(calls)
@@ -145,7 +148,7 @@ def check(folder):
         assert not events["thread_prepare"][-1]["reused"]
         if arm in ("A", "E"):
             assert not any(e["reused"] for e in events["thread_prepare"])
-        if mode == "combo":
+        if mode in ("combo", "native"):
             assert not events["thread_prepare"][0]["reused"]
             assert sum(e["has_hint"] for e in events["thread_prepare"]) == len(
                 events["used"]
@@ -162,14 +165,14 @@ def check(folder):
         assert only("observer")["bits"] == 4 and any(
             c["commit"] is not None for c in commits
         )
-        if mode in ("changes", "combo"):
+        if mode in ("changes", "combo", "native"):
             assert arm in ("B", "C", "F") and only("observer")["changes_only"]
             assert not events["observation"]
         else:
             assert events["observation"]
         assert all(o["additional_vision_calls"] == 0 for o in events["observation"])
         for u in events["used"]:
-            if mode in ("changes", "combo"):
+            if mode in ("changes", "combo", "native"):
                 assert u["ratio"] >= 0.02 and 0 <= u["age_ms"] <= 2500
                 assert u["previous"] < u["frame"] <= u["current"]
                 assert any(
@@ -192,8 +195,10 @@ def check(folder):
                 for c in commits
             )
     finished = end["status"] == "completed"
-    grader = grader_status(folder) if mode == "combo" else None
-    shell_review = mode == "combo" and spotlight_shell(events["action.result"])
+    grader = grader_status(folder) if mode in ("combo", "native") else None
+    shell_review = mode in ("combo", "native") and spotlight_shell(
+        events["action.result"]
+    )
     uncertain = grader not in (None, "ok") or shell_review
     summary = {
         "task": key,

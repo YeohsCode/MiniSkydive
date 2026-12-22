@@ -91,3 +91,21 @@ caffeinate -i experiments/macarena/batch.sh combo 2>&1 | tee -a runs/macarena/co
 保留原始 combo-batch.log。MacArena 会把评分脚本的标准错误并入输出，文档权限错误也可能返回状态为 success 的零分。audit.py 从评测日志单列 grader 状态，不改写官方分数。缺失原始评分日志时禁止把记录自动纳入可确认结果。shell_review 标识从已经执行成功的键鼠事件中识别出的 Spotlight 终端启动，需要单独复核。两项检查均不保证识别所有环境问题或违规。eligible 仍需结合盲读和成功条件人工核对。
 
 追加的只读 TAR 检查在官方评分后才开始，不参与基准运行。来宾对 Documents 拒绝读取时，不能把空列表或标有 PermissionError 的字段解释为未归档、已压缩或内容有误。结果和代码保留在本地 runs/macarena 下。第五题前阻止了显式启动 Spotlight 的组合键及常见终端名输入。原有 open_app 和 open_url 的内部操作不变。
+
+## 第五轮 · 来宾启动与新题复验
+
+[冻结协议](native/PLAN.md)和[清单](native/tasks.json)限定五道新题。[实测报告](native/RESULTS.md)列出逐题证据和配对耗时。按 A、D、F 顺序独立还原来宾。三组相同的 open_app 先用上游别名，经来宾应用目录唯一匹配后用 open -a 启动。匹配忽略大小写、空格、连字符和下划线，不猜测相近应用名。找不到或重名时返回启动失败，不通过 Spotlight 尝试其他应用。检查包标识、阻止受限应用和键盘输入前核对前台的限制仍生效。仅对本批启用新启动方式。成功发送启动请求后仍须通过后续画面判断应用是否可用。
+
+图像题的官方初始化为异步操作。fixtures.py 只检查来宾原有输入文件，在官方等待后最多额外等 45 秒。图像可解码且与 A 的 SHA-256 一致才开始计时。此检查不向模型传入文件内容、文件名或路径。评分后只读核对原文件，fixture_after 不参与官方评分。缺少访问权限时记录未核实。来宾用 Finder 复制临时文件的独立测试表明，评分器在 Pictures 能读到内容，在 Documents 能读元数据但内容访问被拒。不会为评分调整系统权限。
+
+沿用前述环境和专用内存盘。在项目根目录执行，保留整批标准输出供 grader_status 复核。
+
+```bash
+set -o pipefail
+mkdir -p runs/macarena
+caffeinate -i experiments/macarena/batch.sh native 2>&1 | tee -a runs/macarena/native-batch.log
+.local/arenaenv/bin/python experiments/macarena/stream_metrics.py native >runs/macarena/native-summary.jsonl
+.local/arenaenv/bin/python experiments/macarena/report.py native >runs/macarena/native-report.jsonl
+```
+
+已评分记录仅使用最后两行复核。每次决策原始输出、控制器回执与视频变化存在本地 runs/macarena 下。报告中的严格验收还要逐项检查首尾盲读、操作和评分是否支持冻结条件。

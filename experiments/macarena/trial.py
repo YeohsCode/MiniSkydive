@@ -11,7 +11,8 @@ from contextlib import AsyncExitStack, aclosing
 from pathlib import Path
 
 from actions import script
-from environment import InputDenied
+from environment import InputDenied, LaunchFailed
+from fixtures import inspect_image, source_image
 from helljumper.contracts import Frame
 from helljumper.models.weights import MINICPM
 from helljumper.platforms.macos.capture import capture
@@ -140,6 +141,7 @@ class Video:
         self.log = record
         self.latest = self.anchor = self.signal = self.observer = None
         self.change = self.request = 0
+        self.native = False
         self.guard = None
         self.failed = False
         self.tick = asyncio.Event()
@@ -240,7 +242,7 @@ class Video:
                     cmd, ok=False, error="Queued edit cancelled. Recheck the screen."
                 )
         try:
-            action = script(cmd, f.pixels.size)
+            action = script(cmd, f.pixels.size, native=self.native)
         except ValueError as e:
             if self.guard:
                 self.guard.reason = "unsupported"
@@ -274,6 +276,9 @@ class Video:
         denied = None
         try:
             await asyncio.to_thread(self.env.step, action, 0)
+        except LaunchFailed as exc:
+            denied = str(exc)
+            self.log("launch_failed", request=self.request, verb=cmd.verb)
         except InputDenied as exc:
             denied = str(exc)
             if self.guard:
@@ -321,8 +326,11 @@ async def review(first, last, log):
         await client.close()
 
 
-async def episode(env, pid, window, task, arm, log, *, changes_only=False):
+async def episode(
+    env, pid, window, task, arm, log, *, changes_only=False, native=False
+):
     video = Video(env, pid, window, log)
+    video.native = native
     adapter = Budget(video)
     adapter.client.reuse = arm in ("D", "F", "G")
     if arm in ("E", "G"):
@@ -476,8 +484,10 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo"):
+        if label in ("changes", "stream", "combo", "native"):
             config["protocol"] = label
+        if label == "native":
+            config["launcher"] = "guest_open_a"
         log("config", **config)
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())
@@ -485,6 +495,21 @@ def main(arm, key, label):
             if env.instruction != task["instruction"] or not env.is_environment_used:
                 raise RuntimeError("Setup failed")
             time.sleep(task["before_action_delay_seconds"])
+            image = source_image(label, task["id"]) if label == "native" else None
+            if image:
+                evidence = inspect_image(env.controller, image, wait=True)
+                log("fixture", **evidence)
+                if arm != "A":
+                    baseline = folder.with_name(f"A-{key}-{label}") / "events.jsonl"
+                    first = next(
+                        json.loads(line)
+                        for line in baseline.open()
+                        if '"event": "fixture"' in line
+                    )
+                    if first["sha256"] != evidence["sha256"]:
+                        raise RuntimeError(
+                            "Different source image in paired environments"
+                        )
             log("ready", pid=pid, window=window)
             result = asyncio.run(
                 episode(
@@ -494,9 +519,12 @@ def main(arm, key, label):
                     task,
                     arm,
                     log,
-                    changes_only=label in ("changes", "combo"),
+                    changes_only=label in ("changes", "combo", "native"),
+                    native=label == "native",
                 )
             )
+            if image:
+                log("fixture_after", **inspect_image(env.controller, image))
         (folder / "score.json").write_text(
             json.dumps(dict(config=config, **result), ensure_ascii=False, indent=2)
             + "\n"

@@ -42,13 +42,13 @@ def sha(path):
 
 
 def protocol(label):
-    if label in ("stream", "combo"):
+    if label in ("stream", "combo", "native"):
         return HERE / label
     return HERE / "second" if label == "changes" else HERE
 
 
 def arms(label):
-    return {"stream": "ADE", "combo": "ADFG"}.get(label, "ABC")
+    return {"stream": "ADE", "combo": "ADFG", "native": "ADF"}.get(label, "ABC")
 
 
 def verify(label="authorized"):

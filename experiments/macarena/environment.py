@@ -26,6 +26,10 @@ class InputDenied(RuntimeError):
     """The guest rejected a keyboard command before posting any input."""
 
 
+class LaunchFailed(RuntimeError):
+    """No unambiguous bundle was launched inside this guest."""
+
+
 class CheckedController(PythonController):
     def verify_input(self):
         # Use the exact same Python process path as a real action. macOS can
@@ -49,6 +53,10 @@ class CheckedController(PythonController):
 
     def execute_python_command(self, command):
         response = super().execute_python_command(command)
+        if response and response.get("returncode") == 78:
+            raise LaunchFailed(
+                "Could not resolve or launch that app. Check its name in Finder."
+            )
         if response and response.get("returncode") == 77:
             raise InputDenied("Focus is unknown or a restricted application is active.")
         if not response or response.get("returncode") != 0:

@@ -161,7 +161,7 @@ def main(label):
             data = list(turns(folder))
             assert row["calls"] == len(data)
             extra = {}
-            if label == "combo":
+            if label in ("combo", "native"):
                 extra = {
                     k: row[k]
                     for k in (
@@ -225,6 +225,6 @@ def main(label):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "label", nargs="?", default="stream", choices=("stream", "combo")
+        "label", nargs="?", default="stream", choices=("stream", "combo", "native")
     )
     main(parser.parse_args().label)

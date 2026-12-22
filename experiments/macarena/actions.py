@@ -39,7 +39,7 @@ def paste(value):
     return f"import subprocess,base64; subprocess.run(['/usr/bin/pbcopy'],input=base64.b64decode('{encoded}'),check=True); pyautogui.hotkey('command','v',interval=0.05)"
 
 
-def script(cmd, size):
+def script(cmd, size, *, native=False):
     a = cmd.args
     verb = cmd.verb
 
@@ -96,6 +96,10 @@ def script(cmd, size):
         return FOCUS_CHECK + f"pyautogui.hotkey(*{keys!r},interval=0.05)"
     if verb in ("open_app", "open_url"):
         value = a["text"].strip()
+        if native and verb == "open_app":
+            from launch_app import native_launch
+
+            return native_launch(value, BLOCKED_BUNDLES)
         if verb == "open_app" and (
             not re.fullmatch(r"[\w .-]{1,68}", value)
             or re.search(
