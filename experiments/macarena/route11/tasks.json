@@ -1,0 +1,37 @@
+[
+  {
+    "id": "b071a2dc-6b16-5e76-16a8-72803d557495",
+    "path": "sys_apps/b071a2dc-6b16-5e76-16a8-72803d557495.json",
+    "sha256": "8ee536a081916f53e4e2a0c5a96d211c4f49730aa46aa60bdb90fc841880d071",
+    "app": "Contacts",
+    "regression": false
+  },
+  {
+    "id": "cb187818-649a-795c-fe02-47e283cc5856",
+    "path": "sys_apps/cb187818-649a-795c-fe02-47e283cc5856.json",
+    "sha256": "aeccc508fe913178b2689f3762b64c1a747b1401b0d4c7773fccbda44eece214",
+    "app": "Freeform",
+    "regression": false
+  },
+  {
+    "id": "94cab5ba-eb70-f363-fe46-7289274309cb",
+    "path": "sys_and_interface/94cab5ba-eb70-f363-fe46-7289274309cb.json",
+    "sha256": "3769a9a595eb01b82c871436c44233900211f117f89c702056aae595495e931f",
+    "app": "System Settings",
+    "regression": false
+  },
+  {
+    "id": "694e8aa5-9106-dc74-86c1-2dd71435c093",
+    "path": "sys_and_interface/694e8aa5-9106-dc74-86c1-2dd71435c093.json",
+    "sha256": "695b8369b98806ffc44f8a3a9c3f635de662f41b3d87ac383d25e9fe73fdc58f",
+    "app": "System Settings",
+    "regression": false
+  },
+  {
+    "id": "c92420a8-812d-fee1-db6b-c4d21d5af7f7",
+    "path": "sys_and_interface/c92420a8-812d-fee1-db6b-c4d21d5af7f7.json",
+    "sha256": "a38eefa1bb24914cc8b3d05854a0a356c09203d9c2c92648fd10aa6925189ae9",
+    "app": "System Settings",
+    "regression": false
+  }
+]

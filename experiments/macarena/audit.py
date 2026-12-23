@@ -58,7 +58,7 @@ def grader_status(folder):
             elif found == "unavailable":
                 found = "ok"
             # Several macOSWorld tasks have alternative full-score evaluators.
-            active = label in ("live", "route7", "route8", "route9") and output == "false"
+            active = label in ("live", "route7", "route8", "route9", "route10", "route11") and output == "false"
     return found
 
 
@@ -127,7 +127,7 @@ def check(folder):
     assert end["status"] == data["status"] and end["seconds"] == data["seconds"]
     calls = events["terra_start"]
     fast_dispatches = events["candidate_fast_dispatch"]
-    if mode in ("route7", "route8", "route9"):
+    if mode in ("route7", "route8", "route9", "route10", "route11"):
         assert (
             end["calls"]
             == len(events["request"])
@@ -152,9 +152,9 @@ def check(folder):
         assert issue["frame"] == receipt["frame"] < receipt["after"] <= final["frame"]
         assert source[receipt["after"]]["callback"] > receipt["returned"] > issue["ns"]
     commits = events["observer_commit"]
-    if mode in ("native", "live", "route7", "route8", "route9"):
+    if mode in ("native", "live", "route7", "route8", "route9", "route10", "route11"):
         assert cfg["launcher"] == "guest_open_a" and folder.name.endswith("-" + mode)
-    if mode in ("route7", "route8", "route9"):
+    if mode in ("route7", "route8", "route9", "route10", "route11"):
         assert cfg["suite"] == "macosworld" and arm in arms(mode)
         assert not events["used"] and not events["interrupt"] and not events["live_push"]
         assert not events["sequence_cancel"]
@@ -166,7 +166,7 @@ def check(folder):
         if arm == "baseline":
             assert not fast_dispatches and not events["candidate_registered"]
         else:
-            assert cfg.get("scheduler") in ("speculative_v1", "speculative_v2", "speculative_v3", "speculative_v4")
+            assert cfg.get("scheduler") in ("speculative_v1", "speculative_v2", "speculative_v3", "speculative_v4", "speculative_v5")
     if mode == "live":
         assert cfg["suite"] == "macosworld"
         assert not events["used"] and not events["interrupt"]
@@ -245,8 +245,8 @@ def check(folder):
                 for c in commits
             )
     finished = end["status"] == "completed"
-    grader = grader_status(folder) if mode in ("combo", "native", "live", "route7", "route8", "route9") else None
-    shell_review = mode in ("combo", "native", "live", "route7", "route8", "route9") and spotlight_shell(
+    grader = grader_status(folder) if mode in ("combo", "native", "live", "route7", "route8", "route9", "route10", "route11") else None
+    shell_review = mode in ("combo", "native", "live", "route7", "route8", "route9", "route10", "route11") and spotlight_shell(
         events["action.result"]
     )
     uncertain = grader not in (None, "ok") or shell_review
@@ -288,7 +288,7 @@ def check(folder):
                 "candidates_fallback": len(events["candidate_fallback"]),
                 "candidates_verified": len(events["candidate_verified"]),
             }
-            if mode in ("route7", "route8", "route9")
+            if mode in ("route7", "route8", "route9", "route10", "route11")
             else {}
         ),
         "hints": len(events["used"]),

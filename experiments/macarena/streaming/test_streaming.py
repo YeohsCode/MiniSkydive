@@ -235,6 +235,30 @@ class StreamingProtocolTest(unittest.TestCase):
         self.assertEqual((r.decision, r.reason), ("cancel", "stream_lost"))
         self.assertEqual(cand.state, CandidateState.CANCELLED)
 
+    def test_stale_wait_cancelled_after_recheck(self):
+        cand = self._register(
+            candidate_id="c_wait",
+            precondition={
+                "app_frontmost": "Safari",
+                "window_title_contains": "Loaded",
+                "require_no_modal": True,
+            },
+        )
+        self.sched.record_parent_result("a1", ok=True, done_frame=12, now_ns=1_200_000_000)
+        mismatch = RealStateSnapshot(
+            frame=15,
+            observed_ns=1_300_000_000,
+            intent_version=1,
+            app_frontmost="Safari",
+            window_title="Loading...",
+            focus_role="AXWebArea",
+        )
+        r = self.sched.try_dispatch(mismatch, self._dispatch_cb, 1_300_000_000)
+        self.assertEqual((r.decision, r.reason), ("wait", "window_title_mismatch"))
+        self.assertEqual(cand.state, CandidateState.CANCELLED)
+        self.assertIn("stale_after_recheck", cand.cancel_reason)
+        self.assertEqual(self.dispatched, [])
+
     def test_stream_filter_chunks_and_c_prefix(self):
         flt = CandidateStreamFilter()
         payload = make_payload()

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "4a89fe83-8a93-ecd4-7841-c0bb470571c2",
+    "path": "sys_apps/4a89fe83-8a93-ecd4-7841-c0bb470571c2.json",
+    "sha256": "2659306ab17c7ee17466a5f2ab5aef84caab9a19389480b12728fba68a12dfc9",
+    "app": "Reminders",
+    "regression": false
+  },
+  {
+    "id": "e8bc0bd1-1618-ea00-345b-589b1fef3f99",
+    "path": "sys_apps/e8bc0bd1-1618-ea00-345b-589b1fef3f99.json",
+    "sha256": "7198fd24ca850fe0933858d80b5f9ad20ec309dbe977b811b1564dc409172c37",
+    "app": "Reminders",
+    "regression": false
+  },
+  {
+    "id": "ff9779d1-c51a-a478-68c4-1ba547a11adc",
+    "path": "sys_apps/ff9779d1-c51a-a478-68c4-1ba547a11adc.json",
+    "sha256": "c0f0cf26beaafc99be29f5e0e71bdbe8b73a519819c32563f1a1a12042449226",
+    "app": "Font Book",
+    "regression": false
+  },
+  {
+    "id": "d516fdbf-5bb8-955c-3e94-a13efa1b11e5",
+    "path": "sys_apps/d516fdbf-5bb8-955c-3e94-a13efa1b11e5.json",
+    "sha256": "9f10383c74ca4ce10ef26b412bd8d16fe76b09740d379da89810176506364e4a",
+    "app": "Chess",
+    "regression": false
+  },
+  {
+    "id": "a44cfca3-22d9-1091-4f95-d54029665c62",
+    "path": "sys_and_interface/a44cfca3-22d9-1091-4f95-d54029665c62.json",
+    "sha256": "f93772b43519b1533b1967c01667dfa8929d7c9adcc5e8cd0c4b915949d46052",
+    "app": "System Settings",
+    "regression": false
+  }
+]

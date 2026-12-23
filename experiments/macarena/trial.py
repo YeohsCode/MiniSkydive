@@ -586,6 +586,15 @@ async def episode(
                     frame=first.frame,
                     digest=hashlib.sha256(first.pixels.tobytes()).hexdigest(),
                 )
+                warmup_task = None
+                if arm == "streaming":
+                    from guest_probe import probe_guest_state
+
+                    async def _warmup():
+                        info = await asyncio.to_thread(probe_guest_state, env.controller)
+                        log("state_probe_warmup", **info)
+
+                    warmup_task = tg.create_task(_warmup())
                 job = tg.create_task(
                     runtime.submit_text(task["instruction"], wait=True)
                 )
@@ -602,6 +611,8 @@ async def episode(
                     await runtime.stop_current(reason=status)
                     job.cancel()
                 budget.cancel()
+                if warmup_task is not None and not warmup_task.done():
+                    warmup_task.cancel()
                 duration = (now() - start) / 1e9
                 log("end", status=status, calls=adapter.calls, seconds=duration)
                 video.relay = None
@@ -635,7 +646,7 @@ def main(arm, key, label):
         or not RAM.is_mount()
     ):
         raise RuntimeError("Need clean upstream and RAM mount")
-    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7", "route8", "route9"):
+    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11"):
         raise ValueError("Invalid arm, task or label")
     if arm not in arms(label):
         raise ValueError("Arm outside frozen protocol")
@@ -677,14 +688,14 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo", "native", "live", "route7", "route8", "route9"):
+        if label in ("changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11"):
             config["protocol"] = label
-        if label in ("live", "route7", "route8", "route9"):
+        if label in ("live", "route7", "route8", "route9", "route10", "route11"):
             config["suite"] = "macosworld"
-        if label in ("native", "live", "route7", "route8", "route9"):
+        if label in ("native", "live", "route7", "route8", "route9", "route10", "route11"):
             config["launcher"] = "guest_open_a"
         if arm == "streaming":
-            config["scheduler"] = "speculative_v4"
+            config["scheduler"] = "speculative_v5"
         log("config", **config)
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())

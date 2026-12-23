@@ -82,6 +82,7 @@ class Candidate:
     ready_ns: int | None = None
     dispatched_ns: int | None = None
     verified_ns: int | None = None
+    wait_probes: int = 0
 
     @property
     def expires_ns(self) -> int:
@@ -265,6 +266,7 @@ class StreamingScheduler:
 
     task_id: str
     log: Callable[..., None] = field(default=lambda *_a, **_kw: None)
+    max_wait_probes: int = 1
     intent_version: int = 1
     current: Candidate | None = None
     dispatched_ids: set[str] = field(default_factory=set)
@@ -377,6 +379,14 @@ class StreamingScheduler:
             self.cancel_active(res.reason, now_ns)
             self.stats["fallback_terra"] += 1
             self.log("candidate_fallback", candidate_id=cand.candidate_id, reason=res.reason)
+        elif res.decision == "wait" and res.reason in (
+            "window_title_mismatch",
+            "change_not_reached",
+            "screen_not_settled",
+        ):
+            cand.wait_probes += 1
+            if cand.wait_probes >= self.max_wait_probes:
+                self.cancel_active(f"stale_after_recheck:{res.reason}", now_ns)
         return res
 
     def mark_verified(self, candidate_id: str, now_ns: int) -> bool:
