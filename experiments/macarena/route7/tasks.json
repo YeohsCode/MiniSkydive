@@ -1,0 +1,37 @@
+[
+  {
+    "id": "0cbfcae1-68d0-b418-db91-19ecb98a4284",
+    "path": "sys_apps/0cbfcae1-68d0-b418-db91-19ecb98a4284.json",
+    "sha256": "94b07ea8aadc2a268d01db940a982fe9f43785dc037cc3acc2558b34423402eb",
+    "app": "Safari",
+    "regression": false
+  },
+  {
+    "id": "a204124e-c06a-08b1-13fa-5e61f689180c",
+    "path": "sys_apps/a204124e-c06a-08b1-13fa-5e61f689180c.json",
+    "sha256": "a1d66cfb762826e1098747fc1b5c5dad5e6502bbb8b81fc65ff0ed6ea80879cb",
+    "app": "Reminders",
+    "regression": false
+  },
+  {
+    "id": "89f88c8c-2c64-91a0-444f-fa71315cd92c",
+    "path": "sys_apps/89f88c8c-2c64-91a0-444f-fa71315cd92c.json",
+    "sha256": "8a988af6a0c1f364889728199213f0f09f3c7784a0c0b44a8ff701302e38f9c7",
+    "app": "Contacts",
+    "regression": false
+  },
+  {
+    "id": "48a16605-74e7-c9d8-01d7-3001bc0b0c1d",
+    "path": "multi_apps/48a16605-74e7-c9d8-01d7-3001bc0b0c1d.json",
+    "sha256": "01a60653a8344ab6f816244974506cad3ffcd9036eb362a0dda2bd603376cef6",
+    "app": "Finder + Reminders",
+    "regression": false
+  },
+  {
+    "id": "5024b5cb-5c21-0785-99d8-b0d4608fac0e",
+    "path": "sys_apps/5024b5cb-5c21-0785-99d8-b0d4608fac0e.json",
+    "sha256": "aacd1c7e0635d4b854767689f0ce86098ef2765b75f0f669a169ac52435ce1a5",
+    "app": "Maps",
+    "regression": false
+  }
+]

@@ -30,8 +30,8 @@ def details(folder):
     row["terra_s"] = sum(
         (end["ns"] - begin["ns"]) / 1e9
         for begin, end in zip(
-            data["terra_start"][: row["calls"]],
-            data["terra_output"][: row["calls"]],
+            data["terra_start"][: len(data["terra_output"]) - 1],
+            data["terra_output"][: len(data["terra_output"]) - 1],
             strict=True,
         )
     )
@@ -76,7 +76,7 @@ def report(label, directory):
             comparable = {
                 k: v
                 for k, v in config.items()
-                if k not in ("task", "group", "observer")
+                if k not in ("task", "group", "observer", "scheduler")
             }
             if common is not None and common != comparable:
                 raise ValueError("Inconsistent batch configuration")

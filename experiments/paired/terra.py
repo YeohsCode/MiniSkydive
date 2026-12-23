@@ -26,6 +26,7 @@ class VisionClient(CodexStdio):
     reuse = False
     prefix = None
     prefix_system = None
+    prefix_stripper = None
 
     async def send(self, message):
         if message.get("method") != "turn/start":
@@ -40,9 +41,10 @@ class VisionClient(CodexStdio):
         self.proc.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
         await self.proc.stdin.drain()
 
-    def turn_input(self, system, full, note):
-        # Match the upstream history only. Local hints are already in the live
-        # thread, but never appear in the runtime's next history snapshot.
+    def turn_input(self, system, full, note, extra=None):
+        # Match the upstream history only. Local hints and speculative
+        # protocol notes are appended only to the outgoing turn and never
+        # appear in the runtime's next history snapshot.
         reused = bool(
             self.reuse
             and self.thread_id
@@ -60,12 +62,14 @@ class VisionClient(CodexStdio):
                     + note
                 )
             )
+        if extra:
+            parts.append(text("\n" + extra))
         return reused, parts
 
-    async def generate(self, system, parts, record, *, note=None):
+    async def generate(self, system, parts, record, *, note=None, extra=None):
         try:
             full = parts
-            reused, parts = self.turn_input(system, full, note)
+            reused, parts = self.turn_input(system, full, note, extra=extra)
             if not reused and self.thread_id:
                 await self.request("thread/unsubscribe", {"threadId": self.thread_id})
                 self.thread_id = self.thread_key = None
@@ -130,7 +134,10 @@ class VisionClient(CodexStdio):
                     break
             if self.reuse:
                 self.prefix_system = system
-                self.prefix = [*full, text("\n[assistant]\n"), text(final.strip())]
+                stored = final.strip()
+                if self.prefix_stripper is not None:
+                    stored = self.prefix_stripper(stored)
+                self.prefix = [*full, text("\n[assistant]\n"), text(stored)]
             else:
                 await self.request("thread/unsubscribe", {"threadId": tid})
                 self.thread_id = self.thread_key = None
@@ -169,6 +176,9 @@ class Transport:
         self.key = secrets.token_hex(24)
         self.lock = asyncio.Lock()
         self.hint = None
+        self.extra_for = None
+        self.intercept = None
+        self.on_stream_filter = None
 
     async def post(self, req):
         if req.headers.get("authorization") != "Bearer " + self.key:
@@ -177,14 +187,43 @@ class Transport:
         if data["model"] != MODEL:
             return JSONResponse({}, status_code=400)
         system, parts = flatten(data["messages"])
+        if self.intercept is not None and data["stream"]:
+            fast_line = await self.intercept(data, system, parts)
+            if fast_line is not None:
+                async def fast_sse():
+                    yield (
+                        "data: "
+                        + json.dumps({"choices": [{"delta": {"content": fast_line + "\n"}}]})
+                        + "\n\n"
+                    )
+                    yield "data: [DONE]\n\n"
+
+                return StreamingResponse(fast_sse(), media_type="text/event-stream")
         note = self.hint() if self.hint else None
+        extra = self.extra_for(data["messages"]) if self.extra_for else None
+        flt, on_done = (
+            self.on_stream_filter(data["messages"])
+            if self.on_stream_filter is not None and data["stream"]
+            else (None, None)
+        )
 
         async def generate():
             async with self.lock:
                 async for token in self.client.generate(
-                    system, parts, self.record, note=note
+                    system, parts, self.record, note=note, extra=extra
                 ):
-                    yield token
+                    if flt is None:
+                        yield token
+                    else:
+                        visible = flt.feed(token)
+                        if visible:
+                            yield visible
+                if flt is not None:
+                    rest, cand, visible_all = flt.flush()
+                    if rest:
+                        yield rest
+                    if on_done is not None:
+                        on_done(cand, visible_all)
 
         if data["stream"]:
 

@@ -42,12 +42,14 @@ def sha(path):
 
 
 def protocol(label):
-    if label in ("stream", "combo", "native", "live"):
+    if label in ("stream", "combo", "native", "live", "route7"):
         return HERE / label
     return HERE / "second" if label == "changes" else HERE
 
 
 def arms(label):
+    if label == "route7":
+        return ("baseline", "streaming")
     return {"stream": "ADE", "combo": "ADFG", "native": "ADF", "live": "ADH"}.get(
         label, "ABC"
     )
@@ -78,7 +80,7 @@ def verify(label="authorized"):
             raise RuntimeError(f"Need a clean pinned tree: {folder}")
     rows = json.loads((protocol(label) / "tasks.json").read_text())
     tasks = {}
-    suite = "macosworld" if label == "live" else "macarena"
+    suite = "macosworld" if label in ("live", "route7") else "macarena"
     for item in rows:
         file = ARENA / "evaluation_examples" / suite / item["path"]
         t = json.loads(file.read_text())
@@ -88,7 +90,10 @@ def verify(label="authorized"):
             or type(t["evaluator"]) != list
             or not any(n == 100 for _, n in t["evaluator"])
             or t.get("pre_upload_files")
-            or (label == "live" and (t["source"] != suite or t.get("config")))
+            or (
+                label in ("live", "route7")
+                and (t["source"] != suite or t.get("config"))
+            )
         ):
             raise ValueError(item)
         tasks[t["id"][:8]] = t

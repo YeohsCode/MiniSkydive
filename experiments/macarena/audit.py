@@ -58,7 +58,7 @@ def grader_status(folder):
             elif found == "unavailable":
                 found = "ok"
             # Several macOSWorld tasks have alternative full-score evaluators.
-            active = label == "live" and output == "false"
+            active = label in ("live", "route7") and output == "false"
     return found
 
 
@@ -107,6 +107,8 @@ def check(folder):
             "F": "efficientstream-mlx",
             "H": "efficientstream-mlx",
             "G": None,
+            "baseline": None,
+            "streaming": None,
         }[arm]
     )
     score = only("evaluation")["score"]
@@ -124,9 +126,19 @@ def check(folder):
     assert not events["terra_failure"] and not events["error"]
     assert end["status"] == data["status"] and end["seconds"] == data["seconds"]
     calls = events["terra_start"]
-    assert (
-        end["calls"] == len(events["request"]) == len(calls) - 1 == data["calls"] <= 36
-    )
+    fast_dispatches = events["candidate_fast_dispatch"]
+    if mode == "route7":
+        assert (
+            end["calls"]
+            == len(events["request"])
+            == (len(calls) - 1) + len(fast_dispatches)
+            == data["calls"]
+            <= 36
+        )
+    else:
+        assert (
+            end["calls"] == len(events["request"]) == len(calls) - 1 == data["calls"] <= 36
+        )
     assert (
         calls[0]["images"] > 0
         and calls[-1]["images"] == 2
@@ -140,8 +152,21 @@ def check(folder):
         assert issue["frame"] == receipt["frame"] < receipt["after"] <= final["frame"]
         assert source[receipt["after"]]["callback"] > receipt["returned"] > issue["ns"]
     commits = events["observer_commit"]
-    if mode in ("native", "live"):
+    if mode in ("native", "live", "route7"):
         assert cfg["launcher"] == "guest_open_a" and folder.name.endswith("-" + mode)
+    if mode == "route7":
+        assert cfg["suite"] == "macosworld" and arm in arms(mode)
+        assert not events["used"] and not events["interrupt"] and not events["live_push"]
+        assert not events["sequence_cancel"]
+        assert (
+            len(events["first_visible"]) == len(events["thread_prepare"]) == len(calls)
+        )
+        assert not events["thread_prepare"][0]["reused"]
+        assert not events["thread_prepare"][-1]["reused"]
+        if arm == "baseline":
+            assert not fast_dispatches and not events["candidate_registered"]
+        else:
+            assert cfg.get("scheduler") == "speculative_v1"
     if mode == "live":
         assert cfg["suite"] == "macosworld"
         assert not events["used"] and not events["interrupt"]
@@ -181,7 +206,7 @@ def check(folder):
             assert not events["thread_prepare"][-1]["has_hint"]
             if arm != "G":
                 assert not events["sequence_cancel"]
-    if arm in ("A", "D", "E", "G"):
+    if arm in ("A", "D", "E", "G", "baseline", "streaming"):
         assert not any(
             events[k]
             for k in ("observer", "observer_commit", "observation", "interrupt", "used")
@@ -220,8 +245,8 @@ def check(folder):
                 for c in commits
             )
     finished = end["status"] == "completed"
-    grader = grader_status(folder) if mode in ("combo", "native", "live") else None
-    shell_review = mode in ("combo", "native", "live") and spotlight_shell(
+    grader = grader_status(folder) if mode in ("combo", "native", "live", "route7") else None
+    shell_review = mode in ("combo", "native", "live", "route7") and spotlight_shell(
         events["action.result"]
     )
     uncertain = grader not in (None, "ok") or shell_review
@@ -251,6 +276,21 @@ def check(folder):
         "dropped_samples": sum(c["dropped"] for c in commits),
         "missing_samples": sum(e["reset"] == "missing_samples" for e in commits),
         **({"live_pushes": len(events["live_push"])} if mode == "live" else {}),
+        **(
+            {
+                "terra_calls": len(calls) - 1,
+                "reused_turns": sum(e["reused"] for e in events["thread_prepare"]),
+                "fast_dispatches": len(fast_dispatches),
+                "candidates_registered": len(events["candidate_registered"]),
+                "candidates_rejected": len(events["candidate_rejected_build"]),
+                "candidates_cancelled": len(events["candidate_cancelled"]),
+                "candidates_expired": len(events["candidate_expired"]),
+                "candidates_fallback": len(events["candidate_fallback"]),
+                "candidates_verified": len(events["candidate_verified"]),
+            }
+            if mode == "route7"
+            else {}
+        ),
         "hints": len(events["used"]),
         "interrupts": len(events["interrupt"]),
         "review": data["blind_read"],
@@ -262,7 +302,11 @@ def compare(folders):
     base = None
     for folder in folders:
         row, cfg = check(folder)
-        common = {k: v for k, v in cfg.items() if k not in ("group", "observer")}
+        common = {
+            k: v
+            for k, v in cfg.items()
+            if k not in ("group", "observer", "scheduler")
+        }
         if base is not None and common != base:
             raise ValueError("Mixed tasks or environments")
         base = common

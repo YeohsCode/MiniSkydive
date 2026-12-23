@@ -41,6 +41,8 @@ MODELS = {
     "F": NAME,
     "H": NAME,
     "G": None,
+    "baseline": None,
+    "streaming": None,
 }
 
 
@@ -70,13 +72,13 @@ GUEST_CONTEXT = (
 class GuestVision(VisionClient):
     edits = False
 
-    def generate(self, system, parts, record, *, note=None):
+    def generate(self, system, parts, record, *, note=None, extra=None):
         if self.edits:
             from sequence import edit_prompt
 
             system, parts = edit_prompt(system, parts)
         return super().generate(
-            system + "\n\n" + GUEST_CONTEXT, parts, record, note=note
+            system + "\n\n" + GUEST_CONTEXT, parts, record, note=note, extra=extra
         )
 
 
@@ -145,6 +147,14 @@ class Video:
         self.native = False
         self.relay = None
         self.guard = None
+        self.scheduler = None
+        self.action_seq = 0
+        self.last_dispatch_id = None
+        self.last_dispatch_ns = None
+        self.last_receipt_ns = None
+        self.last_request_frame = 0
+        self.active_fast_candidate_id = None
+        self.frame_pixels = {}
         self.failed = False
         self.tick = asyncio.Event()
 
@@ -279,7 +289,19 @@ class Video:
                 )
         self.anchor = self.signal = None
         start = now()
-        self.log("dispatch", frame=f.frame, verb=cmd.verb, request=self.request)
+        self.action_seq += 1
+        action_id = f"a{self.action_seq}"
+        self.last_dispatch_id = action_id
+        self.last_dispatch_ns = start
+        fast_cid = self.active_fast_candidate_id
+        self.active_fast_candidate_id = None
+        self.log(
+            "dispatch",
+            frame=f.frame,
+            verb=cmd.verb,
+            request=self.request,
+            **({"action_id": action_id, "fast_candidate": fast_cid} if self.scheduler else {}),
+        )
         denied = None
         try:
             await asyncio.to_thread(self.env.step, action, 0)
@@ -293,6 +315,24 @@ class Video:
             self.log("focus_denied", request=self.request, verb=cmd.verb)
         returned = now()
         subsequent = await self.after(returned + 200_000_000)
+        self.last_receipt_ns = now()
+        if self.scheduler is not None:
+            self.frame_pixels[subsequent.frame] = subsequent.pixels
+            if len(self.frame_pixels) > 12:
+                oldest = sorted(self.frame_pixels)[: len(self.frame_pixels) - 12]
+                for k in oldest:
+                    self.frame_pixels.pop(k, None)
+            self.scheduler.record_parent_result(
+                action_id, denied is None, subsequent.frame, self.last_receipt_ns
+            )
+            self.scheduler.record_parent_result(
+                f"req_{self.request}",
+                denied is None,
+                subsequent.frame,
+                self.last_receipt_ns,
+            )
+            if fast_cid is not None:
+                self.scheduler.mark_verified(fast_cid, self.last_receipt_ns)
         self.log(
             "receipt",
             frame=f.frame,
@@ -339,7 +379,126 @@ async def episode(
     video = Video(env, pid, window, log)
     video.native = native
     adapter = Budget(video)
-    adapter.client.reuse = arm in ("D", "F", "G", "H")
+    adapter.client.reuse = arm in ("D", "F", "G", "H", "baseline", "streaming")
+    if arm == "streaming":
+        stream_dir = str(Path(__file__).resolve().parent / "streaming")
+        if stream_dir not in sys.path:
+            sys.path.insert(0, stream_dir)
+        from adapter import (
+            CANDIDATE_PROMPT,
+            CandidateStreamFilter,
+            is_fast_action_request,
+        )
+        from guest_probe import probe_guest_state
+        from protocol import (
+            RealStateSnapshot,
+            StreamingScheduler,
+            build_candidate,
+            split_action_and_candidate,
+        )
+
+        scheduler = StreamingScheduler(task_id=task["id"], log=log)
+        video.scheduler = scheduler
+        adapter.client.prefix_stripper = lambda s: split_action_and_candidate(s)[0]
+        adapter.extra_for = (
+            lambda msgs: CANDIDATE_PROMPT if is_fast_action_request(msgs) else None
+        )
+
+        def make_filter(messages):
+            if not is_fast_action_request(messages):
+                return None, None
+            req_frame = video.latest.frame if video.latest else 0
+            video.last_request_frame = req_frame
+            req_num = video.request
+
+            def on_done(cand_payload, visible_all):
+                if cand_payload is None:
+                    return
+                depends = f"req_{req_num}"
+                sanitized = dict(cand_payload)
+                sanitized.pop("depends_on", None)
+                sanitized.pop("basis_frame", None)
+                cand = build_candidate(
+                    sanitized,
+                    task_id=task["id"],
+                    intent_version=scheduler.intent_version,
+                    depends_on=depends,
+                    basis_frame=req_frame,
+                    now_ns=now(),
+                )
+                ok = scheduler.register(cand)
+                if not ok:
+                    log(
+                        "candidate_rejected_build",
+                        request=req_num,
+                        raw_keys=sorted(cand_payload.keys()),
+                    )
+                else:
+                    overlap_ms = 0.0
+                    if video.last_dispatch_ns and video.last_receipt_ns and video.last_receipt_ns > video.last_dispatch_ns:
+                        overlap_ms = round(
+                            max(0, min(cand.prepared_ns, video.last_receipt_ns) - video.last_dispatch_ns) / 1e6,
+                            2,
+                        )
+                    log(
+                        "candidate_registered",
+                        request=req_num,
+                        candidate_id=cand.candidate_id,
+                        depends_on=cand.depends_on,
+                        basis_frame=cand.basis_frame,
+                        risk=cand.risk,
+                        overlap_ms=overlap_ms,
+                    )
+
+            return CandidateStreamFilter(), on_done
+
+        adapter.on_stream_filter = make_filter
+
+        async def try_fast_candidate(payload, system, parts):
+            if not is_fast_action_request(payload.get("messages") or []):
+                return None
+            cand = scheduler.current
+            if cand is None:
+                return None
+            f = video.current()
+            if f.frame not in video.frame_pixels:
+                video.frame_pixels[f.frame] = f.pixels
+            basis_px = video.frame_pixels.get(cand.basis_frame)
+            chg_since = changed(basis_px, f.pixels) if basis_px is not None else None
+            probe = await asyncio.to_thread(probe_guest_state, env.controller)
+            log("state_probe", request=video.request, candidate_id=cand.candidate_id, **probe)
+            snap = RealStateSnapshot(
+                frame=f.frame,
+                observed_ns=now(),
+                intent_version=scheduler.intent_version,
+                stream_alive=not video.failed,
+                app_frontmost=probe["app_frontmost"],
+                window_title=probe["window_title"],
+                modal_visible=probe["modal_visible"],
+                focus_role=probe["focus_role"],
+                change_since_basis=chg_since,
+            )
+            dispatched_box = []
+            res = scheduler.try_dispatch(
+                snap, lambda c: (dispatched_box.append(c) or True), now()
+            )
+            if res.decision == "dispatch" and dispatched_box:
+                chosen = dispatched_box[0]
+                video.active_fast_candidate_id = chosen.candidate_id
+                log(
+                    "candidate_fast_dispatch",
+                    request=video.request,
+                    candidate_id=chosen.candidate_id,
+                    action_raw=chosen.action_raw,
+                    frame=f.frame,
+                    basis_frame=chosen.basis_frame,
+                    probe_ms=probe["probe_ms"],
+                    prep_to_dispatch_ms=round((now() - chosen.prepared_ns) / 1e6, 2),
+                )
+                return chosen.action_raw
+            return None
+
+        adapter.intercept = try_fast_candidate
     if arm in ("E", "G"):
         from sequence import EditGuard
 
@@ -460,20 +619,23 @@ def main(arm, key, label):
         or not RAM.is_mount()
     ):
         raise RuntimeError("Need clean upstream and RAM mount")
-    if arm not in MODELS or key not in tasks or not label.isalnum():
+    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7"):
         raise ValueError("Invalid arm, task or label")
     if arm not in arms(label):
         raise ValueError("Arm outside frozen protocol")
     task = tasks[key]
     folder = PROJECT / "runs/macarena" / f"{arm}-{key}-{label}"
-    if arm != "A":
+    if arm != "A" and arm != "baseline":
         from audit import check
 
-        check(folder.with_name(f"A-{key}-{label}"))
-        if arm in ("F", "G", "H"):
-            check(folder.with_name(f"D-{key}-{label}"))
-        if label == "changes" and arm == "C":
-            check(folder.with_name(f"B-{key}-{label}"))
+        if arm == "streaming":
+            check(folder.with_name(f"baseline-{key}-{label}"))
+        else:
+            check(folder.with_name(f"A-{key}-{label}"))
+            if arm in ("F", "G", "H"):
+                check(folder.with_name(f"D-{key}-{label}"))
+            if label == "changes" and arm == "C":
+                check(folder.with_name(f"B-{key}-{label}"))
     _, disk = authorized_base()
     folder.mkdir(mode=0o700)
     with (folder / "events.jsonl").open("x", buffering=1) as events:
@@ -499,12 +661,14 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo", "native", "live"):
+        if label in ("changes", "stream", "combo", "native", "live", "route7"):
             config["protocol"] = label
-        if label == "live":
+        if label in ("live", "route7"):
             config["suite"] = "macosworld"
-        if label in ("native", "live"):
+        if label in ("native", "live", "route7"):
             config["launcher"] = "guest_open_a"
+        if arm == "streaming":
+            config["scheduler"] = "speculative_v1"
         log("config", **config)
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())
@@ -543,7 +707,7 @@ def main(arm, key, label):
                     arm,
                     log,
                     changes_only=label in ("changes", "combo", "native", "live"),
-                    native=label in ("native", "live"),
+                    native=label in ("native", "live", "route7"),
                 )
             )
             if image:
