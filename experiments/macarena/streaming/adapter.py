@@ -37,8 +37,9 @@ STREAMING_FAST_OUTPUT = (
     '"precondition":{"app_frontmost":"Reminders","require_no_modal":true},'
     '"expected_feedback":"New reminder input created","ttl_ms":8000,"risk":"safe_nav"}\n'
     "Safety rules: NEVER emit CANDIDATE for done, say, escalate, delete, send, publish, pay, login, "
-    "or multi-step sequences. For reversible_edit (e.g. typing), set focus_role to the expected AXRole "
-    "(such as \"AXTextField\" or \"AXTextArea\") or omit Line 2."
+    "or multi-step sequences. Non-destructive clicks/drags are allowed only when the target is already "
+    "visible and verifiable preconditions hold. For reversible_edit (e.g. typing), set focus_role to "
+    "the expected AXRole (such as \"AXTextField\" or \"AXTextArea\") or omit Line 2."
 )
 
 # 兼容旧引用名

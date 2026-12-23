@@ -190,6 +190,12 @@ class StreamingProtocolTest(unittest.TestCase):
         r2 = self.sched.try_dispatch(snap, self._dispatch_cb, 1_300_000_000)
         self.assertEqual((r2.decision, r2.reason), ("fallback_terra", "no_checkable_precondition"))
 
+        # 暂允许非高风险的坐标点击进入前提校验（后续依据真实误操作率决定是否收紧）
+        self._register(candidate_id="c_coord", action_raw="click 452 584", risk="safe_nav")
+        r_coord = self.sched.try_dispatch(snap, self._dispatch_cb, 1_300_000_000)
+        self.assertEqual(r_coord.decision, "dispatch")
+        self.assertEqual(self.dispatched, ["c_coord"])
+
         # 多行动作序列一律拒绝构建
         bad = build_candidate(
             make_payload(action_raw="click 1 2\ntype \"x\""),

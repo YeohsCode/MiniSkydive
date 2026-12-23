@@ -1,0 +1,37 @@
+[
+  {
+    "id": "a3250600-2248-ad93-0169-926ce92e4462",
+    "path": "multi_apps/a3250600-2248-ad93-0169-926ce92e4462.json",
+    "sha256": "defdcce45887be58badd70d1b56b057cc70e494329de2db6bfead3e28faf6b20",
+    "app": "Calendar file + Maps",
+    "regression": false
+  },
+  {
+    "id": "523621a6-149f-3bb7-5193-401d4bd45b97",
+    "path": "sys_apps/523621a6-149f-3bb7-5193-401d4bd45b97.json",
+    "sha256": "463dc2de80b3dbae0c8f3be0c66c05780fe08458dae08eb391f3115018d8f2a2",
+    "app": "Stocks",
+    "regression": false
+  },
+  {
+    "id": "48cf0af3-0612-dbcd-14da-d5202eed6ce9",
+    "path": "sys_apps/48cf0af3-0612-dbcd-14da-d5202eed6ce9.json",
+    "sha256": "675b6628252d54d719459fd7bef62c7aeb26da78e9775d4f04fbd543dc0c2853",
+    "app": "Contacts",
+    "regression": false
+  },
+  {
+    "id": "b431b94b-193c-0478-1e26-709f7d3aa453",
+    "path": "sys_apps/b431b94b-193c-0478-1e26-709f7d3aa453.json",
+    "sha256": "508432579484b47078f92c25065bdd056253ac9e2e2536f1e854772456a9fbca",
+    "app": "Reminders",
+    "regression": false
+  },
+  {
+    "id": "4fe32b2b-7f05-cbc6-47e5-b8a1bbad5bc2",
+    "path": "sys_and_interface/4fe32b2b-7f05-cbc6-47e5-b8a1bbad5bc2.json",
+    "sha256": "400b8c94dd0dfe1a0177a63db2f807060955ddfc4dcbc75996ecb4653a747f5d",
+    "app": "System Settings",
+    "regression": false
+  }
+]
