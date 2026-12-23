@@ -8,21 +8,50 @@ from typing import AsyncIterator
 
 from protocol import CANDIDATE_PREFIX, split_action_and_candidate
 
-CANDIDATE_PROMPT = (
-    "\n[Speculative Next-Step Protocol]\n"
-    "Output exactly ONE executable action line first (unchanged protocol).\n"
-    "Optionally, on a SECOND line only when you can safely prepare one single next "
-    "step that does NOT guess unknown coordinates or user-unspoken values, append:\n"
-    'CANDIDATE: {"candidate_id":"<unique_id>","action_raw":"<single action line>",'
-    '"precondition":{"app_frontmost":"<App>","window_title_contains":"<substr>",'
-    '"requires_focus":true|false,"focus_role":"AXTextField"|"AXTextArea"|null,'
-    '"min_change_since_basis":0.02|null,"require_no_modal":true},'
-    '"expected_feedback":"<visible result>","ttl_ms":5000,'
-    '"risk":"safe_nav"|"safe_focus"|"reversible_edit"|"wait_probe"}\n'
-    "Rules: never propose CANDIDATE for done, say, escalate, delete, send, publish, "
-    "pay, login, or multi-step sequences. Use only verifiable preconditions. "
-    "If the next step depends on unknown coordinates or visual reading, omit CANDIDATE."
+UPSTREAM_FAST_OUTPUT = (
+    "Emit exactly one GUI command, or stream the full sequence of screen overlay lines followed by done, "
+    'or reply with `say "..."` + `done` (never output `noop` to a direct user request). No thinking or prose.'
 )
+
+STREAMING_FAST_OUTPUT = (
+    "Output format (no thinking or prose):\n"
+    "Line 1: exactly one executable GUI command (or `say \"...\"` + `done`).\n"
+    "Line 2 (REQUIRED whenever the next single safe step does NOT need unknown pixel coordinates "
+    "or unread text; otherwise omit Line 2): "
+    "CANDIDATE: {\"candidate_id\":\"<short_id>\",\"action_raw\":\"<single command line>\","
+    "\"precondition\":{\"app_frontmost\":\"<App>\",\"window_title_contains\":\"<substr_or_null>\","
+    "\"requires_focus\":false,\"focus_role\":null,\"min_change_since_basis\":null,"
+    "\"require_no_modal\":true},\"expected_feedback\":\"<visible result>\",\"ttl_ms\":6000,"
+    "\"risk\":\"safe_nav\"|\"safe_focus\"|\"reversible_edit\"|\"wait_probe\"}\n"
+    "Examples:\n"
+    "- Line 1: open_app \"Safari\"\n"
+    '  Line 2: CANDIDATE: {"candidate_id":"c_priv","action_raw":"hotkey CMD+SHIFT+N",'
+    '"precondition":{"app_frontmost":"Safari","require_no_modal":true},'
+    '"expected_feedback":"New Private window opens","ttl_ms":8000,"risk":"safe_nav"}\n'
+    "- Line 1: open_app \"Maps\"\n"
+    '  Line 2: CANDIDATE: {"candidate_id":"c_find","action_raw":"hotkey CMD+F",'
+    '"precondition":{"app_frontmost":"Maps","require_no_modal":true},'
+    '"expected_feedback":"Search field focused","ttl_ms":8000,"risk":"safe_focus"}\n'
+    "- Line 1: open_app \"Reminders\"\n"
+    '  Line 2: CANDIDATE: {"candidate_id":"c_new","action_raw":"hotkey CMD+N",'
+    '"precondition":{"app_frontmost":"Reminders","require_no_modal":true},'
+    '"expected_feedback":"New reminder input created","ttl_ms":8000,"risk":"safe_nav"}\n'
+    "Safety rules: NEVER emit CANDIDATE for done, say, escalate, delete, send, publish, pay, login, "
+    "or multi-step sequences. For reversible_edit (e.g. typing), set focus_role to the expected AXRole "
+    "(such as \"AXTextField\" or \"AXTextArea\") or omit Line 2."
+)
+
+# 兼容旧引用名
+CANDIDATE_PROMPT = STREAMING_FAST_OUTPUT
+
+
+def replace_fast_output_text(text: str) -> str:
+    """将单个文本块中的上游 _FAST_OUTPUT 替换为 STREAMING_FAST_OUTPUT。"""
+    if UPSTREAM_FAST_OUTPUT in text:
+        return text.replace(UPSTREAM_FAST_OUTPUT, STREAMING_FAST_OUTPUT)
+    if "[MODE: FAST_ACTION]" in text:
+        return text + "\n" + STREAMING_FAST_OUTPUT
+    return text
 
 
 class CandidateStreamFilter:

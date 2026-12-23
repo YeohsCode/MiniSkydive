@@ -41,9 +41,9 @@ class VisionClient(CodexStdio):
         self.proc.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
         await self.proc.stdin.drain()
 
-    def turn_input(self, system, full, note, extra=None):
+    def turn_input(self, system, full, note, extra=None, transform_outgoing=None):
         # Match the upstream history only. Local hints and speculative
-        # protocol notes are appended only to the outgoing turn and never
+        # protocol notes are applied only to the outgoing turn and never
         # appear in the runtime's next history snapshot.
         reused = bool(
             self.reuse
@@ -55,6 +55,8 @@ class VisionClient(CodexStdio):
             and full[len(self.prefix)] == text("\n[user]\n")
         )
         parts = full[len(self.prefix) :] if reused else list(full)
+        if transform_outgoing is not None:
+            parts = transform_outgoing(parts)
         if note:
             parts.append(
                 text(
@@ -66,10 +68,14 @@ class VisionClient(CodexStdio):
             parts.append(text("\n" + extra))
         return reused, parts
 
-    async def generate(self, system, parts, record, *, note=None, extra=None):
+    async def generate(
+        self, system, parts, record, *, note=None, extra=None, transform_outgoing=None
+    ):
         try:
             full = parts
-            reused, parts = self.turn_input(system, full, note, extra=extra)
+            reused, parts = self.turn_input(
+                system, full, note, extra=extra, transform_outgoing=transform_outgoing
+            )
             if not reused and self.thread_id:
                 await self.request("thread/unsubscribe", {"threadId": self.thread_id})
                 self.thread_id = self.thread_key = None
@@ -177,6 +183,7 @@ class Transport:
         self.lock = asyncio.Lock()
         self.hint = None
         self.extra_for = None
+        self.transform_outgoing = None
         self.intercept = None
         self.on_stream_filter = None
 
@@ -210,7 +217,12 @@ class Transport:
         async def generate():
             async with self.lock:
                 async for token in self.client.generate(
-                    system, parts, self.record, note=note, extra=extra
+                    system,
+                    parts,
+                    self.record,
+                    note=note,
+                    extra=extra,
+                    transform_outgoing=self.transform_outgoing,
                 ):
                     if flt is None:
                         yield token

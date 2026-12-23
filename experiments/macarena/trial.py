@@ -72,13 +72,20 @@ GUEST_CONTEXT = (
 class GuestVision(VisionClient):
     edits = False
 
-    def generate(self, system, parts, record, *, note=None, extra=None):
+    def generate(
+        self, system, parts, record, *, note=None, extra=None, transform_outgoing=None
+    ):
         if self.edits:
             from sequence import edit_prompt
 
             system, parts = edit_prompt(system, parts)
         return super().generate(
-            system + "\n\n" + GUEST_CONTEXT, parts, record, note=note, extra=extra
+            system + "\n\n" + GUEST_CONTEXT,
+            parts,
+            record,
+            note=note,
+            extra=extra,
+            transform_outgoing=transform_outgoing,
         )
 
 
@@ -385,9 +392,9 @@ async def episode(
         if stream_dir not in sys.path:
             sys.path.insert(0, stream_dir)
         from adapter import (
-            CANDIDATE_PROMPT,
             CandidateStreamFilter,
             is_fast_action_request,
+            replace_fast_output_text,
         )
         from guest_probe import probe_guest_state
         from protocol import (
@@ -400,9 +407,18 @@ async def episode(
         scheduler = StreamingScheduler(task_id=task["id"], log=log)
         video.scheduler = scheduler
         adapter.client.prefix_stripper = lambda s: split_action_and_candidate(s)[0]
-        adapter.extra_for = (
-            lambda msgs: CANDIDATE_PROMPT if is_fast_action_request(msgs) else None
-        )
+
+        def transform_parts(parts):
+            # 替换最后一条 FAST_ACTION 用户消息中的上游单行约束，避免提示词冲突
+            out = list(parts)
+            for idx in range(len(out) - 1, -1, -1):
+                item = out[idx]
+                if item.get("type") == "text" and "[MODE: FAST_ACTION]" in item["text"]:
+                    out[idx] = text(replace_fast_output_text(item["text"]))
+                    break
+            return out
+
+        adapter.transform_outgoing = transform_parts
 
         def make_filter(messages):
             if not is_fast_action_request(messages):
@@ -458,7 +474,7 @@ async def episode(
             if not is_fast_action_request(payload.get("messages") or []):
                 return None
             cand = scheduler.current
-            if cand is None:
+            if cand is None or cand.state.value not in ("preparing", "pending_verify"):
                 return None
             f = video.current()
             if f.frame not in video.frame_pixels:
@@ -619,7 +635,7 @@ def main(arm, key, label):
         or not RAM.is_mount()
     ):
         raise RuntimeError("Need clean upstream and RAM mount")
-    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7"):
+    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7", "route8"):
         raise ValueError("Invalid arm, task or label")
     if arm not in arms(label):
         raise ValueError("Arm outside frozen protocol")
@@ -661,14 +677,14 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo", "native", "live", "route7"):
+        if label in ("changes", "stream", "combo", "native", "live", "route7", "route8"):
             config["protocol"] = label
-        if label in ("live", "route7"):
+        if label in ("live", "route7", "route8"):
             config["suite"] = "macosworld"
-        if label in ("native", "live", "route7"):
+        if label in ("native", "live", "route7", "route8"):
             config["launcher"] = "guest_open_a"
         if arm == "streaming":
-            config["scheduler"] = "speculative_v1"
+            config["scheduler"] = "speculative_v2"
         log("config", **config)
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())

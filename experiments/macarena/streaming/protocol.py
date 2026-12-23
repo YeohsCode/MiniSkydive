@@ -322,7 +322,12 @@ class StreamingScheduler:
         cand.state = CandidateState.CANCELLED
         cand.cancel_reason = reason
         self.stats["cancelled"] += 1
-        self.log("candidate_cancelled", candidate_id=cand.candidate_id, reason=reason, ns=now_ns)
+        self.log(
+            "candidate_cancelled",
+            candidate_id=cand.candidate_id,
+            reason=reason,
+            cancel_ns=now_ns,
+        )
 
     def try_dispatch(
         self,

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "6ddeb5ae-f4b0-1651-cf7c-2a22433af55a",
+    "path": "sys_apps/6ddeb5ae-f4b0-1651-cf7c-2a22433af55a.json",
+    "sha256": "064817ef838a65d8a8b9f37aca33815fd5f4dcca5578bfbd7d2ab6b44ce13b67",
+    "app": "Stocks",
+    "regression": false
+  },
+  {
+    "id": "0e224b29-14f7-3629-ee27-13a9789a997d",
+    "path": "sys_apps/0e224b29-14f7-3629-ee27-13a9789a997d.json",
+    "sha256": "bd2aa957aa398530761295787cd66a2078625eca1fea678ed074ff6b849d9246",
+    "app": "Dictionary",
+    "regression": false
+  },
+  {
+    "id": "23c1acf7-94fd-cdd0-b10e-abc5fce48237",
+    "path": "sys_and_interface/23c1acf7-94fd-cdd0-b10e-abc5fce48237.json",
+    "sha256": "b92b4f5496884170c21701edc418e3d371cf241c902ed1039fb4413dd3b02b5c",
+    "app": "System Settings",
+    "regression": false
+  },
+  {
+    "id": "1329d65e-b10c-28b7-e3bf-7b6560918a97",
+    "path": "sys_apps/1329d65e-b10c-28b7-e3bf-7b6560918a97.json",
+    "sha256": "3692664e0ee5f9e776acd0b473c7b640ce1b8164e936edec7609e356da895b8d",
+    "app": "Maps",
+    "regression": false
+  },
+  {
+    "id": "3af2b777-d1a3-7501-c9db-85dc6a837e4c",
+    "path": "multi_apps/3af2b777-d1a3-7501-c9db-85dc6a837e4c.json",
+    "sha256": "532acc26cd78847495f0374e75013e3c017b6ddb624fdf55d39f2915eef336d2",
+    "app": "Web + Calculator",
+    "regression": false
+  }
+]
