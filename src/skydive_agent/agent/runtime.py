@@ -38,6 +38,16 @@ from ..llm.client import DualModeLLM, UnifiedDualModeLLM
 from ..types import ActionCommand, ActionResult, EngineEvent, ReflectionDecision, ScreenFrame, format_ts
 from .prompts import SHARED_SYSTEM_PROMPT
 from .reflector import PostActionReflector
+from .speculative import (
+    STREAMING_FAST_OUTPUT,
+    Candidate,
+    CandidateState,
+    CandidateStreamFilter,
+    RealStateSnapshot,
+    StreamingScheduler,
+    build_candidate,
+    probe_macos_state,
+)
 
 EventCallback = Callable[[EngineEvent], Awaitable[None] | None]
 _OVERLAY_VERBS = frozenset({"pen", "marker", "label", "caption", "clear"})
@@ -61,6 +71,7 @@ class SkyDiveRuntime:
         history: HistoryStore | None = None,
         frame_provider: Callable[[int], ScreenFrame] | None = None,
         fresh_frame_provider: Callable[[int], ScreenFrame | Awaitable[ScreenFrame] | None] | None = None,
+        state_probe: Callable[[], dict[str, Any]] | None = None,
     ):
         self.cfg = cfg or AppConfig()
         if history is not None:
@@ -84,6 +95,9 @@ class SkyDiveRuntime:
         self.reflector = PostActionReflector(self.llm)
         self._frame_provider = frame_provider
         self._fresh_frame_provider = fresh_frame_provider
+        # 可选的实时系统状态探针（默认使用只读 macOS JXA 探针），仅在开启 speculative_next_step 时调用
+        self._state_probe: Callable[[], dict[str, Any]] = state_probe or probe_macos_state
+        self._spec_scheduler: StreamingScheduler | None = None
 
         self._latest_frame: ScreenFrame | None = None
         self._initial_frame_recorded: bool = False
@@ -559,6 +573,8 @@ class SkyDiveRuntime:
     async def stop_current(self, reason: str = "user_stop") -> None:
         self._cancel_event.set()
         self._resume_event.set()  # unblock any paused worker so cancellation finishes immediately
+        if self._spec_scheduler is not None:
+            self._spec_scheduler.bump_intent(reason, time.monotonic_ns())
         task = self._active_task
         if task is not None and not task.done():
             self._state = "stopping"
@@ -964,6 +980,26 @@ class SkyDiveRuntime:
         post_think_frames: list[ScreenFrame] = []
         final_status = "max_steps"
         acted_any = (not proactive_watch) and (not early_partial)
+        # 仅在显式开启加速开关且非抢跑语音/主动巡检/纯清理/演练模式下启用提前准备下一步
+        use_speculative = (
+            bool(getattr(self.cfg.agent, "speculative_next_step", False))
+            and not early_partial
+            and not proactive_watch
+            and not instant_clear
+            and not self.cfg.agent.dry_run
+        )
+        fast_output_prompt = STREAMING_FAST_OUTPUT if use_speculative else _FAST_OUTPUT
+        spec_scheduler: StreamingScheduler | None = None
+        probe_warmup_task: asyncio.Task[dict[str, Any]] | None = None
+        prev_basis_jpg: bytes | None = None
+        if use_speculative:
+            spec_scheduler = StreamingScheduler(
+                task_id=f"{self.history.session_id}:{int(time.time() * 1000)}",
+                max_wait_probes=max(1, int(getattr(self.cfg.agent, "speculative_max_wait_probes", 1))),
+            )
+            self._spec_scheduler = spec_scheduler
+            # 在首轮大模型思考期间后台预热一次系统状态探针，避免首次检查冷启动拖慢派发
+            probe_warmup_task = asyncio.create_task(asyncio.to_thread(self._state_probe))
 
         def _detect_cycle(sigs: list[str]) -> int:
             """Return cycle length (1, 2, or 3) if recent actions are repeating/oscillating, else 0."""
@@ -1053,7 +1089,7 @@ class SkyDiveRuntime:
                         f"{frame_info}\n"
                         f"{_res_note(attach_frame)}"
                         f"Step: {step}/{self.cfg.agent.max_steps_per_task}\n"
-                        + _FAST_OUTPUT
+                        + fast_output_prompt
                     )
                 elif step == 1:
                     attach_frame = initial_frame
@@ -1063,7 +1099,7 @@ class SkyDiveRuntime:
                         f"New user request ({source}): {goal}\n"
                         f"{_res_note(attach_frame)}"
                         f"Step: {step}/{self.cfg.agent.max_steps_per_task}\n"
-                        + _FAST_OUTPUT
+                        + fast_output_prompt
                     )
                 elif not from_reflect:
                     # Fast closed-loop continuation: feed the freshly captured post-action screenshot
@@ -1109,7 +1145,7 @@ class SkyDiveRuntime:
                         f"{post_action_stale_note}{stream_notes}"
                         f"{plan_line}"
                         "Inspect the latest screenshot and stream updates. If complete, emit `done \"brief summary\"`. "
-                        + _FAST_OUTPUT
+                        + fast_output_prompt
                     )
                     pending_fast_summary = ""
                 else:
@@ -1155,13 +1191,22 @@ class SkyDiveRuntime:
                         f"{post_action_stale_note}{stream_notes}"
                         f"Execute the planner's next_action_plan: {active_plan}"
                         f"{recall_block}"
-                        + _FAST_OUTPUT
+                        + fast_output_prompt
                     )
                     recalled_history = ""
+                    if spec_scheduler is not None:
+                        # 慢思考生成了新计划，作废思考前准备的旧候选以防冲突
+                        spec_scheduler.bump_intent("reflect_new_plan", time.monotonic_ns())
 
                 latest_attached = attach_extra_frames[-1] if attach_extra_frames else attach_frame
                 if latest_attached is not None:
                     self._last_visual_seq_seen = latest_attached.seq
+                basis_seq = (
+                    latest_attached.seq
+                    if latest_attached is not None
+                    else (self._latest_frame.seq if self._latest_frame is not None else 0)
+                )
+                basis_jpg = latest_attached.jpeg_bytes if latest_attached is not None else None
                 post_action_stale_note = ""
                 ephemeral_probe = step == 1 and (proactive_watch or early_partial)
 
@@ -1190,9 +1235,79 @@ class SkyDiveRuntime:
                     action_messages = self.memory.messages()
 
                 parser = LineActionParser()
+                spec_filter = CandidateStreamFilter() if use_speculative else None
+                spec_candidate_payload: dict[str, Any] | None = None
+                dispatched_cand: Candidate | None = None
+                dispatched_cmd: ActionCommand | None = None
                 raw_chunks: list[str] = []
                 step_results: list[ActionResult] = []
                 cmd_queue: asyncio.Queue[ActionCommand | None] = asyncio.Queue()
+
+                # 若开启加速开关且存在待验证候选，在调用大模型前先做真实系统状态校验
+                if (
+                    spec_scheduler is not None
+                    and step >= 2
+                    and not ephemeral_probe
+                    and spec_scheduler.current is not None
+                    and spec_scheduler.current.state in (CandidateState.PREPARING, CandidateState.PENDING_VERIFY)
+                ):
+                    cand_preview = spec_scheduler.current
+                    parsed_preview = parse_action_line(cand_preview.action_raw)
+                    if parsed_preview is None or parsed_preview.verb.lower() in ("done", "say", "escalate", "clear", "noop"):
+                        spec_scheduler.cancel_active("unparseable_or_non_gui_action", time.monotonic_ns())
+                    else:
+                        if probe_warmup_task is not None and not probe_warmup_task.done():
+                            try:
+                                await probe_warmup_task
+                            except Exception:
+                                pass
+                        probe_data = await asyncio.to_thread(self._state_probe)
+                        change_ratio_since_basis: float | None = None
+                        if prev_basis_jpg is not None and basis_jpg is not None:
+                            change_ratio_since_basis = await asyncio.to_thread(
+                                self._visual_diff_ratio, prev_basis_jpg, basis_jpg
+                            )
+                        snapshot = RealStateSnapshot(
+                            frame=basis_seq,
+                            observed_ns=time.monotonic_ns(),
+                            intent_version=spec_scheduler.intent_version,
+                            stream_alive=True,
+                            app_frontmost=probe_data.get("app_frontmost"),
+                            window_title=probe_data.get("window_title"),
+                            modal_visible=bool(probe_data.get("modal_visible", False)),
+                            focus_role=probe_data.get("focus_role"),
+                            change_since_basis=change_ratio_since_basis,
+                        )
+                        verify_res = spec_scheduler.try_dispatch(
+                            snapshot,
+                            lambda _c: True,
+                            time.monotonic_ns(),
+                        )
+                        if verify_res.decision == "dispatch":
+                            dispatched_cand = cand_preview
+                            dispatched_cmd = parsed_preview
+                            await self._emit(
+                                "speculative.dispatch",
+                                step=step,
+                                candidate_id=cand_preview.candidate_id,
+                                action_raw=cand_preview.action_raw,
+                                probe_ms=probe_data.get("probe_ms"),
+                                frame=basis_seq,
+                            )
+                        else:
+                            # 本轮已回退给大模型处理，立即作废未派发候选，防止旧候选跨回合残留误触
+                            if verify_res.decision == "wait":
+                                spec_scheduler.cancel_active(
+                                    f"fallback_to_llm:{verify_res.reason}", time.monotonic_ns()
+                                )
+                            await self._emit(
+                                "speculative.skipped",
+                                step=step,
+                                candidate_id=cand_preview.candidate_id,
+                                decision=verify_res.decision,
+                                reason=verify_res.reason,
+                                probe_ms=probe_data.get("probe_ms"),
+                            )
 
                 async def executor_worker() -> None:
                     while True:
@@ -1260,14 +1375,31 @@ class SkyDiveRuntime:
                     if step == 1 and instant_clear:
                         raw_chunks.append(instant_clear.raw)
                         cmd_queue.put_nowait(instant_clear)
+                    elif dispatched_cmd is not None:
+                        # 命中快路径：跳过本轮大模型调用，直接执行已验证的候选动作
+                        raw_chunks.append(dispatched_cmd.raw)
+                        cmd_queue.put_nowait(dispatched_cmd)
                     else:
                         async for delta in self.llm.stream_fast_action(action_messages):
                             if self._cancel_event.is_set():
                                 break
-                            raw_chunks.append(delta)
-                            for cmd in parser.feed(delta):
-                                cmd_queue.put_nowait(cmd)
+                            if spec_filter is not None:
+                                visible = spec_filter.feed(delta)
+                                if visible:
+                                    raw_chunks.append(visible)
+                                    for cmd in parser.feed(visible):
+                                        cmd_queue.put_nowait(cmd)
+                            else:
+                                raw_chunks.append(delta)
+                                for cmd in parser.feed(delta):
+                                    cmd_queue.put_nowait(cmd)
                         if not self._cancel_event.is_set():
+                            if spec_filter is not None:
+                                rest, spec_candidate_payload, _ = spec_filter.flush()
+                                if rest:
+                                    raw_chunks.append(rest)
+                                    for cmd in parser.feed(rest):
+                                        cmd_queue.put_nowait(cmd)
                             for cmd in parser.flush():
                                 cmd_queue.put_nowait(cmd)
                     cmd_queue.put_nowait(None)
@@ -1293,8 +1425,8 @@ class SkyDiveRuntime:
                     final_status = "stopped"
                     break
 
-                fast_usage = {} if instant_clear and step == 1 else dict(self.llm.last_usage)
-                ttft_ms = 0.0 if instant_clear and step == 1 else self.llm.last_ttft_ms
+                fast_usage = {} if (instant_clear and step == 1) or dispatched_cmd is not None else dict(self.llm.last_usage)
+                ttft_ms = 0.0 if (instant_clear and step == 1) or dispatched_cmd is not None else self.llm.last_ttft_ms
                 self.memory.record_usage(fast_usage)
                 raw_action_text = "".join(raw_chunks).strip() or "noop"
                 self.history.log_actions(step, raw_action_text, step_results, ttft_ms=ttft_ms)
@@ -1387,6 +1519,46 @@ class SkyDiveRuntime:
                         "(screen stream lagged behind your last action). Do NOT blindly repeat a toggle action "
                         "such as pressing space or clicking play/pause; emit `wait 600` and re-check first.\n"
                     )
+                # 更新提前准备调度器的执行结果、验证状态以及下一轮候选动作
+                if spec_scheduler is not None:
+                    now_ns = time.monotonic_ns()
+                    step_ok = bool(step_results) and all(r.ok for r in step_results)
+                    parent_action_id = f"step_{step}"
+                    if dispatched_cand is not None:
+                        if step_ok and (not had_gui_action or post_frame_fresh):
+                            if spec_scheduler.mark_verified(dispatched_cand.candidate_id, now_ns):
+                                await self._emit(
+                                    "speculative.verified",
+                                    step=step,
+                                    candidate_id=dispatched_cand.candidate_id,
+                                )
+                    if had_gui_action:
+                        spec_scheduler.record_parent_result(parent_action_id, step_ok, basis_seq, now_ns)
+                    if (
+                        dispatched_cand is None
+                        and spec_candidate_payload is not None
+                        and had_gui_action
+                        and step_ok
+                        and post_frame_fresh
+                    ):
+                        new_cand = build_candidate(
+                            spec_candidate_payload,
+                            task_id=spec_scheduler.task_id,
+                            intent_version=spec_scheduler.intent_version,
+                            depends_on=parent_action_id,
+                            basis_frame=basis_seq,
+                            now_ns=now_ns,
+                        )
+                        if spec_scheduler.register(new_cand) and new_cand is not None:
+                            await self._emit(
+                                "speculative.registered",
+                                step=step,
+                                candidate_id=new_cand.candidate_id,
+                                action_raw=new_cand.action_raw,
+                                risk=new_cand.risk,
+                            )
+                    if basis_jpg is not None:
+                        prev_basis_jpg = basis_jpg
                 marker_pt: tuple[int, int] | None = None
                 if post_frame is not None and had_gui_action and not is_pure_wait:
                     post_frame, marker_pt = self._annotate_pointer_marker(
@@ -1824,6 +1996,10 @@ class SkyDiveRuntime:
                 "context": self.memory.stats(),
             }
         finally:
+            if probe_warmup_task is not None and not probe_warmup_task.done():
+                probe_warmup_task.cancel()
+                await asyncio.gather(probe_warmup_task, return_exceptions=True)
+            self._spec_scheduler = None
             if acted_any:
                 self.last_action_finished_at = time.monotonic()
             self._state = "idle"

@@ -175,6 +175,9 @@ class AgentConfig:
     early_action_on_partial: bool = True
     early_action_min_chars: int = 3
     early_action_max_per_utterance: int = 5
+    # Optional speculative next-step planning (off by default; toggle via config.toml or env)
+    speculative_next_step: bool = False
+    speculative_max_wait_probes: int = 1
     # Slow-model memory recall & controlled bash tool loop
     allow_slow_bash: bool = True
     slow_bash_timeout_s: float = 30.0
@@ -285,6 +288,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.asr.api_key_value = v
     if v := os.environ.get("SKYDIVE_DS_DRY_RUN"):
         cfg.agent.dry_run = v.lower() in {"1", "true", "yes", "on"}
+    if v := os.environ.get("SKYDIVE_SPECULATIVE_NEXT_STEP"):
+        cfg.agent.speculative_next_step = v.lower() in {"1", "true", "yes", "on"}
     if v := (os.environ.get("SKYDIVE_TARGET") or os.environ.get("SKYDIVE_DEVICE_TARGET")):
         cfg.agent.device_target = v.strip().lower()
     if v := (os.environ.get("SKYDIVE_ADB_SERIAL") or os.environ.get("ANDROID_SERIAL")):

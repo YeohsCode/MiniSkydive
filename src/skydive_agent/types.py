@@ -102,6 +102,10 @@ class EngineEvent:
         "context.prefilled",
         "task.completed",
         "task.stopped",
+        "speculative.registered",
+        "speculative.dispatch",
+        "speculative.verified",
+        "speculative.skipped",
         "error",
     ]
     data: dict[str, Any]
