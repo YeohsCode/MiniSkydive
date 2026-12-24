@@ -1,200 +1,146 @@
-> **macOS 本地 0.8B 实验分支** · [安装与启动](STREAM.md) · [实测结果](experiments/RESULTS.md)。本分支请从源码构建。下方安装包和安装步骤属于上游原版。
+# MiniSkydive
 
-<div align="center">
-  <a href="https://miniskydive.github.io"><img src="assets/banner.png" width="100%" alt="MiniSkydive — 对 OpenAI Skydive 的开源探索" /></a>
-  <p><strong>You Speak, I Act</strong> — 开源的 Skydive 风格桌面 Agent</p>
-  <p><strong>macOS · Windows · Linux · Android Phone · MCP/Skill</strong></p>
-  <p>
-    <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg"><img src="https://img.shields.io/badge/macOS-14%2B%20(.dmg)-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS App (.dmg)" /></a>
-    <a href="docs/windows.zh-CN.md"><img src="https://img.shields.io/badge/Windows-10%2F11%20x64%20(.exe)-0078d4?style=flat-square&logo=windows11&logoColor=white" alt="Windows App (.exe)" /></a>
-    <a href="docs/linux.zh-CN.md"><img src="https://img.shields.io/badge/Linux-x86__64%20(.run)-f59e0b?style=flat-square&logo=linux&logoColor=white" alt="Linux App (.run)" /></a>
-    <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Android.apk"><img src="https://img.shields.io/badge/Phone-Android%20(.apk%20%2F%20ADB)-65a30d?style=flat-square&logo=android&logoColor=white" alt="Android Phone" /></a>
-    <br />
-    <a href="plugin/skydive-computer-use"><img src="https://img.shields.io/badge/Plugin%20%26%20Skill-MCP%20%2F%20SKILL.md-7c3aed?style=flat-square" alt="MCP Plugin & Skill" /></a>
-    <a href="#开放模型配置url--model--token"><img src="https://img.shields.io/badge/API-HTTP%20VLM%20%C2%B7%20OpenAI%20Realtime%20%C2%B7%20Gemini%20Live-334155?style=flat-square" alt="HTTP VLM & Realtime API" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
-    <a href="#交流群"><img src="https://img.shields.io/badge/WeChat-%E4%BA%A4%E6%B5%81%E7%BE%A4-07c160?style=flat-square&logo=wechat&logoColor=white" alt="加入 MiniSkydive 微信交流群" /></a>
-  </p>
-
-  <p>
-    <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong>
-  </p>
-</div>
+面向 macOS（Apple Silicon 优先）的实时双工桌面操作助手。支持**语音与文本双输入、原生语音播报回复、随时打断、可选的“提前准备下一步”加速调度、零大模型消耗的焦点输入框高亮与鼠标轨迹，以及独立的双工流实时调试小窗与性能日志**。
 
 <p align="center">
-  [<a href="https://miniskydive.github.io">🌐 项目主页</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/d3icdHYXgNI">📽️ 演示视频（中文）</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/8TUHeB0NAtU">📽️ Demo Video (English)</a>]
-</p>
-<p align="center">
-  
-https://github.com/user-attachments/assets/1f8a1316-9ca6-4552-9b19-08eb231611d2
-
+  <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong>
 </p>
 
-<p align="center">
-  <b>🔊 请开启声音，以享受完整体验!</b>
-</p>
+> 当前文档与分支 `codex/terra-stream-ablation` 的真实代码保持一致，请从源码构建运行。
 
-<br />
+---
 
-<p align="center">
-  <img src="assets/framework.zh-CN.svg" alt="MiniSkydive 核心能力" width="100%" />
-</p>
+## 当前真实架构与数据流
 
-<br />
-
-## 方法架构
-
-<p align="center">
-  <img src="assets/method.zh-CN.svg" alt="MiniSkydive 方法架构图" width="100%" />
-</p>
-
-- **实时流式交互（话未说完先动手）**：持续监听语音与屏幕变化——话没说完即可提前开始动作，屏幕出现新状态自动触发响应，随时开口就能打断。
-- **快执行 + 慢思考**：快模式跳过思维链，直接执行桌面操作与实时回复；慢思考模式负责检查任务是否真正完成、回溯历史画面与调用命令行工具，且思考期间后台持续记录屏幕变化，不漏掉动态画面。
-- **Computer Memory（跨软件长程记忆）**：**记忆的边界，在于电脑的边界**——打破软件壁垒，电脑上访问过的网页、本地文件、文档、聊天、终端与 IDE 内容都能按时间段随时回溯。
-
-<br />
-
-## 开放模型配置（URL / Model / Token）
-
-全面兼容**任意 OpenAI 格式 HTTP 视觉大模型**、**OpenAI Realtime 双向 WebSocket 接口**与 **Google Gemini Live 原生实时音视频流接口**，并提供可开关的**虚拟 AI 鼠标光标（`↖ AI` 平滑滑行指示器）**：
-
-| 配置方式 | 使用方法 |
-| :--- | :--- |
-| **桌面端 App 界面（`macOS` / `Windows` / `Linux`）** | 点击悬浮栏右侧 **`⚙`**（或 macOS **Settings → API &amp; Model**）→ 选择 **HTTP VLM**、**OpenAI Realtime** 或 **Gemini Live**，按需开关 **Virtual AI Cursor**，填写 **URL**、**Model** 与 **API Token** → **Save &amp; Apply**（免重启实时热切） |
-| **本地 `.env.local`** | `cp .env.example .env.local` 并配置 `SKYDIVE_API_BASE_URL`、`SKYDIVE_MODEL`、`SKYDIVE_API_TOKEN`（已被 Git 忽略） |
-| **项目 [`config.toml`](config.toml)** | 直接编辑 `[llm]` 与 `[agent]` 中的 `dialect`（`deepseek` / `openai_realtime` / `gemini_live`）、`base_url`、`model`、`virtual_cursor` |
-| **运行时 HTTP 接口** | 无需重启，通过 `GET` / `POST http://127.0.0.1:8790/v1/config` 动态热切换 |
-
-```bash
-# 示例 1：常规 HTTP 视觉推理模型（/v1/chat/completions）+ 虚拟 AI 鼠标
-curl -X POST http://127.0.0.1:8790/v1/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "dialect": "deepseek",
-    "url": "https://api.example.com/v1",
-    "model": "your-vision-model",
-    "token": "sk-your-vision-llm-api-key",
-    "virtual_cursor": true,
-    "asr": { "mode": "local" }
-  }'
-
-# 示例 2：全双工 OpenAI Realtime 接口（或将 dialect 设为 "gemini_live" 切换 Gemini Live）
-curl -X POST http://127.0.0.1:8790/v1/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "dialect": "openai_realtime",
-    "url": "wss://api.openai.com/v1/realtime",
-    "model": "gpt-4o-realtime-preview",
-    "token": "sk-your-openai-api-key",
-    "virtual_cursor": true
-  }'
+```mermaid
+flowchart LR
+    U["用户交互\n文本输入 / 麦克风 16 kHz / Esc"] --> C["macOS 原生桌面客户端\nMiniSkydiveApp (SwiftUI)"]
+    C -->|"语音流 media.pcm16 (16 kHz)"| V["本地 Silero VAD + SenseVoice\n(开口检测 / 软暂停 / 转写)"]
+    V --> S{"后端运行入口"}
+    C -->|"input.text.append / nack"| S
+    S -->|"stdio JSON 管道\n(start_stream.sh)"| SS["stream_session.py"]
+    S -->|"WebSocket 主运行时\n(兼容 24kHz 二进制与 16kHz JSON)"| RT["skydive_session.py + runtime.py"]
+    RT --> SP["可选：提前准备下一步\nspeculative_next_step (默认关闭)"]
+    SP -->|"只读 macOS 状态检查\n无弹窗 / 应用匹配 / 非高风险"| E["桌面执行器"]
+    SP -.->|"不满足 / 弹窗 / 过期 / 被打断"| L["大模型决策与核验"]
+    L --> E
+    E -->|"input.highlight / cursor.event\n(零大模型 token)"| O["屏幕透明覆盖层\n焦点输入框高亮 / 指针轨迹 / 点击波纹"]
+    RT -->|"say / assistant.reply"| TTS["原生 AVSpeechSynthesizer\n语音播报（打断即停）"]
+    RT -.->|"debug.trace (默认关闭)"| DBG["独立调试小窗 + JSONL 性能日志"]
+    SS -.->|"debug.trace (默认关闭)"| DBG
 ```
 
-> **模型与协议说明：**
-> - **HTTP 视觉推理大模型（`dialect: "deepseek"`）**：兼容任意支持图像输入（`image_url`）的 OpenAI `/v1/chat/completions` 多模态接口。
-> - **全双工 Realtime 流式接口（`openai_realtime` / `gemini_live`）**：原生支持 **OpenAI Realtime API**（`/v1/realtime`）与 **Google Gemini Live API**（`BidiGenerateContent`，如 `gemini-2.0-flash-live-001`，内置 `contextWindowCompression` 与 `sessionResumption` 长会话续接），自动适配 Windows 系统代理（Clash / v2rayN）。
-> - **语音识别模型（ASR）**：默认内置本地 `SenseVoice-Small int8` 流式语音模型（零 API Key 开箱即用），也支持随时切换 **Remote API**（使用原生 Realtime 语音流模式时音频直连实时大模型，无需额外 ASR）。
+### 核心流程设计
 
-<br />
+1. **双输入与原生语音回复**
+   - **文本输入**：在悬浮栏直接输入指令回车提交（`input.text.append`），支持发送新文本时直接打断当前任务。
+   - **语音输入**：客户端采集 16 kHz 单声道 PCM16 音频（带硬件回声消除与静音自动回退），在本地通过 `Silero VAD` 检测说话起止，再由内置 `SenseVoice-Small int8` 模型转写（默认 `mode = "local"`，无需远程 ASR 密钥）。
+   - **语音播报回复（TTS）**：通过 macOS 原生 `AVSpeechSynthesizer` 朗读回复（自动识别中英文），悬浮栏右侧提供一键静音/开启喇叭按钮；用户一开口、发新文字或按 `Esc` 立即停止朗读。
 
-## 快速开始
+2. **双工流与「提前准备下一步」（默认关闭）**
+   - 在 [runtime.py](src/skydive_agent/agent/runtime.py) 与 [speculative.py](src/skydive_agent/agent/speculative.py) 中实现可选调度器，开关 `speculative_next_step = false`。
+   - **并行准备**：在执行当前动作的同时，允许模型通过 `CANDIDATE:` 行附带一个安全的下一步候选；流式过滤器会实时剥离候选行，绝不污染动作解析器与对话历史。
+   - **检查后执行**：下一步启动前通过只读 macOS 无障碍接口核对前台应用、窗口标题、无弹窗、焦点类型以及非高风险规则（拦截 `delete` / `remove` / `send` / `publish` / `pay` / `login` / `done` 等高风险动词；当前保留非高风险的点击与拖动）。全部满足时直接派发并跳过一次大模型请求，否则取消并回退给大模型。
+   - **预热与防空查**：首次状态检查在首轮大模型思考期后台并发预热（热态检查约 0.09–0.14 秒），未满足前提的旧候选最多重查一次（`speculative_max_wait_probes = 1`）。
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="20%">
-      <img src="assets/platforms/macos.svg" width="38" height="38" alt="macOS" /><br />
-      <strong>macOS</strong><br />
-      <sub>✓ 已发布</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg">Apple 芯片 (.dmg)</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/windows.svg" width="38" height="38" alt="Windows" /><br />
-      <strong>Windows</strong><br />
-      <sub>✓ 已发布</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64-Setup.exe">Windows 10/11 (.exe)</a> · <a href="docs/windows.zh-CN.md">指南</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/linux.svg" width="38" height="38" alt="Linux" /><br />
-      <strong>Linux</strong><br />
-      <sub>✓ 已发布</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.run">Linux x86_64 (.run)</a> · <a href="docs/linux.zh-CN.md">指南</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/android.svg" width="38" height="38" alt="Phone" /><br />
-      <strong>Phone</strong><br />
-      <sub>✓ 手机安装包与 ADB</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Android.apk">Android (.apk)</a> · <a href="docs/phone.zh-CN.md">指南</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/plugin.svg" width="38" height="38" alt="Skill & Plugin" /><br />
-      <strong>Skill / Plugin</strong><br />
-      <sub>✓ MCP 与通用 Skill</sub><br />
-      <a href="plugin/skydive-computer-use">MCP 插件</a> · <a href="plugin/skydive-computer-use/skills/skydive-computer-use/SKILL.md">SKILL.md</a>
-    </td>
-  </tr>
-</table>
-</div>
+3. **随时打断（语音 / 文字 / 键盘）**
+   - **文字打断**：发送新文字指令时立刻取消当前任务（`stop_current`）并切换新目标，同时作废未派发的预测候选。
+   - **语音打断**：实时麦克风检测到开口（`speech_start`）后，主运行时立刻软暂停未派发的后续动作并停播语音回复；转写完成后打断旧任务并执行新要求（`stream_session.py` 同样支持开口打断及“停止/取消/停下”口令）。
+   - **键盘急停**：按一次 `Esc` 停止当前任务（或清除屏幕标注）；连按两次 `Esc` 停止任务并暂停监听。
+   - **边界说明**：已经发出的单个鼠标/键盘动作或正在返回的单次模型请求无法半途撤回，打断作用于动作之间与下一行指令执行之前。
 
-**方式一 · 直接下载桌面端安装包（macOS `.dmg` / Windows `.exe` / Linux `.run`）**
+4. **零大模型消耗的界面可视化**
+   - **焦点输入框高亮**：执行打字前由后端发送 `input.highlight`，客户端直接通过 macOS 无障碍接口读取真实焦点输入框矩形并绘制发光边框（2.2 秒自动淡出，**0 大模型 token**）。
+   - **AI 鼠标指针、轨迹与点击波纹**：操作时在透明覆盖层绘制指针、渐隐移动轨迹线（普通移动青色虚线、拖动靛紫色实线）与点击扩散波纹。
+   - **可复用演示录制工具**：[scripts/record_demo_with_cursor.py](scripts/record_demo_with_cursor.py) 可在明确授权临时录屏时，将虚拟机实时画面与指针轨迹、点击波纹合成为 H.264 MP4（项目默认纪律为测试不保存屏幕录像，也不要将视频提交进仓库）。
 
-- **macOS 14+（Apple Silicon）**：下载 [**`MiniSkydive-macOS-arm64.dmg`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg)，将 `MiniSkydive.app` 拖入 **应用程序（Applications）** 打开，在 **Settings → API &amp; Model** 中配置模型即可（语音识别默认内置本地 `SenseVoice-Small int8`）。
-- **Windows 10/11 (x64)**：下载 [**`MiniSkydive-Windows-x64-Setup.exe`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64-Setup.exe)（或免安装绿色包 [`.zip`](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64.zip)）双击安装启动，点击底部悬浮栏 **`⚙`** 即可一键切换 **HTTP VLM / OpenAI Realtime / Gemini Live**、填入 API Key 并开关**虚拟 AI 鼠标**（详见 [Windows 指南](docs/windows.zh-CN.md)）。
-- **Linux (x86_64)**：下载 [**`MiniSkydive-Linux-x86_64.run`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.run)（或便携包 [`.tar.gz`](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.tar.gz)），执行 `chmod +x MiniSkydive-Linux-x86_64.run && ./MiniSkydive-Linux-x86_64.run` 即可一键安装（详见 [Linux 指南](docs/linux.zh-CN.md)）。
+5. **双工流调试小窗与性能日志（默认关闭）**
+   - 打开开关后弹出独立不抢焦点的悬浮调试窗（[DebugTraceWindowView.swift](app/Sources/MiniSkydiveApp/DebugTraceWindowView.swift)），实时分栏显示 **当前执行项**、**当前预测项**、**模型首字耗时** 与计数统计（执行次数、预测命中/就绪、拦截/取消）。
+   - 同时以 JSONL 格式追加留存性能日志，便于事后统计耗时与命中率：
+     - 桌面客户端：`~/Library/Logs/MiniSkydive/duplex_trace_<日期>.jsonl`（小窗底部提供“在 Finder 显示”按钮）
+     - 主运行时：`<session_dir>/duplex_trace.jsonl`
+     - 流式入口：`runs/duplex_trace_<时间戳>.jsonl`
 
-**方式二 · 从源码编译运行**
+---
 
-**环境要求：** macOS 14+（推荐 Apple Silicon）、Xcode Command Line Tools（`xcode-select --install`）、Python 3.11+（或 `uv`），以及任意**支持视觉输入**的 OpenAI 兼容大模型 API。
+## 两条后端入口说明
+
+| 入口 | 通信方式 | 适用场景 | 音频格式 |
+| :--- | :--- | :--- | :--- |
+| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON 管道 | 现有 Swift 桌面客户端（`start_stream.sh`） | 16 kHz PCM16 base64（`media.pcm16`） |
+| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | 主运行时与可选「提前准备下一步」加速开关 | 同时兼容 24 kHz 二进制音频与 16 kHz `media.pcm16` JSON |
+
+---
+
+## 关键配置开关
+
+可通过 [`config.toml`](config.toml) 或环境变量控制（均默认关闭可选实验特性）：
+
+| 配置项（`config.toml`） | 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `false` | 开启后允许执行当前步的同时提前准备一个安全下一步 |
+| `agent.speculative_max_wait_probes` | — | `1` | 候选未满足条件时的最大重试检查次数，避免重复空查 |
+| `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | 开启双工流调试小窗并记录 JSONL 性能日志 |
+| `asr.mode` | `SKYDIVE_ASR_MODE` | `"local"` | 默认本地 `SenseVoice-Small int8`；也可切换 `http` / `ws` |
+| `vad.backend` | — | `"silero"` | 本地 Silero ONNX 说话检测 |
+
+---
+
+## 快速开始（macOS 源码构建）
+
+**环境要求**：macOS 14+（推荐 Apple Silicon）、Xcode Command Line Tools、Python 3.11+，以及支持视觉输入的 OpenAI 兼容大模型 API。
 
 ```bash
-git clone https://github.com/MiG-NJU/MiniSkydive.git
-cd MiniSkydive
-
-# 1. 一键安装依赖并编译原生 macOS 应用
+# 1. 安装 Python 依赖并准备本地环境
 ./install.sh
 
-# 2. 配置 API Base URL、Model 与 Token（也可启动后直接在 App 界面填写）
+# 2. 复制并填写模型接口配置（或通过客户端设置界面配置）
 cp .env.example .env.local
 
-# 3. 启动 MiniSkydive
-./start_app.sh
+# 3. 编译原生 Swift 桌面客户端
+cd app && swift build -c release --product MiniSkydiveApp && cd ..
+
+# 4. 启动（详见 STREAM.md）
+./start_app.sh      # 主运行时桌面端
+./start_stream.sh   # 本地流式桌面端（支持 --window / --debug-trace）
 ```
 
-> 首次启动请在 **系统设置 → 隐私与安全性** 中授予 `MiniSkydive` 的 **麦克风**、**辅助功能** 和 **屏幕录制** 权限。（通过 `.dmg` 安装请先拖入 **应用程序**；如首次打开遇到 macOS 未公证安全提示，前往 **系统设置 → 隐私与安全性** 底部点击 **「仍要打开」**，或终端执行 `xattr -cr /Applications/MiniSkydive.app` 即可。）
+首次启动请在 **系统设置 → 隐私与安全性** 中授予 **麦克风**、**辅助功能** 和 **屏幕录制** 权限。
 
-<br />
+### 运行测试
 
-## 快捷键与常用命令
+```bash
+# 提前准备调度器与调试追踪单元测试
+PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
-| 快捷键 | 功能 | 命令 | 说明 |
-| :--- | :--- | :--- | :--- |
-| `Esc` | 清除屏幕标注并退出绘画模式，或中止当前任务 | `./start_app.sh` | 启动桌面助手与本地服务 |
-| `Esc × 2` | 暂停 7×24 监听 | `./start_app.sh doctor` | 检查接口连通性与系统权限 |
-| `⌃Space` | 静音 / 恢复麦克风 | `./start_app.sh stop` | 停止应用与本地服务 |
-| `⌥Space` | 显示 / 隐藏控制面板 | `.venv/bin/pytest -v` | 运行测试套件 |
-| `⌥D` | 开启 / 退出屏幕绘画模式 | `./app/scripts/bundle.sh` | 重新构建 macOS 应用 |
+# 核心流式与会话回归（需安装 pytest）
+.venv/bin/pytest -v tests/test_streaming_dispatch.py tests/test_post_action_fresh_frame.py tests/test_skydive_session.py
+```
 
-点击悬浮栏上的画笔图标（或按 `⌥D`），即可开启 Metal 屏幕绘画、切换画笔与荧光笔、更改颜色、清除墨迹，或按需开启将回复同步到底部字幕条。显式 `caption` 指令始终通过底部字幕条呈现（macOS 26 使用液态玻璃效果，macOS 14–15 使用模糊背景），默认保留原有悬浮栏回复卡片交互。
+### 快捷键
 
-试试说「在屏幕上圈出这个按钮」来标注屏幕，或者说「在 Freeform 里画一个圆」来操作画板。说「清除画笔」即可清除屏幕标注。
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `⌃Space` | 开启 / 暂停麦克风监听 |
+| `⌥Space` | 显示 / 隐藏悬浮控制栏 |
+| `⌥D` | 开启 / 退出屏幕绘画模式 |
+| `Esc` | 停止当前任务（或在绘画模式下清除屏幕墨迹） |
+| `Esc × 2` | 停止任务并暂停全天候监听 |
 
-<br />
+---
 
-## 交流群
+## 实测数据与报告
 
-微信扫描群二维码即可加入 MiniSkydive 交流群（2026 年 12 月 25 日前有效）。如果无法进群，请添加「MiniSkydive群助手」为好友，小助手会拉你进群。
+基于 GPT-6.1 Terra 低推理强度 + 同任务会话复用（第 8–12 轮共 **25 道全新未调试的 macOS 官方任务、50 次真机运行**）：
 
-<p>
-  <a href="assets/wechat-group.jpg"><img src="assets/wechat-group.jpg" width="320" alt="MiniSkydive 交流群微信二维码" /></a>
-  <a href="assets/wechat-assistant.png"><img src="assets/wechat-assistant.png" width="320" alt="MiniSkydive 群助手微信二维码" /></a>
-</p>
+- **20 道共同官方满分任务平均用时**：原版 **30.46 秒** → 新方案 **27.00 秒**（**提速 11.4%**）。
+- **实际触发了提前准备的 10 道官方满分任务**：原版 **35.99 秒** → 新方案 **30.79 秒**（**提速 14.4%**）。
+- **安全总账**：共提前准备 **35 次** → 检查通过直接执行 **27 次（27/27 全部核实，含 3 次非高风险坐标点击，0 次点偏/拖错）**、真实弹窗主动拦截取消 **6 次**、超时过期 **1 次**、被新步骤替代 **1 次**。
 
-<br />
+完整报告：[docs/route12-web-drag-results.md](docs/route12-web-drag-results.md) · [experiments/macarena/streaming/SUMMARY.md](experiments/macarena/streaming/SUMMARY.md) · [STREAM.md](STREAM.md)
 
-## 致谢
+---
 
-衷心感谢 **SkyDive** 在 macOS 桌面操控、原生悬浮交互设计与桌面智能体架构方面提供的优秀工作与启发。
+## 致谢与协议
 
-## 开源协议
-
-本项目基于 [Apache-2.0 License](LICENSE) 开源。
+感谢 **SkyDive** 在 macOS 桌面操控与原生悬浮交互设计方面提供的启发。本项目基于 [Apache-2.0 License](LICENSE) 开源。

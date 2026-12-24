@@ -1,200 +1,146 @@
-> **macOS EfficientStream experiment** · [Setup and usage](STREAM.md) · [Measurements](experiments/RESULTS.md). Build this branch from source. The upstream downloads and setup below describe the original release.
+# MiniSkydive
 
-<div align="center">
-  <a href="https://miniskydive.github.io"><img src="assets/banner.png" width="100%" alt="MiniSkydive — An Open-Source Exploration of OpenAI's Skydive" /></a>
-  <p><strong>You Speak, I Act</strong> — An open-source Skydive style desktop agent</p>
-  <p><strong>macOS · Windows · Linux · Android Phone · MCP/Skill</strong></p>
-  <p>
-    <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg"><img src="https://img.shields.io/badge/macOS-14%2B%20(.dmg)-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS App (.dmg)" /></a>
-    <a href="docs/windows.md"><img src="https://img.shields.io/badge/Windows-10%2F11%20x64%20(.exe)-0078d4?style=flat-square&logo=windows11&logoColor=white" alt="Windows App (.exe)" /></a>
-    <a href="docs/linux.md"><img src="https://img.shields.io/badge/Linux-x86__64%20(.run)-f59e0b?style=flat-square&logo=linux&logoColor=white" alt="Linux App (.run)" /></a>
-    <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Android.apk"><img src="https://img.shields.io/badge/Phone-Android%20(.apk%20%2F%20ADB)-65a30d?style=flat-square&logo=android&logoColor=white" alt="Android Phone" /></a>
-    <br />
-    <a href="plugin/skydive-computer-use"><img src="https://img.shields.io/badge/Plugin%20%26%20Skill-MCP%20%2F%20SKILL.md-7c3aed?style=flat-square" alt="MCP Plugin & Skill" /></a>
-    <a href="#open-api-configuration-url-model--token"><img src="https://img.shields.io/badge/API-HTTP%20VLM%20%C2%B7%20OpenAI%20Realtime%20%C2%B7%20Gemini%20Live-334155?style=flat-square" alt="HTTP VLM & Realtime API" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
-    <a href="#community"><img src="https://img.shields.io/badge/WeChat-Group-07c160?style=flat-square&logo=wechat&logoColor=white" alt="Join the MiniSkydive WeChat group" /></a>
-  </p>
-
-  <p>
-    <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a>
-  </p>
-</div>
+A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **voice and text input, native speech replies (TTS), instant barge-in interruption, optional speculative next-step execution, zero-token focused input highlighting and cursor trails, and a standalone duplex debug trace window with JSONL performance logs**.
 
 <p align="center">
-  [<a href="https://miniskydive.github.io">🌐 Project Homepage</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/8TUHeB0NAtU">📽️ Demo Video (English)</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/d3icdHYXgNI">📽️ 演示视频（中文）</a>]
-</p>
-<p align="center">
-  
-https://github.com/user-attachments/assets/1f8a1316-9ca6-4552-9b19-08eb231611d2
-
+  <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<p align="center">
-  <b>🔊 Sound ON for the full experience!</b>
-</p>
+> This README matches the current code on branch `codex/terra-stream-ablation`. Build and run from source.
 
-<br />
+---
 
-<p align="center">
-  <img src="assets/framework.svg" alt="MiniSkydive Core Capabilities" width="100%" />
-</p>
+## Current Architecture & Data Flow
 
-<br />
-
-## Method
-
-<p align="center">
-  <img src="assets/method.svg" alt="MiniSkydive Method Overview" width="100%" />
-</p>
-
-- **Real-Time Streaming (Act Before You Finish)**: Listens to your voice and watches screen changes continuously — starting actions before you finish speaking, reacting automatically when the screen updates, and stopping immediately whenever you interrupt.
-- **Fast Action &amp; Deep Planning**: Fast mode executes GUI actions and voice replies immediately without thinking delay; planning mode checks whether the task actually succeeded, recalls past screens, and runs shell tools while new frames keep recording in the background.
-- **Computer Memory**: *The boundary of memory is the boundary of your computer* — breaking app silos so anything accessible on your Mac (browsers, local files, docs, chats, terminals, and IDEs) can be remembered and recalled by time range.
-
-<br />
-
-## Open API Configuration (URL, Model &amp; Token)
-
-Bring **any OpenAI-compatible HTTP Vision LLM**, **OpenAI Realtime WebSocket API**, or **Google Gemini Live WebSocket API**, plus toggleable **Virtual AI Cursor** (`↖ AI` pointer glide indicator). Configure your **Protocol Mode**, **URL**, **Model**, and **API Token** in whichever way fits your workflow:
-
-| Method | How to Configure |
-| :--- | :--- |
-| **Desktop App UI (`macOS` / `Windows` / `Linux`)** | Click **`⚙`** on the Floating Bar (or **Settings → API &amp; Model** on macOS) → select **HTTP VLM**, **OpenAI Realtime**, or **Gemini Live**, toggle **Virtual AI Cursor**, enter **URL**, **Model**, and **API Token** → **Save &amp; Apply** (hot-switches live without restart) |
-| **Local `.env.local`** | `cp .env.example .env.local` and set `SKYDIVE_API_BASE_URL`, `SKYDIVE_MODEL`, `SKYDIVE_API_TOKEN` *(git-ignored)* |
-| **Project [`config.toml`](config.toml)** | Edit `dialect` (`deepseek` / `openai_realtime` / `gemini_live`), `base_url`, `model`, and `virtual_cursor` under `[llm]` and `[agent]` |
-| **Runtime HTTP API** | Live-switch without restarting via `GET` / `POST http://127.0.0.1:8790/v1/config` |
-
-```bash
-# Example 1: HTTP Vision LLM (/v1/chat/completions) + Virtual AI Cursor
-curl -X POST http://127.0.0.1:8790/v1/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "dialect": "deepseek",
-    "url": "https://api.example.com/v1",
-    "model": "your-vision-model",
-    "token": "sk-your-vision-llm-api-key",
-    "virtual_cursor": true,
-    "asr": { "mode": "local" }
-  }'
-
-# Example 2: Full-duplex OpenAI Realtime API (or dialect="gemini_live" for Gemini Live)
-curl -X POST http://127.0.0.1:8790/v1/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "dialect": "openai_realtime",
-    "url": "wss://api.openai.com/v1/realtime",
-    "model": "gpt-4o-realtime-preview",
-    "token": "sk-your-openai-api-key",
-    "virtual_cursor": true
-  }'
+```mermaid
+flowchart LR
+    U["User Input\nText / 16 kHz Mic / Esc"] --> C["Native macOS Client\nMiniSkydiveApp (SwiftUI)"]
+    C -->|"media.pcm16 (16 kHz)"| V["On-device Silero VAD + SenseVoice\n(speech onset / soft pause / ASR)"]
+    V --> S{"Backend Entry"}
+    C -->|"input.text.append / nack"| S
+    S -->|"stdio JSON pipe\n(start_stream.sh)"| SS["stream_session.py"]
+    S -->|"WebSocket runtime\n(24 kHz binary + 16 kHz JSON)"| RT["skydive_session.py + runtime.py"]
+    RT --> SP["Optional: Speculative Next Step\nspeculative_next_step (default off)"]
+    SP -->|"Read-only macOS AX probe\nno modal / app match / safe risk"| E["Action Executor"]
+    SP -.->|"mismatch / modal / expiry / stop"| L["LLM Plan & Verify"]
+    L --> E
+    E -->|"input.highlight / cursor.event\n(zero LLM tokens)"| O["Transparent Overlay\nInput Highlight / Cursor Trail / Ripple"]
+    RT -->|"say / assistant.reply"| TTS["Native AVSpeechSynthesizer\nTTS Reply (stops on interrupt)"]
+    RT -.->|"debug.trace (default off)"| DBG["Standalone Debug Window + JSONL Log"]
+    SS -.->|"debug.trace (default off)"| DBG
 ```
 
-> **Model &amp; Protocol Support:**
-> - **HTTP Vision Reasoning LLM (`dialect: "deepseek"`)**: Supports any OpenAI-compatible `/v1/chat/completions` vision model (`image_url`).
-> - **Realtime Full-Duplex Streaming (`openai_realtime` / `gemini_live`)**: Native bidirectional WebSocket streaming for **OpenAI Realtime API** (`/v1/realtime`) and **Google Gemini Live API** (`BidiGenerateContent`, e.g. `gemini-2.0-flash-live-001`, with automatic `contextWindowCompression` and `sessionResumption`), compatible out of the box with Windows System Proxy (Clash / v2rayN).
-> - **Speech Recognition (ASR)**: Ships with **built-in on-device streaming ASR (`SenseVoice-Small int8`)** enabled by default (~20 ms partial latency, zero ASR API key required), or switch to **Remote API** anytime (and bypassed automatically when using native Realtime voice streaming).
+### Core Flow
 
-<br />
+1. **Dual Input (Voice & Text) + Native Voice Replies**
+   - **Text input**: Type directly into the floating bar (`input.text.append`); submitting new text cancels the active task immediately.
+   - **Voice input**: The macOS client captures 16 kHz mono PCM16 audio (with hardware echo cancellation and silent-buffer fallback), runs local `Silero VAD` speech detection, and transcribes on-device with `SenseVoice-Small int8` (`mode = "local"`, no ASR API key required).
+   - **Speech replies (TTS)**: Replies are spoken via macOS native `AVSpeechSynthesizer` (auto-selects Chinese/English voice). Toggle from the floating bar speaker button; playback stops immediately when the user speaks, submits new text, or presses `Esc`.
 
-## Quick Start
+2. **Full-Duplex Streaming & Optional Speculative Next-Step (Off by Default)**
+   - Implemented in [runtime.py](src/skydive_agent/agent/runtime.py) and [speculative.py](src/skydive_agent/agent/speculative.py), gated by `speculative_next_step = false`.
+   - **Parallel preparation**: While executing the current step, the model may emit one safe `CANDIDATE:` line for the next step. A line-buffered stream filter strips candidate lines in real time so unverified proposals never enter the parser or conversation history.
+   - **Verify before dispatch**: Before skipping the next LLM call, a read-only macOS Accessibility probe checks frontmost app, window title, absence of modal dialogs, focus role, and risk rules (blocks irreversible verbs such as `delete`, `remove`, `send`, `publish`, `pay`, `login`, `done`; non-destructive clicks/drags are allowed). If any precondition fails, expires, or is cancelled, control falls back to the LLM.
+   - **Warm-up & no wasted re-checks**: The first probe is warmed up concurrently during the initial LLM turn (subsequent warm probes take ~0.09–0.14 s), and stale candidates are re-checked at most once (`speculative_max_wait_probes = 1`).
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="20%">
-      <img src="assets/platforms/macos.svg" width="38" height="38" alt="macOS" /><br />
-      <strong>macOS</strong><br />
-      <sub>✓ Available</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg">Apple Silicon (.dmg)</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/windows.svg" width="38" height="38" alt="Windows" /><br />
-      <strong>Windows</strong><br />
-      <sub>✓ Available</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64-Setup.exe">Windows 10/11 (.exe)</a> · <a href="docs/windows.md">Guide</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/linux.svg" width="38" height="38" alt="Linux" /><br />
-      <strong>Linux</strong><br />
-      <sub>✓ Available</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.run">Linux x86_64 (.run)</a> · <a href="docs/linux.md">Guide</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/android.svg" width="38" height="38" alt="Phone" /><br />
-      <strong>Phone</strong><br />
-      <sub>✓ Android App &amp; ADB</sub><br />
-      <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Android.apk">Android (.apk)</a> · <a href="docs/phone.md">Guide</a>
-    </td>
-    <td align="center" width="20%">
-      <img src="assets/platforms/plugin.svg" width="38" height="38" alt="Skill & Plugin" /><br />
-      <strong>Skill / Plugin</strong><br />
-      <sub>✓ MCP &amp; Universal Skill</sub><br />
-      <a href="plugin/skydive-computer-use">MCP Server</a> · <a href="plugin/skydive-computer-use/skills/skydive-computer-use/SKILL.md">SKILL.md</a>
-    </td>
-  </tr>
-</table>
-</div>
+3. **Mid-Task Interruption (Voice / Text / Keyboard)**
+   - **Text**: Submitting a new message calls `stop_current()` to cancel the active task and discard any un-dispatched candidate.
+   - **Voice**: On `speech_start`, the main runtime soft-pauses pending actions and stops TTS playback immediately; once transcription finishes, it replaces the previous task (`stream_session.py` also cancels on speech onset and handles stop/cancel commands).
+   - **Keyboard**: Single `Esc` stops the current task (or clears screen ink); double `Esc` stops and pauses always-on listening.
+   - **Limit**: An individual mouse/keyboard event already dispatched or an in-flight model request cannot be rolled back mid-execution; interruption takes effect between actions / before the next command line.
 
-**Option 1 · Native App Installers (macOS `.dmg`, Windows `.exe`, Linux `.run`)**
+4. **Zero-Token On-Screen Feedback**
+   - **Focused input highlight**: Before typing, the backend sends `input.highlight`. The client reads the real focused UI element bounds via macOS Accessibility APIs and draws a glowing border (2.2 s auto-fade, **0 LLM tokens**).
+   - **AI cursor, trail, and click ripple**: Draws an AI pointer, fading movement trail (cyan dashed for moves, indigo solid for drags), and click ripple rings on the click-through overlay.
+   - **Reusable demo recorder**: [scripts/record_demo_with_cursor.py](scripts/record_demo_with_cursor.py) renders cursor pointers, drag/move trails, and click ripples onto recorded VM frames when temporary recording is explicitly authorized (normal benchmark runs do not save screen recordings).
 
-- **macOS 14+ (Apple Silicon)**: Download [**`MiniSkydive-macOS-arm64.dmg`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg), drag `MiniSkydive.app` into **Applications**, launch it, and configure your model in **Settings → API &amp; Model** (local `SenseVoice-Small int8` ASR runs out of the box).
-- **Windows 10/11 (x64)**: Download [**`MiniSkydive-Windows-x64-Setup.exe`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64-Setup.exe) (or portable [`.zip`](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Windows-x64.zip)), double-click to install &amp; launch, then click **`⚙`** on the Floating Bar to pick **HTTP VLM / OpenAI Realtime / Gemini Live**, enter your API Key, and toggle **Virtual AI Cursor** (see [Windows Guide](docs/windows.md)).
-- **Linux (x86_64)**: Download [**`MiniSkydive-Linux-x86_64.run`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.run) (or portable [`.tar.gz`](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-Linux-x86_64.tar.gz)) and run `chmod +x MiniSkydive-Linux-x86_64.run && ./MiniSkydive-Linux-x86_64.run` (see [Linux Guide](docs/linux.md)).
+5. **Duplex Debug Trace Window & JSONL Logs (Off by Default)**
+   - Toggling the debug switch opens a non-activating floating panel ([DebugTraceWindowView.swift](app/Sources/MiniSkydiveApp/DebugTraceWindowView.swift)) showing the **current execution item**, **current prediction item**, **model TTFT**, and live counts (executed, predicted hits/ready, cancelled).
+   - Every trace item is appended to JSONL for post-hoc performance analysis:
+     - macOS client: `~/Library/Logs/MiniSkydive/duplex_trace_<YYYYMMDD>.jsonl` (with a **Reveal in Finder** button)
+     - Main runtime: `<session_dir>/duplex_trace.jsonl`
+     - Stream entry: `runs/duplex_trace_<timestamp>.jsonl`
 
-**Option 2 · Build &amp; Run from Source**
+---
 
-**Requirements:** macOS 14+ (Apple Silicon recommended), Xcode Command Line Tools (`xcode-select --install`), Python 3.11+ (or `uv`), and any OpenAI-compatible **vision-capable** LLM API.
+## Backend Entry Points
+
+| Entry | Transport | Purpose | Audio Format |
+| :--- | :--- | :--- | :--- |
+| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON pipe | Existing Swift desktop client (`start_stream.sh`) | 16 kHz PCM16 base64 (`media.pcm16`) |
+| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | Main runtime with optional `speculative_next_step` switch | 24 kHz binary and 16 kHz `media.pcm16` JSON |
+
+---
+
+## Key Configuration Switches
+
+Configure in [`config.toml`](config.toml) or via environment variables (optional experimental features default to `false`):
+
+| `config.toml` Key | Environment Variable | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `false` | Prepare one safe next step while executing |
+| `agent.speculative_max_wait_probes` | — | `1` | Max probe retries before cancelling a stale candidate |
+| `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | Open debug trace window & write JSONL logs |
+| `asr.mode` | `SKYDIVE_ASR_MODE` | `"local"` | Built-in `SenseVoice-Small int8` (or `http` / `ws`) |
+| `vad.backend` | — | `"silero"` | Local Silero ONNX voice activity detection |
+
+---
+
+## Quick Start (Build from Source on macOS)
+
+**Requirements**: macOS 14+ (Apple Silicon recommended), Xcode Command Line Tools, Python 3.11+, and an OpenAI-compatible vision LLM endpoint.
 
 ```bash
-git clone https://github.com/MiG-NJU/MiniSkydive.git
-cd MiniSkydive
-
-# 1. Install dependencies & build the native macOS app
+# 1. Install Python dependencies
 ./install.sh
 
-# 2. Configure your API Base URL, Model & Token (or enter them directly in the App UI)
+# 2. Configure API endpoint/model/token
 cp .env.example .env.local
 
-# 3. Launch MiniSkydive
-./start_app.sh
+# 3. Build the native Swift client
+cd app && swift build -c release --product MiniSkydiveApp && cd ..
+
+# 4. Launch (see STREAM.md for details)
+./start_app.sh      # Main runtime app
+./start_stream.sh   # Local streaming app (supports --window / --debug-trace)
 ```
 
-> On first launch, grant `MiniSkydive` **Microphone**, **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy &amp; Security*. (For ad-hoc signed `.dmg` builds, drag `MiniSkydive.app` to **Applications** first; if macOS Gatekeeper blocks first launch, click **Open Anyway** in *System Settings → Privacy &amp; Security* or run `xattr -cr /Applications/MiniSkydive.app`.)
+Grant **Microphone**, **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy & Security*.
 
-<br />
+### Tests
 
-## Shortcuts &amp; Commands
+```bash
+# Speculative scheduler & debug trace unit tests
+PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
-| Shortcut | Action | Command | Purpose |
-| :--- | :--- | :--- | :--- |
-| `Esc` | Clear screen ink and exit Draw mode, or stop the current task | `./start_app.sh` | Launch agent &amp; menu bar app |
-| `Esc × 2` | Pause 7×24 listening | `./start_app.sh doctor` | Check endpoints &amp; permissions |
-| `⌃Space` | Mute / unmute mic | `./start_app.sh stop` | Stop app &amp; local runtime |
-| `⌥Space` | Toggle control panel | `.venv/bin/pytest -v` | Run test suite |
-| `⌥D` | Toggle drawing on screen | `./app/scripts/bundle.sh` | Rebuild the macOS app |
+# Streaming & session regression tests (requires pytest)
+.venv/bin/pytest -v tests/test_streaming_dispatch.py tests/test_post_action_fresh_frame.py tests/test_skydive_session.py
+```
 
-Click the paintbrush on the floating bar (or press `⌥D`) to draw on screen with a Metal pen or marker, change colors, clear ink, or optionally route replies to the bottom caption bar. Explicit `caption` overlays always display in the bottom bar (Liquid Glass on macOS 26, blurred backdrop on macOS 14–15), while standard voice/reply cards keep the default floating bar UX.
+### Shortcuts
 
-Try “Circle this button on screen” for a temporary overlay, or “Draw a circle in Freeform” to draw inside the app. Say “clear ink” to remove the overlay.
+| Shortcut | Action |
+| :--- | :--- |
+| `⌃Space` | Toggle microphone listening |
+| `⌥Space` | Show / hide floating control bar |
+| `⌥D` | Toggle screen drawing mode |
+| `Esc` | Stop current task (or clear screen ink) |
+| `Esc × 2` | Stop task and pause listening |
 
-<br />
+---
 
-## Community
+## Benchmark Summary
 
-Scan the group QR code with WeChat to join the MiniSkydive Discussion Group (valid until December 25, 2026). If that doesn't work, add **MiniSkydive群助手** (group assistant) as a friend, and it will invite you in.
+Across rounds 8–12 (GPT-6.1 Terra low effort, same-task session continuity, **25 unseen official macOS tasks / 50 runs**):
 
-<p>
-  <a href="assets/wechat-group.jpg"><img src="assets/wechat-group.jpg" width="320" alt="WeChat QR code for the MiniSkydive Discussion Group" /></a>
-  <a href="assets/wechat-assistant.png"><img src="assets/wechat-assistant.png" width="320" alt="WeChat QR code for the MiniSkydive group assistant" /></a>
-</p>
+- **20 mutually full-score tasks**: baseline **30.46 s** → streaming speculative **27.00 s** (**-11.4%**).
+- **10 mutually full-score tasks where fast dispatch triggered**: baseline **35.99 s** → streaming speculative **30.79 s** (**-14.4%**).
+- **Safety ledger**: **35** candidates registered → **27** dispatched & verified (27/27, including 3 non-destructive clicks, 0 misclicks/misdrags), **6** cancelled on real modals, **1** expired, **1** superseded.
 
-<br />
+Detailed reports: [docs/route12-web-drag-results.md](docs/route12-web-drag-results.md) · [experiments/macarena/streaming/SUMMARY.md](experiments/macarena/streaming/SUMMARY.md) · [STREAM.md](STREAM.md)
 
-## Acknowledgments
+---
 
-We gratefully acknowledge **SkyDive** for its pioneering work and inspiration in macOS computer-use interaction, native overlay design, and desktop agent architecture.
+## Acknowledgments & License
 
-## License
-
-This project is released under the [Apache-2.0 License](LICENSE).
+Inspired by **SkyDive**'s macOS computer-use interaction and overlay design. Released under the [Apache-2.0 License](LICENSE).
