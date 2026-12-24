@@ -14,7 +14,11 @@
 
 - **宿主机（macOS M4）**：已安装 `Microsoft PowerPoint.app`、`Keynote.app`、`Google Chrome.app`、`Safari.app`。
 - **测试虚拟机（MacArena）**：此前第 12 轮已确认**未安装 Keynote / PowerPoint**，因此该任务应优先在宿主机（或已补装 PPT 客户端的虚拟机）上运行。
-- **当前未执行端到端真机跑分的原因（如实说明）**：宿主机当前未配置 `.env.local` 或 `SKYDIVE_API_TOKEN` / `OPENAI_API_KEY`，因此**尚未拿到本任务的真实端到端秒数**，也不使用后台脚本冒充“30 秒内完成”。
+- **当前未在 Antigravity 宿主会话内直接跑通的真实原因（纠偏记录）**：
+  - 此前文档误写为“缺少 `OPENAI_API_KEY`”——**这是错误的**，搞混了桌面客户端用户模板与仓库实测链路。
+  - 仓库前 12 轮 MacArena 基准测试实际使用的是 [`experiments/paired/terra.py`](../experiments/paired/terra.py)：写死 `MODEL = "gpt-6.1-terra"`，调用本机 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`（复用 ChatGPT 订阅登录态），通过本地 OpenAI 兼容转发服务对接 `SkyDiveRuntime`，**无需任何 `OPENAI_API_KEY`**。
+  - 实测脚本已改为复用同一套 `terra.Transport` 链路：[`scripts/run_keelung_ppt_terra.py`](../scripts/run_keelung_ppt_terra.py)。
+  - **当前的真实阻塞是 macOS 权限**：当前运行进程 `Antigravity` 已拥有屏幕录制权限（`screen_capture: True`），但**尚未拥有辅助功能/键鼠控制权限（`accessibility: False`, `post_event: False`）**，因此无法直接操作宿主机的 Chrome / PowerPoint / Keynote。在 **系统设置 → 隐私与安全性 → 辅助功能** 中授权后（或在已授权的终端中运行下方命令），即可直接实跑并同步录屏。
 
 ## 3. 30 秒目标的真实耗时拆解与优化路线
 
@@ -33,13 +37,11 @@
 ## 4. 启动与验收步骤
 
 ```bash
-# 1. 配置视觉大模型接口密钥（.env.local 已被 git 忽略）
-cp .env.example .env.local
+# 1. 检查 Codex CLI 登录态链路与 macOS 屏幕录制/辅助功能权限（无需任何 API Key）
+.local/pairenv/bin/python scripts/run_keelung_ppt_terra.py --check
 
-# 2. 开启可选加速与双工调试小窗并运行
-SKYDIVE_SPECULATIVE_NEXT_STEP=true \
-SKYDIVE_DEBUG_TRACE_WINDOW=true \
-./start_app.sh
+# 2. 在已授权辅助功能的终端或重启授权后的宿主中实跑并录屏（全程可见 UI，禁止后台脚本）
+.local/pairenv/bin/python scripts/run_keelung_ppt_terra.py --out runs/keelung_ppt_demo
 ```
 
 验收时对照 `experiments/tasks/keelung_fusion_ppt_3slides.json` 中的 `acceptance_criteria`：
