@@ -130,30 +130,3 @@ final class DoodleInput: NSView {
         canvas?.endDoodle()
     }
 }
-
-/// Works even before the first client session. Leave Esc available to the
-/// session's kill switch and ignore MiniSkydive's own posted keystrokes.
-final class InkShortcuts {
-    private var monitors: [Any] = []
-    private weak var controller: OverlayController?
-
-    init(controller: OverlayController) {
-        self.controller = controller
-        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            self?.handle(event) == true ? nil : event
-        }) { monitors.append(local) }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            _ = self?.handle(event)
-        }) { monitors.append(global) }
-    }
-
-    deinit { monitors.forEach(NSEvent.removeMonitor) }
-
-    private func handle(_ event: NSEvent) -> Bool {
-        guard event.keyCode == Keys.escapeKeyCode, !event.isARepeat,
-              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != MiniSkydive.eventTag,
-              let controller, controller.handlesEscape else { return false }
-        controller.clearInk()
-        return true
-    }
-}

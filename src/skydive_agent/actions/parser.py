@@ -235,6 +235,17 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
     # Handle string-argument verbs BEFORE shlex.split so contractions (It's) or unclosed quotes never drop replies!
     parts = line.split(None, 1)
     first_verb = parts[0].lower()
+    if first_verb == "replace_text":
+        fields = line.split(None, 3)
+        if len(fields) != 4 or not all(value.isdecimal() for value in fields[1:3]):
+            return None
+        try:
+            text = json.loads(fields[3])
+            if isinstance(text, str) and text:
+                return ActionCommand(verb=first_verb, args={"x": int(fields[1]), "y": int(fields[2]), "text": text}, raw=line)
+        except ValueError:
+            pass
+        return None
     overlay_verb = _OVERLAY_ALIASES.get(first_verb, first_verb)
     if overlay_verb in _OVERLAY_OPTIONS:
         try:

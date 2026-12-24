@@ -146,13 +146,13 @@ struct FloatingCompanionView: View {
         case .connecting: return ("SYNC", MSDesign.amber, false)
         case .unreachable: return ("RETRY", MSDesign.rose, false)
         case .connected:
-            if vm.isSpeaking {
-                return ("HEARING", MSDesign.sky, false)
+            if vm.liveEnabled {
+                return ("松开发送", MSDesign.sky, false)
             }
             let busy = vm.activeTask != nil || vm.phase == .working
             let word = vm.phaseLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !vm.liveEnabled && !busy {
-                return (vm.usesMiniCPM ? "MiniCPM" : "0.8B", MSDesign.emerald, false)
+            if !busy {
+                return ("按住说话", MSDesign.emerald, false)
             }
             let lower = word.lowercased()
             if lower.contains("plan") || lower.contains("think") {
@@ -164,13 +164,7 @@ struct FloatingCompanionView: View {
             if lower.contains("tool") || lower.contains("bash") {
                 return (word.uppercased(), MSDesign.amber, true)
             }
-            if lower.contains("action") || busy {
-                return ((word.isEmpty ? "ACTION" : word.uppercased()), MSDesign.sky, true)
-            }
-            if !word.isEmpty && vm.phase == .listening {
-                return ("LISTENING", MSDesign.emerald, false)
-            }
-            return vm.liveEnabled ? ("LIVE", MSDesign.emerald, false) : ("PAUSED", MSDesign.amber, false)
+            return ((word.isEmpty ? "ACTION" : word.uppercased()), MSDesign.sky, true)
         }
     }
 
@@ -181,15 +175,7 @@ struct FloatingCompanionView: View {
         let hasText = !vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return HStack(spacing: 10) {
-            // Left: Live Voice & Vision toggle pill with animated sine waveform
-            Button {
-                if vm.liveEnabled {
-                    vm.stopCurrentTask()
-                    vm.setLive(false)
-                } else {
-                    vm.setLive(true)
-                }
-            } label: {
+            Group {
                 HStack(spacing: 7) {
                     ZStack {
                         Circle()
@@ -198,7 +184,7 @@ struct FloatingCompanionView: View {
                         if vm.liveEnabled {
                             BarWaveform(speaking: vm.isSpeaking, level: Double(vm.micLevel), color: info.color)
                         } else {
-                            Image(systemName: "mic.slash.fill")
+                            Image(systemName: "mic.fill")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -218,11 +204,13 @@ struct FloatingCompanionView: View {
                 .overlay(Capsule().strokeBorder(vm.liveEnabled ? info.color.opacity(0.72) : Color.primary.opacity(0.30), lineWidth: 1.2))
                 .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .help(vm.liveEnabled ? "Click to pause microphone (⌃Space)" : "Click to start microphone (⌃Space)")
+            .overlay(VoicePressTarget(vm: vm))
+            .help("按住录音，松开发送；Esc 取消。最长 20 秒。")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in vm.endRecording() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in vm.endRecording() }
 
             // Center: Direct inline prompt input
-            TextField(info.busy ? "Ask MiniSkydive…" : "Ask MiniSkydive, or just speak…", text: $vm.draftText)
+            TextField("Ask MiniSkydive…", text: $vm.draftText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5, weight: .regular))
                 .foregroundStyle(.primary)
@@ -624,7 +612,7 @@ struct FloatingCompanionView: View {
             }
 
             HStack(spacing: 12) {
-                Text("⌃Space Voice · ⌥Space Show/Hide Bar · Esc×2 Pause")
+                Text("按住说话 · 松开发送 · ⌥Space 显示/隐藏 · Esc 取消")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Spacer()

@@ -5,11 +5,14 @@ import SwiftUI
 /// 双工流实时调试小窗：分栏展示当前执行项、当前预测项与各自耗时，并提供 JSONL 性能日志一键定位。
 struct DebugTraceWindowView: View {
     @ObservedObject var vm: MiniSkydiveViewModel
+    @State private var waitingSince = Date()
 
     private func badgeInfo(for kind: String) -> (title: String, color: Color) {
         switch kind {
+        case "task": return ("整题", MSDesign.emerald)
         case "predict": return ("预测", MSDesign.indigo)
         case "llm": return ("模型", MSDesign.amber)
+        case "frame": return ("取帧", MSDesign.sky)
         default: return ("执行", MSDesign.sky)
         }
     }
@@ -61,6 +64,24 @@ struct DebugTraceWindowView: View {
             .font(.system(size: 11, weight: .medium))
 
             Divider()
+
+            if !vm.draftText.isEmpty, vm.activeTask == nil {
+                Label("草稿未发送 · 点击输入框右侧的 ↑ 开始", systemImage: "square.and.pencil")
+                    .foregroundStyle(MSDesign.amber)
+            }
+
+            if let latest = vm.debugTraces.first, latest.kind == "llm", latest.status == "running", vm.activeTask != nil || vm.phase == .working {
+                TimelineView(.periodic(from: waitingSince, by: 0.2)) { context in
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("第 \(latest.step ?? 0) 步 · \(latest.label)")
+                        Spacer()
+                        Text(String(format: "%.1f s", max(0, context.date.timeIntervalSince(waitingSince))))
+                            .monospacedDigit()
+                    }.font(.system(size: 12, weight: .medium))
+                }
+                .onChange(of: latest.id, initial: true) { _, _ in waitingSince = Date() }
+            }
 
             // 实时滚动时间线
             if vm.debugTraces.isEmpty {

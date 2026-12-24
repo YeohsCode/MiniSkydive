@@ -85,6 +85,7 @@ class PostActionReflector:
         history_bounds: tuple[str, str] | None = None,
         session_index: str = "",
         frame_warning: str = "",
+        stage_frames: list[ScreenFrame] | None = None,
     ) -> ReflectionReport:
         executed = "\n".join(
             f"- [{format_ts(r.finished_at)}] {r.command.raw} -> {'ok' if r.ok else 'error: ' + (r.error or 'unknown')}"
@@ -100,6 +101,8 @@ class PostActionReflector:
         )
         if frame_warning:
             frame_note = f"{frame_note}\n{frame_warning.strip()}"
+        if stage_frames:
+            frame_note += "\nPreceding stage frames in order: " + ", ".join(str(frame.seq) for frame in stage_frames) + ". Check each result. The final image is the current screen."
         if session_index:
             bounds_note = (
                 f"\n{session_index}\n"
@@ -131,8 +134,8 @@ class PostActionReflector:
         return await self._run_reflect_turn(
             prompt=reflect_prompt,
             memory=memory,
-            frame=post_action_frame,
-            extra_frames=None,
+            frame=stage_frames[0] if stage_frames else post_action_frame,
+            extra_frames=[*stage_frames[1:], post_action_frame] if stage_frames and post_action_frame else None,
             tag_prefix=f"reflect_step_{step}",
         )
 

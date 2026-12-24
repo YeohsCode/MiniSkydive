@@ -3,7 +3,7 @@
 Connects directly to `/v1/session` WebSocket:
   - Live Phone / Windows / macOS screen mirror (`/v1/device/screenshot.jpg`) with SVG ink & touch-ripple overlay
   - One-click target switching (`Android Phone (ADB)` / `Windows` / `macOS` / `Auto`) + ADB device picker
-  - 24 kHz browser WebAudio microphone streaming -> local SenseVoice ASR + mid-speech early action + instant barge-in
+  - Hold to record locally, release to submit one 16 kHz voice message
   - `Esc` instant stop, direct click-to-tap on the phone mirror, and live transcript / action feed
 """
 from __future__ import annotations
@@ -51,6 +51,7 @@ CONSOLE_HTML = r"""<!DOCTYPE html>
   button:hover { border-color: var(--accent); }
   button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
   button.danger { background: #dc2626; border-color: #f87171; color: #fff; }
+  #micBtn { touch-action: none; user-select: none; -webkit-user-select: none; }
   button.mic-on { background: #059669; border-color: #34d399; color: #fff; }
   main { flex: 1; display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
@@ -110,7 +111,7 @@ CONSOLE_HTML = r"""<!DOCTYPE html>
       <option value="">Auto ADB Device</option>
     </select>
     <button id="refreshDevBtn" title="Refresh ADB devices">↻</button>
-    <button id="micBtn">🎙 Start Voice</button>
+    <button id="micBtn" title="Hold up to 20 seconds. Release to send, Esc to cancel.">🎙 Hold to talk</button>
     <button id="stopBtn" class="danger" style="display:none">■ Stop (Esc)</button>
   </div>
 </header>
@@ -149,10 +150,7 @@ const inkSvg = document.getElementById("inkSvg");
 const captionBox = document.getElementById("captionBox");
 
 let ws = null;
-let micActive = false;
-let audioCtx = null;
-let micStream = null;
-let audioSeq = 0;
+let recording = null;
 let captionTimer = null;
 
 function addLog(role, text) {
@@ -270,7 +268,7 @@ function connectWS() {
   ws.onopen = () => {
     ws.send(JSON.stringify({
       type: "session.create",
-      data: { client: "MiniSkydive-WebConsole/0.1", mode: "drive", modes: ["drive", "dry-run"], drive_consent: true }
+      data: { client: "MiniSkydive-WebConsole/0.1", live: false, mode: "drive", modes: ["drive", "dry-run"], drive_consent: true }
     }));
   };
   ws.onmessage = (ev) => {
@@ -300,6 +298,7 @@ function connectWS() {
     }
   };
   ws.onclose = () => {
+    endRecording(false);
     statusText.textContent = "RECONNECTING";
     setTimeout(connectWS, 1200);
   };
@@ -309,6 +308,7 @@ function sendPrompt() {
   const inp = document.getElementById("promptInput");
   const txt = inp.value.trim();
   if (!txt || !ws || ws.readyState !== 1) return;
+  endRecording(false);
   addLog("user", txt);
   ws.send(JSON.stringify({ type: "input.text.append", data: { text: txt } }));
   inp.value = "";
@@ -319,6 +319,7 @@ document.getElementById("promptInput").addEventListener("keydown", (e) => {
 });
 
 function stopNow() {
+  endRecording(false);
   inkSvg.innerHTML = "";
   if (ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ type: "computer.input.nack", data: { scope: "user" } }));
@@ -327,49 +328,85 @@ function stopNow() {
 stopBtn.addEventListener("click", stopNow);
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") stopNow(); });
 
-async function toggleMic() {
-  if (micActive) {
-    micActive = false;
-    micBtn.className = "";
-    micBtn.textContent = "🎙 Start Voice";
-    if (micStream) micStream.getTracks().forEach(t => t.stop());
-    if (audioCtx) audioCtx.close();
-    audioCtx = null; micStream = null;
-    return;
+function endRecording(send) {
+  const held = recording;
+  if (!held) return;
+  recording = null;
+  clearTimeout(held.timer);
+  held.stream?.getTracks().forEach(track => track.stop());
+  held.context?.close();
+  micBtn.className = "";
+  micBtn.textContent = "🎙 Hold to talk";
+  if (!send || !held.length || held.socket !== ws || ws.readyState !== 1) return;
+  const bytes = new Uint8Array(held.pcm.buffer, 0, held.length * 2);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
   }
+  ws.send(JSON.stringify({type: "input.audio.commit", data: {samples: btoa(binary), sample_rate: 16000}}));
+}
+
+async function beginRecording(pointer) {
+  if (recording || !ws || ws.readyState !== 1) return;
+  const held = {pointer, socket: ws, pcm: new Int16Array(16000 * 20), length: 0};
+  recording = held;
+  micBtn.textContent = "🎙 Starting…";
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, sampleRate: 24000, echoCancellation: true, noiseSuppression: true }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true }
     });
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
-    const src = audioCtx.createMediaStreamSource(micStream);
-    const proc = audioCtx.createScriptProcessor(1024, 1, 1);
-    const t0 = performance.now() / 1000;
-    proc.onaudioprocess = (e) => {
-      if (!micActive || !ws || ws.readyState !== 1) return;
-      const f32 = e.inputBuffer.getChannelData(0);
-      const buf = new ArrayBuffer(13 + f32.length * 2);
-      const dv = new DataView(buf);
-      dv.setUint8(0, 2); // channel 2 = 24kHz PCM16 audio
-      dv.setFloat64(1, performance.now() / 1000 - t0, false);
-      dv.setUint32(9, ++audioSeq, false);
-      for (let i = 0; i < f32.length; i++) {
-        const s = Math.max(-1, Math.min(1, f32[i]));
-        dv.setInt16(13 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    if (recording !== held) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    held.stream = stream;
+    held.context = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
+    const src = held.context.createMediaStreamSource(stream);
+    const proc = held.context.createScriptProcessor(512, 1, 1);
+    const expire = () => {
+      if (recording !== held) return;
+      endRecording(false);
+      addLog("error", "Recording cancelled: limit is 20 seconds.");
+    };
+    held.timer = setTimeout(expire, 20000);
+    proc.onaudioprocess = event => {
+      if (recording !== held) return;
+      const input = event.inputBuffer.getChannelData(0);
+      if (held.length + input.length > held.pcm.length) return expire();
+      for (const sample of input) {
+        const value = Math.max(-1, Math.min(1, sample));
+        held.pcm[held.length++] = value < 0 ? value * 32768 : value * 32767;
       }
-      ws.send(buf);
     };
     src.connect(proc);
-    proc.connect(audioCtx.destination);
-    micActive = true;
+    proc.connect(held.context.destination);
     micBtn.className = "mic-on";
-    micBtn.textContent = "🎙 Listening (Click to Mute)";
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "live.start", data: {} }));
+    micBtn.textContent = "🎙 Release to send";
   } catch (err) {
-    addLog("error", "Mic permission denied: " + err.message);
+    if (recording !== held) return;
+    endRecording(false);
+    addLog("error", "Microphone unavailable: " + err.message);
   }
 }
-micBtn.addEventListener("click", toggleMic);
+micBtn.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || !event.isPrimary || recording) return;
+  micBtn.setPointerCapture(event.pointerId);
+  beginRecording(event.pointerId);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  micBtn.addEventListener(type, event => {
+    if (event.pointerId === recording?.pointer) endRecording(type === "pointerup");
+  });
+}
+micBtn.addEventListener("keydown", event => {
+  if (event.code === "Space" && !event.repeat) beginRecording("keyboard");
+});
+micBtn.addEventListener("keyup", event => {
+  if (event.code === "Space" && recording?.pointer === "keyboard") endRecording(true);
+});
+micBtn.addEventListener("blur", () => endRecording(false));
+window.addEventListener("blur", () => endRecording(false));
+window.addEventListener("pagehide", () => endRecording(false));
 
 loadDeviceInfo();
 connectWS();

@@ -33,7 +33,8 @@ IRREVERSIBLE_VERB_PATTERNS = (
 CANDIDATE_PREFIX = "CANDIDATE:"
 
 STREAMING_FAST_OUTPUT = (
-    "Output format (no thinking or prose):\n"
+    "Only for [MODE: FAST_ACTION] requests explicitly marked PREPARE_NEXT, the one-action rule "
+    "allows a second line of non-executable metadata. Never include it in other modes or in a final reply.\n"
     "Line 1: exactly one executable GUI command (or `say \"...\"` + `done`).\n"
     "Line 2 (REQUIRED whenever the next single safe step does NOT need unknown pixel coordinates "
     "or unread text; otherwise omit Line 2): "
@@ -43,9 +44,9 @@ STREAMING_FAST_OUTPUT = (
     '"require_no_modal":true},"expected_feedback":"<visible result>","ttl_ms":6000,'
     '"risk":"safe_nav"|"safe_focus"|"reversible_edit"|"wait_probe"}\n'
     "Examples:\n"
-    '- Line 1: open_app "Safari"\n'
+    '- Line 1: open_app "Google Chrome"\n'
     '  Line 2: CANDIDATE: {"candidate_id":"c_priv","action_raw":"hotkey CMD+SHIFT+N",'
-    '"precondition":{"app_frontmost":"Safari","require_no_modal":true},'
+    '"precondition":{"app_frontmost":"Google Chrome","require_no_modal":true},'
     '"expected_feedback":"New Private window opens","ttl_ms":8000,"risk":"safe_nav"}\n'
     '- Line 1: open_app "Maps"\n'
     '  Line 2: CANDIDATE: {"candidate_id":"c_find","action_raw":"hotkey CMD+F",'
@@ -59,6 +60,22 @@ STREAMING_FAST_OUTPUT = (
     "or multi-step sequences. Non-destructive clicks/drags are allowed only when the target is already "
     "visible and verifiable preconditions hold. For reversible_edit (e.g. typing), set focus_role to "
     'the expected AXRole (such as "AXTextField" or "AXTextArea") or omit Line 2.'
+)
+
+STREAMING_FAST_REMINDER = (
+    "PREPARE_NEXT: one action, plus CANDIDATE: metadata for a safe predictable next step if applicable. "
+    "No blind action chains."
+)
+
+DESKTOP_EDIT_HINT = (
+    '\nPrefer `replace_text X Y "new text"` (JSON string) for a single visible editable field '
+    'when the entire value should be replaced. It clicks, verifies focus, selects all and types with '
+    'a selection check. Never use on secrets, a document body, or an uncertain target. It does not submit. '
+    'If focus or selection is unverified, inspect the new frame and use separate actions instead. '
+    'Use a unique filename with extension in Downloads for Save Image As. Open the editor and work on '
+    'independent content while downloads are pending. Check the exact new image only when inserting it; '
+    'never select a recent item by position. '
+    'Do not ask for routine waits: local frame capture already observes transitions.'
 )
 
 _MACOS_PROBE_JXA = r"""
@@ -162,10 +179,12 @@ class Candidate:
     dispatched_ns: int | None = None
     verified_ns: int | None = None
     wait_probes: int = 0
+    basis_ns: int | None = None
 
     @property
     def expires_ns(self) -> int:
-        return self.created_ns + self.ttl_ms * 1_000_000
+        origin = self.created_ns if self.basis_ns is None else min(self.basis_ns, self.created_ns)
+        return origin + self.ttl_ms * 1_000_000
 
 
 @dataclass(frozen=True)
@@ -193,7 +212,7 @@ def is_high_risk_action(action_raw: str, risk: str) -> bool:
     if risk in HIGH_RISK_CLASSES or risk not in SAFE_RISK_CLASSES:
         return True
     lower = action_raw.strip().lower()
-    if lower.startswith(("done", "say", "escalate", "clear")):
+    if lower.startswith(("done", "say", "escalate", "clear", "replace_text")):
         return True
     return any(p.search(action_raw) for p in IRREVERSIBLE_VERB_PATTERNS)
 
@@ -279,6 +298,7 @@ def build_candidate(
     depends_on: str,
     basis_frame: int,
     now_ns: int,
+    basis_ns: int | None = None,
 ) -> Candidate | None:
     required = ("candidate_id", "action_raw", "precondition", "expected_feedback", "ttl_ms", "risk")
     if any(k not in payload for k in required):
@@ -317,6 +337,7 @@ def build_candidate(
         ttl_ms=ttl_ms,
         risk=str(payload["risk"]).strip(),
         prepared_ns=now_ns,
+        basis_ns=basis_ns,
     )
 
 

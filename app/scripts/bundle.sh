@@ -6,13 +6,11 @@ ROOT="$(cd .. && pwd)"
 
 CONFIG="${SKYDIVE_CONFIG:-release}"
 SIGN_ID="${SKYDIVE_SIGN_ID:-}"
-if [ -z "$SIGN_ID" ]; then
-  # Auto-use a local self-signed dev cert if present so macOS TCC preserves permissions across rebuilds
-  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"Skydive-Agent Dev"'; then
-    SIGN_ID="Skydive-Agent Dev"
-  fi
+OUT="${SKYDIVE_BUNDLE_OUT:-build}"
+if [[ -f "$OUT/.miniskydive-pinned" ]]; then
+  echo "Refusing to replace a pinned local client. Use its signed build or set SKYDIVE_BUNDLE_OUT to a separate directory." >&2
+  exit 1
 fi
-OUT="build"
 
 mkdir -p "$OUT"
 stage="$(mktemp -d "$PWD/$OUT/.bundle.XXXXXXXX")"
@@ -81,16 +79,16 @@ if [ -f "Resources/BrandMark.png" ]; then
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-if [ -n "$SIGN_ID" ]; then
-  codesign --force --options runtime --timestamp --entitlements "Resources/MiniSkydive.entitlements" --sign "$SIGN_ID" "$APP"
-else
-  codesign --force --options runtime --entitlements "Resources/MiniSkydive.entitlements" --sign - "$APP"
-fi
+case "$SIGN_ID" in
+  ""|"-"|"Skydive-Agent Dev") timestamp=--timestamp=none ;;
+  *) timestamp=--timestamp ;;
+esac
+codesign --force --options runtime "$timestamp" --entitlements "Resources/MiniSkydive.entitlements" --sign "${SIGN_ID:--}" "$APP"
 codesign --verify --strict "$APP"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # Register the project root & venv Python so MiniSkydive.app always finds its brain
-SUPPORT_DIR="$HOME/Library/Application Support/Skydive-Agent"
+SUPPORT_DIR="${SKYDIVE_SUPPORT_DIR:-$HOME/Library/Application Support/Skydive-Agent}"
 mkdir -p "$SUPPORT_DIR"
 cat > "$SUPPORT_DIR/brain.json" <<JSON
 {

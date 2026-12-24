@@ -135,6 +135,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         }
 
         let targetDisplay = command.displayId.map { CGDirectDisplayID($0) } ?? displayId
+        let frontDisplay = await MainActor.run { ScreenCaptureEngine.frontmostDisplayID() }
+        guard targetDisplay == displayId, frontDisplay == nil || frontDisplay == displayId else {
+            return CommandOutcome(cmdId: command.cmdId, ok: false, error: "target_display_changed")
+        }
         let bounds = CGDisplayBounds(targetDisplay)
 
         return await withCheckedContinuation { cont in
@@ -149,12 +153,12 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         switch action {
         case .move(let x, let y):
             let pt = Self.mapToDisplayPoint(x: x, y: y, frameSize: frameSize, displayBounds: bounds)
-            postMouse(.mouseMoved, at: pt, button: .left)
+            glide(to: pt, in: bounds)
             return nil
 
         case .click(let x, let y, let btn, let clicks):
             let pt = Self.mapToDisplayPoint(x: x, y: y, frameSize: frameSize, displayBounds: bounds)
-            postMouse(.mouseMoved, at: pt, button: .left)
+            glide(to: pt, in: bounds)
             usleep(12_000)
             let (downType, upType, cgBtn): (CGEventType, CGEventType, CGMouseButton) = {
                 switch btn {
@@ -174,7 +178,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         case .drag(let x1, let y1, let x2, let y2):
             let p1 = Self.mapToDisplayPoint(x: x1, y: y1, frameSize: frameSize, displayBounds: bounds)
             let p2 = Self.mapToDisplayPoint(x: x2, y: y2, frameSize: frameSize, displayBounds: bounds)
-            postMouse(.mouseMoved, at: p1, button: .left)
+            glide(to: p1, in: bounds)
             usleep(15_000)
             postMouse(.leftMouseDown, at: p1, button: .left)
             usleep(25_000)
@@ -250,6 +254,22 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         case .wait, .done:
             return nil
         }
+    }
+
+    private func glide(to target: CGPoint, in bounds: CGRect) {
+        let start = CGEvent(source: nil)?.location ?? target
+        let distance = hypot(target.x - start.x, target.y - start.y)
+        if bounds.contains(start), distance > 20 {
+            let steps = min(12, max(4, Int(distance / 60)))
+            for index in 1..<steps {
+                let fraction = CGFloat(index) / CGFloat(steps)
+                let weight = fraction * fraction * (3 - 2 * fraction)
+                let point = CGPoint(x: start.x + (target.x - start.x) * weight, y: start.y + (target.y - start.y) * weight)
+                postMouse(.mouseMoved, at: point, button: .left)
+                usleep(9_000)
+            }
+        }
+        postMouse(.mouseMoved, at: target, button: .left)
     }
 
     private func postMouse(_ type: CGEventType, at point: CGPoint, button: CGMouseButton, clickState: Int64 = 1) {

@@ -147,28 +147,17 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     func shutdown() {
+        endRecording()
         permissionTimer?.invalidate()
         hotkeys.stop()
         speechOutput.stop()
         session.disconnect()
     }
 
-    func toggleLive() {
-        setLive(!liveEnabled)
-    }
-
-    func setLive(_ enabled: Bool) {
-        liveEnabled = enabled
-        session.setLive(enabled)
-        if !enabled {
-            isSpeaking = false
-            micLevel = 0
-        }
-    }
-
     func submitDraft() {
         let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        endRecording()
         // 新文本打断旧任务的同时立刻停播上一句语音回复
         speechOutput.stop()
         draftText = ""
@@ -176,12 +165,9 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     func stopCurrentTask(scope: String = "user") {
+        endRecording()
         speechOutput.stop()
         session.sendStop(scope: scope)
-        if scope == "escape" {
-            liveEnabled = false
-            isSpeaking = false
-        }
     }
 
     func clearDebugTraces() {
@@ -268,10 +254,7 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     func retryMicCapture() {
-        session.micCapture.stop()
-        if liveEnabled && hasMicPermission {
-            session.micCapture.start()
-        }
+        endRecording()
         refreshPermissions()
     }
 
@@ -309,9 +292,7 @@ final class MiniSkydiveViewModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.refreshPermissions()
-                    if granted && self.liveEnabled && self.connection == .connected {
-                        self.session.micCapture.start()
-                    } else if !granted {
+                    if !granted {
                         self.openPrivacyPane("Privacy_Microphone")
                     }
                 }
@@ -338,9 +319,13 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     private func wireHotkeys() {
-        hotkeys.onToggleVoiceMute = { [weak self] in
-            Task { @MainActor in self?.toggleLive() }
-        }
+        $activeTask.combineLatest($phase, $liveEnabled)
+            .map { task, phase, recording in task != nil || phase == .working || recording }
+            .combineLatest(overlay.model.$drawModeActive, overlay.model.$hasActiveInk)
+            .map { busy, drawing, ink in busy || drawing || ink }
+            .removeDuplicates()
+            .sink { [weak self] needed in self?.hotkeys.setEscapeMonitoring(needed) }
+            .store(in: &cancellables)
         hotkeys.onToggleFloatingBar = { [weak self] in
             Task { @MainActor in self?.onToggleBarRequested?() }
         }
@@ -350,6 +335,7 @@ final class MiniSkydiveViewModel: ObservableObject {
         hotkeys.onEscapePressed = { [weak self] isDouble in
             Task { @MainActor in
                 guard let self else { return }
+                self.endRecording()
                 if self.overlay.handlesEscape && !isDouble {
                     self.overlay.clearInk()
                 }
@@ -381,6 +367,7 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
     nonisolated func sessionDidChangeConnection(_ status: ConnectionStatus, detail: String?) {
         Task { @MainActor in
             self.connection = status
+            if status != .connected { self.endRecording() }
             self.connectionNote = (status == .connected) ? nil : detail
             if status == .connected && self.debugTraceEnabled {
                 self.session.setDebugTrace(true)
@@ -398,11 +385,7 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
 
     nonisolated func sessionDidChangeLiveState(_ on: Bool, provider: String?) {
         Task { @MainActor in
-            self.liveEnabled = on
-            if !on {
-                self.isSpeaking = false
-                self.micLevel = 0
-            }
+            if !on { self.endRecording() }
         }
     }
 
@@ -494,14 +477,15 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
 
     nonisolated func sessionDidUpdateMicLevel(_ level: Float) {
         Task { @MainActor in
-            self.micLevel = level
+            if self.liveEnabled { self.micLevel = level }
         }
     }
 
     nonisolated func sessionDidReceiveError(code: String, message: String) {
         Task { @MainActor in
             self.refreshPermissions()
-            if code == "screen" || code == "mic" {
+            if code == "mic" { self.endRecording() }
+            if code == "screen" {
                 // Keep the compact permission strip visible rather than spamming transient toast bubbles
                 return
             }

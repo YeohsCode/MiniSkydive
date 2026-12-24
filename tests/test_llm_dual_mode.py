@@ -8,6 +8,29 @@ from skydive_agent.config import LLMConfig
 from skydive_agent.llm.client import UnifiedDualModeLLM
 
 
+def test_first_model_and_image_capability_probes_overlap():
+    async def run():
+        requested = []
+        both_started = asyncio.Event()
+
+        async def handler(request):
+            requested.append(request.url.path)
+            if len(requested) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1)
+            if request.url.path == "/_dedup_health":
+                return httpx.Response(200, json={"image_dedup": True})
+            return httpx.Response(200, json={"data": [{"id": "vision", "max_model_len": 8192}]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            model = UnifiedDualModeLLM(LLMConfig(model="vision"), http_client=http)
+            assert await model.detect_max_model_len() == 8192
+            assert await model._ensure_dedup_probe()
+            assert sorted(requested) == ["/_dedup_health", "/v1/models"]
+
+    asyncio.run(run())
+
+
 def test_qwen4_and_deepseek_dialects_toggle_thinking_correctly():
     qwen_llm = UnifiedDualModeLLM(LLMConfig(dialect="qwen4", model="Qwen4-35B-A3B"))
     q_fast = qwen_llm.build_fast_action_payload([{"role": "user", "content": "hi"}])
@@ -72,6 +95,8 @@ def test_sse_stream_and_low_reflection_mock_transport():
         http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         llm = UnifiedDualModeLLM(LLMConfig(dialect="qwen4"), http_client=http)
         chunks = [c async for c in llm.stream_fast_action([{"role": "user", "content": "x"}])]
+        assert 0 <= llm.last_headers_ms <= llm.last_ttft_ms
+        assert llm.last_request_bytes > 0
         usage_fast = dict(llm.last_usage)
         ref = await llm.reflect_low_thinking([{"role": "user", "content": "y"}])
         await http.aclose()

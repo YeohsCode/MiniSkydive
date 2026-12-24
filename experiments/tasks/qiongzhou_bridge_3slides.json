@@ -1,0 +1,20 @@
+{
+  "id": "qiongzhou-bridge-3slides",
+  "instruction": "做3页PPT, 关于琼州海峡跨海大桥工程的施工方案, 使用广告海报风格, 背景使用实景照片",
+  "constraints": {
+    "ui_visible_only": true,
+    "allow_slow_bash": false,
+    "slide_count": 3,
+    "target_duration_seconds": 30,
+    "strictly_under_target": true
+  },
+  "initial_state": "使用同一副屏、模型和执行器，Chrome 空白页，PowerPoint 启动页。无已打开文稿、预置素材、搜索结果或剪贴板输入。",
+  "timing": "从原句提交到保存后逐页核验结束。30 秒只作评分线，超时继续执行。追加指令或中断后的续跑单列，不计为一次独立完成。",
+  "acceptance_criteria": [
+    "仅提交一次原句；可见地使用默认浏览器或 Chrome 查找素材，PowerPoint 从空白文稿新建，不复用旧文件，不用后台生成脚本。",
+    "新 PPTX 可打开，有且仅有三页，文字可编辑；已在客户端逐页确认保存后的实际画面。",
+    "施工方案包含施工阶段、主要工法及海峡海况、通航或生态约束的应对措施，不把概念方案说成已获批或已建成。",
+    "各页采用与地点相关且来源可追溯的实景照片作背景，不把其他工程冒充本工程。",
+    "广告海报式标题和文案层级清晰，文字与背景对比充分，没有溢出、遮挡、变形或占位符。"
+  ]
+}

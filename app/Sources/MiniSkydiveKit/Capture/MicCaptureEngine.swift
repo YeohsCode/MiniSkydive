@@ -6,7 +6,8 @@ import Foundation
 /// with macOS hardware Acoustic Echo Cancellation (AEC), automatic raw-mic fallback
 /// when virtual audio devices silence VoiceProcessingIO, and route-change auto-recovery.
 public final class MicCaptureEngine {
-    public var onPCMChunk: ((Data, Float) -> Void)?
+    public var onLevel: ((Float) -> Void)?
+    private let recording = PressRecording()
     public var onError: ((String) -> Void)?
 
     public private(set) var isRunning: Bool = false
@@ -20,7 +21,6 @@ public final class MicCaptureEngine {
     private var converter: AVAudioConverter?
     private var monoSourceFormat: AVAudioFormat?
     private var activeInputFormat: AVAudioFormat?
-    private var isRequestingPermission: Bool = false
     private var consecutiveZeroBuffers: Int = 0
     private var aecDisabledByFallback: Bool = false
     private var configChangeObserver: NSObjectProtocol?
@@ -51,42 +51,28 @@ public final class MicCaptureEngine {
         }
     }
 
-    public func start() {
+    public func beginRecording() {
+        recording.begin()
+        start()
+    }
+
+    public func finishRecording() -> Data? {
+        let samples = recording.finish()
+        stop()
+        return samples
+    }
+
+    private func start() {
         lock.lock()
         if isRunning {
             lock.unlock()
             return
         }
 
-        let status = AVCaptureDevice.authorizationStatus(for: .audio)
-        switch status {
-        case .denied, .restricted:
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             lock.unlock()
             onError?("Microphone permission denied — enable MiniSkydive in System Settings → Privacy & Security → Microphone")
             return
-        case .notDetermined:
-            if isRequestingPermission {
-                lock.unlock()
-                return
-            }
-            isRequestingPermission = true
-            lock.unlock()
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                guard let self else { return }
-                self.lock.lock()
-                self.isRequestingPermission = false
-                self.lock.unlock()
-                if granted {
-                    DispatchQueue.main.async { self.start() }
-                } else {
-                    self.onError?("Microphone permission denied — enable MiniSkydive in System Settings → Privacy & Security → Microphone")
-                }
-            }
-            return
-        case .authorized:
-            break
-        @unknown default:
-            break
         }
 
         let started = startEngineLocked(useAEC: echoCancellation && !aecDisabledByFallback)
@@ -248,6 +234,7 @@ public final class MicCaptureEngine {
     }
 
     public func stop() {
+        _ = recording.finish()
         lock.lock()
         defer { lock.unlock() }
         restartGeneration &+= 1
@@ -287,7 +274,7 @@ public final class MicCaptureEngine {
 
     private func processInputBuffer(_ inputBuffer: AVAudioPCMBuffer) {
         guard !isMuted else {
-            onPCMChunk?(Data(), 0)
+            onLevel?(0)
             return
         }
         if converter == nil || activeInputFormat != inputBuffer.format {
@@ -376,6 +363,9 @@ public final class MicCaptureEngine {
         // Boost gently into visual 0...1 range
         let visualLevel = Float(min(1.0, rms * 6.5))
 
-        onPCMChunk?(pcmData, visualLevel)
+        if !recording.append(pcmData) {
+            onError?("Recording exceeds 20 seconds. Please hold again for a shorter message.")
+        }
+        onLevel?(visualLevel)
     }
 }

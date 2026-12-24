@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import math
@@ -8,8 +9,9 @@ from PIL import Image
 from starlette.testclient import TestClient
 
 from skydive_agent.actions.executor import normalized_to_logical, resolve_app_name
+from skydive_agent.actions.display_target import window_display
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.api.skydive_session import MEDIA_HEADER, resample_pcm16, translate_command_to_skydive
+from skydive_agent.api.skydive_session import MEDIA_HEADER, _has_bitmap, resample_pcm16, translate_command_to_skydive
 from skydive_agent.api.server import create_app
 from skydive_agent.audio.asr import MockASR
 from skydive_agent.config import AppConfig, VADConfig
@@ -67,12 +69,29 @@ class StubDualModeLLM:
         return None
 
 
+def test_image_transfer_rejects_link_or_html_without_bitmap():
+    assert not _has_bitmap(["public.url", "public.utf8-plain-text", "public.html"])
+    assert not _has_bitmap([])
+    assert _has_bitmap(["public.url", "public.png"])
+    assert _has_bitmap(["public.tiff"])
+
+
+def test_window_screen_uses_largest_intersection_instead_of_pointer():
+    screens = {1: (0, 0, 2056, 1329), 2: (-1920, -429, 1920, 1080), 3: (-1920, 651, 1920, 1080)}
+    assert window_display((-1600, -310, 1550, 920), screens) == 2
+    assert window_display((-1600, 610, 1550, 920), screens) == 3
+    assert window_display((-120, 10, 1600, 900), screens) == 1
+    assert window_display((5000, 5000, 500, 500), screens) is None
+
+
 def test_macos_helpers_and_skydive_command_translation():
     # Retina-safe logical point mapping
     lx, ly = normalized_to_logical(500, 250, bounds=(0.0, 0.0, 1470.0, 956.0))
     assert lx == 735.0 and ly == 239.0
     assert resolve_app_name("微信") == "WeChat"
     assert resolve_app_name("浏览器") == "Google Chrome"
+    assert resolve_app_name("PPT") == resolve_app_name("PowerPoint") == "Microsoft PowerPoint"
+    assert resolve_app_name("WPS") == "wpsoffice"
 
     # Pixel coordinate mapping (exact 1:1 native resolution)
     from skydive_agent.actions.executor import coords_to_logical
@@ -98,6 +117,55 @@ def test_macos_helpers_and_skydive_command_translation():
     pcm24 = _speech_pcm24k(0.1)
     pcm16 = resample_pcm16(pcm24, 24000, 16000)
     assert abs(len(pcm16) - 1600 * 2) <= 4
+
+
+def test_recording_commit_transcribes_once_and_rejects_invalid_audio(tmp_path):
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.context.runs_dir = str(tmp_path)
+    cfg.agent.dry_run = True
+    asr = MockASR("打开浏览器")
+    runtime = SkyDiveRuntime(cfg, llm=StubDualModeLLM(), asr=asr)
+    with TestClient(create_app(runtime=runtime)) as client:
+        with client.websocket_connect("/v1/session") as ws:
+            ws.send_json({"type": "session.create", "data": {"live": False, "mode": "dry-run"}})
+            assert ws.receive_json()["type"] == "session.created"
+            assert ws.receive_json()["data"]["label"] == "Paused"
+
+            def commit(samples):
+                encoded = base64.b64encode(samples).decode("ascii")
+                ws.send_json({"type": "input.audio.commit", "data": {"samples": encoded, "sample_rate": 16000}})
+
+            commit(b"\x00\x00" * 100)
+            for invalid in (b"\x01", b"\x01\x02" * 320001):
+                commit(invalid)
+                assert ws.receive_json()["type"] == "error"
+            assert asr.calls == 0
+            commit(b"\x01\x02" * 8000)
+            assert ws.receive_json()["data"]["detail"] == "Transcribing"
+            transcript = ws.receive_json()
+            assert transcript["type"] == "live.transcript"
+            assert transcript["data"]["final"] is True
+            assert asr.calls == 1
+
+
+def test_api_stop_targets_connected_app_without_creating_shadow_session(tmp_path):
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.context.runs_dir = str(tmp_path)
+    runtime = SkyDiveRuntime(
+        cfg, llm=StubDualModeLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="stop-base"),
+    )
+    with TestClient(create_app(runtime=runtime)) as client:
+        with client.websocket_connect("/v1/session") as socket:
+            socket.send_json({"type": "session.create", "data": {"mode": "drive", "drive_consent": True}})
+            session_id = socket.receive_json()["data"]["session"]
+            socket.send_bytes(MEDIA_HEADER.pack(1, 0.1, 7) + _make_jpeg())
+            socket.send_json({"type": "input.text.append", "data": {"text": "click"}})
+            while socket.receive_json()["type"] != "computer.commands":
+                pass
+            response = client.post("/v1/control/stop", json={"session_id": session_id})
+            assert response.json()["ok"]
+            sessions = client.get("/v1/sessions").json()["sessions"]
+            assert [(entry["kind"], entry["state"]) for entry in sessions if entry["session_id"] == session_id] == [("app", "idle")]
 
 
 def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
@@ -135,13 +203,17 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
             ws.send_bytes(MEDIA_HEADER.pack(1, 0.1, 7) + jpg)
 
             # 3. Send text task and acknowledge streamed computer.commands
+            ws.send_json({"type": "debug.trace.toggle", "data": {"enabled": True}})
             ws.send_json({"type": "input.text.append", "id": "e2", "ts": 0.2, "data": {"text": "Click center and type hi"}})
 
             seen_cmds = []
             seen_types = []
+            trace_kinds = set()
             for _ in range(30):
                 ev = ws.receive_json()
                 seen_types.append(ev["type"])
+                if ev["type"] == "debug.trace":
+                    trace_kinds.add(ev["data"]["kind"])
                 if ev["type"] == "computer.commands":
                     for c in ev["data"]["cmds"]:
                         seen_cmds.append(c["line"])
@@ -157,7 +229,9 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
                     break
 
             assert seen_cmds == ["click 400 250", 'type "hi"', 'done "typed"']
+            assert seen_types.count("input.highlight") == 1
             assert "clock.report" in seen_types
+            assert {"task", "exec", "llm"} <= trace_kinds
 
             # Verify 100% KV-cache prefix equality between fast call and reflect call!
             assert len(llm.calls) == 2
@@ -166,6 +240,7 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
             assert reflect_msgs[: len(fast_msgs)] == fast_msgs
 
             # 4. Live mode: 24kHz PCM16 -> local VAD -> remote ASR -> live.transcript + auto task
+            ws.send_json({"type": "debug.trace.toggle", "data": {"enabled": False}})
             ws.send_json({"type": "live.start", "id": "e3", "ts": 1.0, "data": {"provider": "skydive:silero-vad+qwen3-asr"}})
             live_on = None
             for _ in range(5):
@@ -181,6 +256,7 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
             got_transcript = False
             for _ in range(30):
                 ev = ws.receive_json()
+                assert ev["type"] != "debug.trace"
                 if ev["type"] == "live.transcript" and ev["data"]["text"] == "Click center and type test":
                     got_transcript = True
                 if ev["type"] == "computer.commands":

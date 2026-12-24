@@ -21,6 +21,7 @@ from helljumper.platforms.macos.input import dispatch
 from helljumper.platforms.macos.visibility import visibility
 from helljumper.streaming.backend import Backend
 from helljumper.streaming.live import live_samples
+from skydive_agent.press_to_talk import released_audio
 
 OBSERVER = "efficientstream-mlx"
 ANCHOR = (
@@ -71,6 +72,7 @@ class StreamSession:
         self.finished = asyncio.Event()
         self.connected = False
         self.task = self.voice = None
+        self.audio = None
         self.goal = ""
         self.task_id = 0
         self.speech_id = None
@@ -110,7 +112,7 @@ class StreamSession:
             pass
         self.send("debug.trace", **rec)
 
-    def send(self, kind, **data):
+    def send(self, kind, /, **data):
         message = {"type": kind, "data": data}
         self.ui.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
 
@@ -421,6 +423,20 @@ class StreamSession:
         await self.turn_started.wait()
         await self.replay.listen(self.on_voice)
 
+    async def decode_recording(self, samples):
+        import numpy as np
+
+        try:
+            model = await asyncio.to_thread(LocalVoice, "auto")
+            waveform = np.frombuffer(samples, "<i2").astype(np.float32) / 32768
+            text = await asyncio.to_thread(model.decode, waveform)
+        except Exception as exc:
+            self.send("error", code="audio", message=str(exc))
+            return
+        if text.strip():
+            await self.on_voice("interrupt", "")
+            await self.on_voice("final", text)
+
     async def toggle_voice(self, enabled):
         if self.replay:
             self.send("live.state", on=False)
@@ -430,6 +446,7 @@ class StreamSession:
             self.voice.cancel()
             await asyncio.gather(self.voice, return_exceptions=True)
             self.voice = None
+            self.audio = None
         if enabled:
             model = await asyncio.to_thread(LocalVoice, "auto")
             self.audio = asyncio.Queue(maxsize=32)
@@ -458,6 +475,8 @@ class StreamSession:
                 )
                 self.phase("idle", "Ready")
             elif kind == "input.text.append":
+                if self.voice and not self.replay:
+                    await self.toggle_voice(False)
                 self.speech_id = None
                 self.send("live.activity", active=False)
                 await self.submit(data["text"])
@@ -465,19 +484,29 @@ class StreamSession:
                 self.goal = ""
                 self.speech_id = None
                 await self.cancel()
-                if data.get("scope") == "escape":
+                if self.voice or data.get("scope") == "escape":
                     await self.toggle_voice(False)
                 self.phase("idle", "Stopped")
                 if self.args.once:
                     self.outcome = "cancelled"
                     self.finished.set()
+            elif kind == "input.audio.commit" and not self.replay:
+                try:
+                    samples = released_audio(data)
+                except ValueError as exc:
+                    self.send("error", code="audio", message=str(exc))
+                    continue
+                if samples:
+                    if self.voice:
+                        await self.toggle_voice(False)
+                    self.voice = self.group.create_task(self.decode_recording(samples))
             elif kind in ("live.start", "live.stop"):
                 await self.toggle_voice(kind == "live.start")
             elif kind == "debug.trace.toggle":
                 self.debug_trace_enabled = bool(data.get("enabled", False))
                 self.trace("exec", "调试小窗与性能日志", "enabled" if self.debug_trace_enabled else "disabled")
             elif kind == "media.pcm16":
-                if self.voice:
+                if self.audio is not None:
                     self.audio.put_nowait(
                         base64.b64decode(data["samples"], validate=True)
                     )
@@ -550,7 +579,7 @@ async def main(args, replay=None):
         env=env,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
-        limit=131072,
+        limit=1024 * 1024,
     )
     try:
         await StreamSession(args, ui, replay).run()

@@ -14,35 +14,44 @@ import asyncio
 import copy
 import json
 import math
+import os
 import re
 import struct
 import sys
 import time
 import uuid
 from io import BytesIO
-from typing import Any
+from pathlib import Path
+from typing import Any, Awaitable, Callable
 
 import numpy as np
 from PIL import Image
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ..actions.esc_monitor import GlobalEscMonitor
+from ..actions.display_target import DisplayTarget, TextFocus, Window, desktop_windows, focused_text_at, stage_control_at
+from ..actions.image_transfer import ImageTransfer
 from ..actions.executor import (
     ActionExecutor,
     MacOSExecutor,
     _catmull_rom_smooth,
     capture_macos_screen,
     capture_platform_screen,
+    coords_to_logical,
     make_platform_executor,
     normalize_device_target,
+    resolve_app_name,
 )
 from ..actions.parser import match_instant_clear, match_instant_partial_prep
 from ..agent.runtime import SkyDiveRuntime, _OVERLAY_VERBS
+from ..agent.stages import ActionStage, StageItem
 from ..context.history_store import HistoryStore
 from ..llm.realtime_bridge import RealtimeSessionBridge, resolve_realtime_provider
+from ..press_to_talk import released_audio
 from ..types import ActionCommand, ActionResult, EngineEvent, ScreenFrame
 
 MEDIA_HEADER = struct.Struct(">BdI")
+DispatchGuard = Callable[[], Awaitable[bool]]
 MODES = {"dry-run", "background", "drive"}
 _VOICE_FILLERS = {
     "嗯", "啊", "呃", "哦", "唉", "喂", "うん", "ん", "あ",
@@ -300,12 +309,17 @@ def _build_ink_stroke(
     return [], "sky", fw, fh
 
 
+def _has_bitmap(types: list[str]) -> bool:
+    return bool(set(types).intersection({"public.png", "public.tiff", "public.jpeg", "public.heic", "public.webp", "org.webmproject.webp", "com.compuserve.gif", "NSTIFFPboardType"}))
+
+
 class _SkydiveWireExecutor:
     """ActionExecutor bridging `SkyDiveRuntime` fast-action stream -> `Skydive-Agent.app`."""
 
     def __init__(self, session: "SkydiveAppSession") -> None:
         self._session = session
         self._local_macos = MacOSExecutor(coord_space=session.base_runtime.cfg.agent.coord_space)
+        self.transfer: ImageTransfer | None = None
         self._alt_executors: dict[tuple[str, str], ActionExecutor] = {}
 
     def _local_executor(self) -> ActionExecutor:
@@ -326,12 +340,174 @@ class _SkydiveWireExecutor:
             self._alt_executors[key] = ex
         return ex
 
+    @property
+    def supports_field_edit(self) -> bool:
+        agent = self._session.base_runtime.cfg.agent
+        return normalize_device_target(agent.device_target) == "macos" and (
+            self._session.window_target is not None or (
+                sys.platform == "darwin" and agent.speculative_next_step and agent.guarded_action_stages
+            )
+        )
+
+    @property
+    def stage_window(self) -> Window | None:
+        session = self._session
+        if not self.supports_field_edit or session.mode != "drive" or not session.drive_consent:
+            return None
+        if session._resolved_target() != "macos" or session.latest_app_frame is None:
+            return None
+        if session.window_target is not None:
+            return session.window_target.basis if session.display_id == session.window_target.display else None
+        _, windows = desktop_windows()
+        return windows[0] if windows and windows[0].display == session.display_id else None
+
+    async def _same_window(self, window: Window) -> bool:
+        target = self._session.window_target
+        return self.stage_window == window and (target is None or await target.align(before_input=True) == window)
+
+    async def execute_stage_item(self, stage: ActionStage, item: StageItem, frame: ScreenFrame) -> ActionResult:
+        session = self._session
+        runtime = session.runtime
+        window = self.stage_window
+        command = item.command
+        fill = command.verb == "replace_text"
+        if window is None or window != stage.window or window.owner.casefold() != item.app.casefold():
+            return ActionResult(command, ok=False, error="stage_window_changed")
+        bounds = desktop_windows()[0].get(window.display)
+        if bounds is None or not runtime.cfg.agent.guarded_action_stages:
+            return ActionResult(command, ok=False, error="stage_display_missing")
+        point = coords_to_logical(command.args["x"], command.args["y"], frame=frame, bounds=bounds)
+
+        async def read_control():
+            return await asyncio.to_thread(stage_control_at, window.pid, point, fill=fill)
+
+        def active():
+            return (stage.current(runtime.intent_revision) and self.stage_window == window
+                    and runtime._resume_event.is_set() and not runtime._cancel_event.is_set())
+
+        control = await read_control()
+        if not active() or control is None or control.value != item.before or control.selected:
+            return ActionResult(command, ok=False, error="stage_target_unverified")
+
+        async def guard() -> bool:
+            return active() and await read_control() == control and await self._same_window(window) and active()
+
+        if fill:
+            receipt = await self._replace_text(command, frame, guard=guard)
+        else:
+            receipt = await self._execute(command, frame, guard=guard)
+        if not receipt.ok:
+            return receipt
+        expected = command.args["text"] if fill else item.before
+        deadline = min(stage.deadline, time.monotonic() + runtime.cfg.agent.post_action_fresh_timeout_ms / 1000)
+        while active():
+            current = await read_control()
+            if current is None or current.element != control.element or not active():
+                break
+            if current.value == expected and (fill or current.selected):
+                if await self._same_window(window) and active():
+                    return receipt
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            await runtime.wait_for_visual_update(min(remaining, 0.08))
+        return ActionResult(command, ok=False, error="stage_effect_unverified", elapsed_ms=receipt.elapsed_ms)
+
+    @staticmethod
+    def _clipboard() -> tuple[int, bool]:
+        from AppKit import NSPasteboard
+
+        board = NSPasteboard.generalPasteboard()
+        return int(board.changeCount()), _has_bitmap(list(board.types() or []))
+
+    async def _image_file_ready(self, transfer: ImageTransfer, requested: Path, revision: int) -> bool:
+        runtime = self._session.runtime
+        saved = None
+        folders = (Path.home() / "Downloads", Path.home() / "Desktop")
+        deadline = time.monotonic() + 1.2
+        while self._transfer_active(transfer, revision):
+            saved = await asyncio.to_thread(transfer.confirmed_file, folders)
+            remaining = deadline - time.monotonic()
+            if saved or remaining <= 0:
+                break
+            await runtime.wait_for_visual_update(min(remaining, 0.1))
+        if saved and requested not in (Path(saved.name), saved, Path("~") / saved.parent.name / saved.name):
+            saved = None
+        await runtime._emit_debug_trace(
+            kind="frame", label="检查新下载的图片", status="ready" if saved else "blocked",
+            detail=saved.name if saved else "没有本次保存的可解码图片，禁止从最近项目中猜选",
+        )
+        return saved is not None and self._transfer_active(transfer, revision)
+
+    def _transfer_active(self, transfer: ImageTransfer, revision: int) -> bool:
+        session = self._session
+        runtime = session.runtime
+        return (self.transfer is transfer and runtime.intent_revision == revision
+                and session.mode == "drive" and session.drive_consent
+                and runtime._resume_event.is_set() and not runtime._cancel_event.is_set())
+
+    async def _replace_text(self, cmd: ActionCommand, frame: ScreenFrame | None, *, guard: DispatchGuard | None = None) -> ActionResult:
+        started = time.perf_counter()
+        session = self._session
+
+        def result(error: str | None = None) -> ActionResult:
+            return ActionResult(cmd, ok=error is None, error=error, elapsed_ms=(time.perf_counter() - started) * 1000)
+
+        if (not self.supports_field_edit or session._resolved_target() != "macos"
+                or not session.runtime.cfg.agent.speculative_next_step or frame is None):
+            return result("field_edit_unavailable")
+        left, top, text = (cmd.args.get(key) for key in ("x", "y", "text"))
+        if not isinstance(text, str) or not text.strip() or type(left) is not int or type(top) is not int:
+            return result("invalid_field_edit")
+        space = session.runtime.cfg.agent.coord_space
+        width, height = (frame.width, frame.height) if space == "pixel" else (1001, 1001)
+        if not (0 <= left < width and 0 <= top < height):
+            return result("invalid_field_edit")
+        original = self.stage_window
+        bounds = desktop_windows()[0].get(session.display_id)
+        if original is None or bounds is None:
+            return result("window_changed_reobserve")
+        point = coords_to_logical(left, top, frame=frame, bounds=bounds, coord_space=space)
+        click = ActionCommand("click", {"x": left, "y": top}, f"click {left} {top}")
+        select = ActionCommand("hotkey", {"keys": ["cmd", "a"]}, "hotkey CMD+A")
+        replace = ActionCommand("type", {"text": text}, "type " + json.dumps(text, ensure_ascii=False))
+        focus = None
+        for part in (click, select, replace):
+            if part is select:
+                focus = await asyncio.to_thread(focused_text_at, original.pid, point)
+                if focus is None:
+                    return result("field_focus_unverified")
+            receipt = await self._execute(part, frame, edit=(original, point, focus), guard=guard)
+            await session.runtime._emit_debug_trace(
+                kind="exec_part", label=part.verb, status="ok" if receipt.ok else "blocked", detail=receipt.error or "",
+            )
+            if not receipt.ok:
+                return result(receipt.error or "field_edit_failed")
+        return result()
+
     async def execute(self, cmd: ActionCommand, frame: ScreenFrame | None) -> ActionResult:
+        if cmd.verb == "replace_text":
+            return await self._replace_text(cmd, frame)
+        return await self._execute(cmd, frame)
+
+    async def _execute(
+        self, cmd: ActionCommand, frame: ScreenFrame | None,
+        *, edit: tuple[Window, tuple[float, float], TextFocus | None] | None = None, guard: DispatchGuard | None = None,
+    ) -> ActionResult:
         t0 = time.perf_counter()
         verb = cmd.verb.lower()
+        session = self._session
+        pinned = session.window_target is not None and session.mode == "drive"
+        guarded = edit is not None or guard is not None
+        if guarded and self.stage_window is None:
+            return ActionResult(cmd, ok=False, error="field_edit_cancelled")
 
         if verb in ("noop", "escalate"):
             return ActionResult(command=cmd, ok=True, elapsed_ms=0.0, simulated=(self._session.mode == "dry-run"))
+
+        if verb == "type" and self._session.mode == "drive" and self._session._resolved_target() == "macos":
+            await self._session.emit("input.highlight")
 
         # Visual-only commands never wait for an OS command acknowledgement,
         # even in dry-run or before the first ScreenCaptureKit frame.
@@ -359,6 +535,9 @@ class _SkydiveWireExecutor:
             if self._session.mode == "dry-run":
                 return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0, simulated=True)
             res = await self._local_executor().execute(cmd, frame)
+            if res.ok and self._session.window_target is not None:
+                if not await self._session.select_window(resolve_app_name(app_name)):
+                    return ActionResult(command=cmd, ok=False, error="window_not_ready", elapsed_ms=(time.perf_counter() - t0) * 1000)
             return res
 
         if verb == "open_url":
@@ -367,6 +546,11 @@ class _SkydiveWireExecutor:
             await self._session.emit("say", text=f"Opening {url[:60]}")
             if self._session.mode == "dry-run":
                 return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0, simulated=True)
+            if self._session.window_target is not None:
+                from AppKit import NSWorkspace, NSURL
+                browser = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.URLWithString_(url))
+                if browser is not None:
+                    await self._session.select_window(str(browser.lastPathComponent()).removesuffix(".app"))
             res = await self._local_executor().execute(cmd, frame)
             return res
 
@@ -409,6 +593,8 @@ class _SkydiveWireExecutor:
         # Android phone target (ADB) or headless/WebConsole session without an App ScreenCaptureKit stream:
         # execute touch/GUI/keyboard/wait actions directly via the resolved target executor.
         target_kind = self._session._resolved_target()
+        if pinned and verb != "done" and self._session.latest_app_frame is None:
+            return ActionResult(cmd, ok=False, error="window_changed_reobserve")
         if (target_kind == "android" or self._session.latest_app_frame is None) and (
             verb == "done"
             or (
@@ -434,6 +620,31 @@ class _SkydiveWireExecutor:
                     )
             return await self._local_executor().execute(cmd, frame)
 
+        if verb != "done" and session.mode == "drive" and self.supports_field_edit:
+            selected = await session.window_target.align(before_input=True) if pinned else self.stage_window
+            if selected is None:
+                return ActionResult(command=cmd, ok=False, error="window_changed_reobserve", elapsed_ms=(time.perf_counter() - t0) * 1000)
+            keys = {str(key).lower() for key in cmd.args.get("keys", [])}
+            if selected.owner in ("Google Chrome", "Safari"):
+                if verb == "right_click" or (verb == "click" and cmd.args.get("button") == "right"):
+                    self.transfer = ImageTransfer(self._clipboard()[0])
+                if self.transfer and verb == "type":
+                    self.transfer.note_name(str(cmd.args.get("text", "")))
+            transfer = self.transfer
+            if transfer and selected.owner in ("Microsoft PowerPoint", "Keynote"):
+                if keys in ({"cmd", "v"}, {"command", "v"}):
+                    version, bitmap = self._clipboard()
+                    if not bitmap or version == transfer.clipboard_version:
+                        return ActionResult(cmd, ok=False, error="clipboard_missing_bitmap", elapsed_ms=(time.perf_counter() - t0) * 1000)
+                if verb == "type" and transfer.filename:
+                    requested = Path(cmd.args["text"])
+                    if requested.name == transfer.filename:
+                        revision = session.runtime.intent_revision
+                        if not await self._image_file_ready(transfer, requested, revision):
+                            return ActionResult(cmd, ok=False, error="image_transfer_unconfirmed", elapsed_ms=(time.perf_counter() - t0) * 1000)
+                        if not await self._same_window(selected) or not self._transfer_active(transfer, revision):
+                            return ActionResult(cmd, ok=False, error="window_changed_reobserve")
+                        guarded = True
         use_frame = self._session.latest_app_frame or frame
         wire_line, target = translate_command_to_skydive(
             cmd,
@@ -483,6 +694,18 @@ class _SkydiveWireExecutor:
                     display=self._session.display_id,
                 )
 
+        if edit is not None:
+            original, point, focus = edit
+            if not await self._same_window(original):
+                return ActionResult(cmd, ok=False, error="window_changed_reobserve")
+            if focus is not None:
+                current = await asyncio.to_thread(focused_text_at, original.pid, point)
+                if current is None or (verb == "type" and not current.fully_selects(focus)) or (verb != "type" and current != focus):
+                    return ActionResult(cmd, ok=False, error="field_selection_unverified")
+            if not session.drive_consent or session.mode != "drive" or session.runtime._cancel_event.is_set() or not session.runtime._resume_event.is_set():
+                return ActionResult(cmd, ok=False, error="field_edit_cancelled")
+        if guard is not None and not await guard():
+            return ActionResult(cmd, ok=False, error="stage_precondition_changed")
         t_dispatch = time.perf_counter()
         reply = await self._session.request_cmd(cmd_id, item, timeout=30.0)
         ack_ms = round((time.perf_counter() - t_dispatch) * 1000.0, 1)
@@ -497,7 +720,7 @@ class _SkydiveWireExecutor:
         )
         local_fb_ms: float | None = None
 
-        if not ok and err in ("no_frame_mapping", "accessibility_not_granted") and self._session.mode != "dry-run":
+        if not pinned and not guarded and not ok and err in ("no_frame_mapping", "accessibility_not_granted") and self._session.mode != "dry-run":
             # App ScreenCaptureKit / Accessibility TCC not granted on ad-hoc bundle -> fall back seamlessly to local executor.
             print(f"[EXEC] App returned {err} for `{cmd.raw}`; falling back to local executor", flush=True)
             t_fb0 = time.perf_counter()
@@ -603,6 +826,14 @@ class SkydiveAppSession:
         # and per-session LLM headers/image-dedup tracking (reusing the HTTP pool + ASR client).
         cfg = copy.deepcopy(base_runtime.cfg)
         cfg.agent.auto_capture_screen = False
+        self.window_target = None
+        if os.getenv("SKYDIVE_DESKTOP_TRIAL") == "1":
+            cfg.context.persistent_desktop_memory = False
+            cfg.context.restore_recent_memory = False
+            if sys.platform == "darwin" and os.getenv("SKYDIVE_CAPTURE_DISPLAY_ID"):
+                cfg.agent.proactive_screen_watch = False
+                cfg.agent.virtual_cursor = False
+                self.window_target = DisplayTarget(int(os.environ["SKYDIVE_CAPTURE_DISPLAY_ID"]))
         self._wire_executor = _SkydiveWireExecutor(self)
         session_llm = (
             base_runtime.llm.for_session(self.session_id)
@@ -729,6 +960,16 @@ class SkydiveAppSession:
         im.save(buf, format="JPEG", quality=60)
         return ScreenFrame(jpeg_bytes=buf.getvalue(), width=896, height=560, seq=seq)
 
+    async def select_window(self, app_name: str) -> bool:
+        if self.window_target is None:
+            return False
+        selected = await self.window_target.select(app_name)
+        await self.runtime._emit_debug_trace(
+            kind="frame", label=f"定位 {app_name}", status="ready" if selected else "blocked",
+            detail=f"显示器 {selected.display} · 窗口 {selected.number}" if selected else "找不到可操作窗口",
+        )
+        return selected is not None
+
     async def _capture_fresh_frame(self, seq: int) -> ScreenFrame | None:
         """Request a pull-based fresh screenshot from the App or connected Android phone."""
         if self.runtime.cfg.agent.dry_run:
@@ -764,20 +1005,39 @@ class SkydiveAppSession:
                 )
                 return None
         if "fresh_frame" not in self.client_capabilities:
+            if self.window_target is not None:
+                self.window_target.basis = None
             return None
+        if self.window_target is not None and self.window_target.pid is not None:
+            if not await self.window_target.align():
+                self.window_target.basis = None
+                await self.runtime._emit_debug_trace(kind="frame", label="等待目标窗口", status="blocked")
+                return None
         loop = asyncio.get_running_loop()
         req_id = "fr_" + uuid.uuid4().hex[:16]
         fut: asyncio.Future[ScreenFrame | None] = loop.create_future()
         self._fresh_frame_futures[req_id] = fut
+        confirmed = False
         try:
             await self.emit("media.frame.request", request_id=req_id)
             fresh = await asyncio.wait_for(fut, timeout=0.9)
+            if fresh is not None and self.window_target is not None and self.window_target.pid is not None:
+                if self.display_id != self.window_target.display or not await self.window_target.align(before_input=True):
+                    fresh = None
+            confirmed = fresh is not None
+            confirm_ms = (time.perf_counter() - t_cf0) * 1000.0
             await self.emit(
                 "frame.confirmed",
                 request_id=req_id,
                 seq=fresh.seq if fresh is not None else seq,
                 ok=fresh is not None,
-                confirm_frame_ms=round((time.perf_counter() - t_cf0) * 1000.0, 1),
+                display=self.display_id,
+                confirm_frame_ms=round(confirm_ms, 1),
+            )
+            await self.runtime._emit_debug_trace(
+                kind="frame", label=f"显示器 {self.display_id}", duration_ms=confirm_ms,
+                status="done" if fresh is not None else "failed",
+                detail=f"{fresh.width}×{fresh.height}" if fresh is not None else "未收到新画面",
             )
             return fresh
         except TimeoutError:
@@ -794,9 +1054,11 @@ class SkydiveAppSession:
             print(f"[SCREEN] On-demand fresh frame request failed: {exc}", flush=True)
             return None
         finally:
+            if not confirmed and self.window_target is not None:
+                self.window_target.basis = None
             self._fresh_frame_futures.pop(req_id, None)
 
-    async def emit(self, kind: str, **data: Any) -> None:
+    async def emit(self, kind: str, /, **data: Any) -> None:
         if kind == "ink.draw":
             is_draw = data.get("shape") != "clear"
             self._has_emitted_ink = is_draw
@@ -891,7 +1153,9 @@ class SkydiveAppSession:
 
     async def _on_runtime_event(self, ev: EngineEvent) -> None:
         try:
-            if ev.type == "task.started":
+            if ev.type == "debug.trace":
+                await self.emit(ev.type, **ev.data)
+            elif ev.type == "task.started":
                 self._step_fast_said = False
                 if ev.data.get("source") == "screen_watch":
                     self._task_serial += 1
@@ -989,7 +1253,7 @@ class SkydiveAppSession:
         except Exception:
             pass
 
-    async def _start_task(self, text: str, *, source: str) -> None:
+    async def _start_task(self, text: str, *, source: str, wait: bool = False) -> dict[str, Any] | None:
         goal = text.strip()
         if not goal:
             return
@@ -1033,17 +1297,22 @@ class SkydiveAppSession:
                 await asyncio.wait_for(self._frame_ready.wait(), timeout=0.4)
             except TimeoutError:
                 pass
-        if self._realtime_active() and source != "voice":
+        if self._realtime_active() and (source != "voice" or not self.live_on):
             await self._ensure_realtime_bridge().submit_text(goal)
             return
         self._task_serial += 1
         tid = str(self._task_serial)
         self._active_task_id = tid
+        self._wire_executor.transfer = None
         rec = {"task_id": tid, "title": goal, "state": "active", "notes": []}
         self._tasks[tid] = rec
         await self.emit("task.updated", **rec)
+        await self.runtime._emit_debug_trace(
+            kind="task", label="后端已接收", status="accepted",
+            detail=f"{source} · 显示器 {self.display_id} · 帧 {self.latest_app_seq}",
+        )
         await self.set_label("Working", detail="Action")
-        await self.runtime.submit_text(goal, source=source, wait=False)
+        return await self.runtime.submit_text(goal, source=source, wait=wait)
 
     def _cancel_partial_asr(self) -> None:
         t = self._partial_asr_task
@@ -1271,7 +1540,7 @@ class SkydiveAppSession:
         if etype == "media.frame.meta":
             if self._resolved_target() == "android":
                 return
-            if isinstance(d.get("display"), int):
+            if isinstance(d.get("display"), int) and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
                 self.display_id = d["display"]
             if self._realtime_active():
                 if self.live_on and self.latest_app_frame is not None:
@@ -1293,6 +1562,8 @@ class SkydiveAppSession:
                     frame = self._app_frames_by_seq.pop(seq_num, None)
                     if frame is None and self.latest_app_seq == seq_num:
                         frame = self.latest_app_frame
+                    if frame is not None and seq_num == self.latest_app_seq and isinstance(d.get("display"), int):
+                        self.display_id = d["display"]
                 fut.set_result(frame)
             return
 
@@ -1306,10 +1577,32 @@ class SkydiveAppSession:
                     self.runtime.cfg.agent.dry_run = True
             return
 
+        if etype == "debug.trace.toggle":
+            enabled = d.get("enabled")
+            if isinstance(enabled, bool):
+                self.runtime.set_debug_trace(enabled)
+            return
+
         if etype == "input.text.append":
             text = str(d.get("text") or "").strip()
             if text:
+                if not self.live_on:
+                    for task in list(self._asr_tasks):
+                        task.cancel()
                 await self._start_task(text, source="text")
+            return
+
+        if etype == "input.audio.commit":
+            try:
+                samples = released_audio(d)
+            except ValueError as exc:
+                await self.emit("error", code="audio", message=str(exc))
+                return
+            if samples:
+                for task in list(self._asr_tasks):
+                    task.cancel()
+                await self.set_label("Working", detail="Transcribing")
+                self._spawn_asr_job(samples)
             return
 
         if etype == "media.pcm16":
@@ -1385,6 +1678,9 @@ class SkydiveAppSession:
 
         if etype == "computer.input.nack":
             scope = str(d.get("scope", "user"))
+            self._ptt_audio.clear()
+            for task in list(self._asr_tasks):
+                task.cancel()
             self._watch_paused_by_escape = True
             if self._realtime is not None:
                 await self._realtime.cancel_current(reason=f"nack:{scope}")
@@ -1609,11 +1905,13 @@ class SkydiveAppSession:
         if not self.base_runtime.cfg.agent.dry_run and (
             sys.platform in ("darwin", "win32") or sys.platform.startswith("linux") or self._resolved_target() == "android"
         ):
-            mon = GlobalEscMonitor(asyncio.get_running_loop(), self._on_global_esc)
-            if mon.start():
-                self._esc_monitor = mon
-                print("[ESC] Global physical Esc monitor active (Esc=stop task, Esc×2=pause 24/7)", flush=True)
-            self._local_watch_task = asyncio.create_task(self._local_screen_watch_loop())
+            if os.getenv("SKYDIVE_DESKTOP_TRIAL") != "1" or sys.platform != "darwin":
+                mon = GlobalEscMonitor(asyncio.get_running_loop(), self._on_global_esc)
+                if mon.start():
+                    self._esc_monitor = mon
+                    print("[ESC] Global physical Esc monitor active (Esc=stop task, Esc×2=pause 24/7)", flush=True)
+            if self.window_target is None:
+                self._local_watch_task = asyncio.create_task(self._local_screen_watch_loop())
         try:
             while True:
                 msg = await self.ws.receive()

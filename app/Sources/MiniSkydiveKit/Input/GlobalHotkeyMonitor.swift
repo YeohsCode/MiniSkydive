@@ -2,10 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// Clean-room global Carbon shortcut manager (`⌃Space`, `⌥Space`, `⌥D`)
+/// Clean-room global Carbon shortcut manager (`⌥Space`, `⌥D`)
 /// plus physical `Esc` / `Esc×2` safety stop detector.
 public final class GlobalHotkeyMonitor {
-    public var onToggleVoiceMute: (() -> Void)?
     public var onToggleFloatingBar: (() -> Void)?
     public var onToggleDrawMode: (() -> Void)?
     public var onEscapePressed: ((Bool) -> Void)? // isDoubleEscape
@@ -13,11 +12,11 @@ public final class GlobalHotkeyMonitor {
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef] = []
     private var keyMonitors: [Any] = []
+    private var started = false
     private var lastEscapeTime: TimeInterval = 0
 
     private static let signature: OSType = 0x4D53_4B59 // 'MSKY'
     private enum HotkeyID: UInt32 {
-        case toggleVoice = 1
         case toggleBar = 2
         case toggleDraw = 3
     }
@@ -29,11 +28,14 @@ public final class GlobalHotkeyMonitor {
     }
 
     public func start() {
+        guard !started else { return }
+        started = true
         registerCarbonHotkeys()
-        installEscapeMonitors()
     }
 
     public func stop() {
+        started = false
+        setEscapeMonitoring(false)
         for ref in hotKeyRefs {
             UnregisterEventHotKey(ref)
         }
@@ -42,6 +44,14 @@ public final class GlobalHotkeyMonitor {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
         }
+    }
+
+    public func setEscapeMonitoring(_ enabled: Bool) {
+        if enabled && started {
+            if keyMonitors.isEmpty { installEscapeMonitors() }
+            return
+        }
+        lastEscapeTime = 0
         for mon in keyMonitors {
             NSEvent.removeMonitor(mon)
         }
@@ -72,7 +82,6 @@ public final class GlobalHotkeyMonitor {
                 guard err == noErr else { return noErr }
                 DispatchQueue.main.async {
                     switch HotkeyID(rawValue: hotKeyID.id) {
-                    case .toggleVoice: monitor.onToggleVoiceMute?()
                     case .toggleBar: monitor.onToggleFloatingBar?()
                     case .toggleDraw: monitor.onToggleDrawMode?()
                     case .none: break
@@ -87,7 +96,6 @@ public final class GlobalHotkeyMonitor {
         )
         guard status == noErr else { return }
 
-        registerOne(id: .toggleVoice, keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
         registerOne(id: .toggleBar, keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
         registerOne(id: .toggleDraw, keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(optionKey))
     }

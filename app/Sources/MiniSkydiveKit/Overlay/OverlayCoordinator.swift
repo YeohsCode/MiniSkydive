@@ -39,7 +39,6 @@ public final class OverlayController {
     private var doodleView: DoodleInput?
     private var subtitlePlatter: SkydiveSubtitlePlatter?
     private var toolbar: SkydiveInkToolbar?
-    private var shortcuts: InkShortcuts?
     private var expiryTimer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var screen: NSScreen?
@@ -130,7 +129,6 @@ public final class OverlayController {
         bar.controller = self
         self.toolbar = bar
 
-        self.shortcuts = InkShortcuts(controller: self)
         self.canvasPanel = panel
         panel.orderFrontRegardless()
 
@@ -148,25 +146,43 @@ public final class OverlayController {
     }
 
     private func syncScreenGeometry() {
-        guard let panel = canvasPanel, let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+        moveOverlay(to: scr)
+    }
+
+    private func moveOverlay(to scr: NSScreen) {
+        guard let panel = canvasPanel else { return }
         self.screen = scr
         if panel.frame != scr.frame {
+            hideVirtualCursor()
+            focusHighlightLayer?.removeFromSuperlayer()
             panel.setFrame(scr.frame, display: true)
         }
     }
 
+    static func overlayPoint(_ point: CGPoint, displayBounds: CGRect) -> CGPoint {
+        CGPoint(x: point.x - displayBounds.minX, y: displayBounds.maxY - point.y)
+    }
+
+    private func positionOverlay(at point: CGPoint) -> CGPoint? {
+        for scr in NSScreen.screens {
+            guard let number = scr.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
+            let bounds = CGDisplayBounds(number.uint32Value)
+            guard bounds.contains(point) else { continue }
+            moveOverlay(to: scr)
+            return Self.overlayPoint(point, displayBounds: bounds)
+        }
+        return nil
+    }
+
     /// Animate a crisp expanding cyan ring at a global Quartz display point (top-left origin) on GUI click.
     public func showClickRipple(atDisplayPoint globalTopLeft: CGPoint) {
-        guard let root = rootView, let rootLayer = root.layer, let scr = screen else { return }
-        let localX = globalTopLeft.x - scr.frame.minX
-        // Convert top-left Quartz Y into AppKit view bottom-left Y
-        let localY = scr.frame.height - (globalTopLeft.y - scr.frame.minY)
-        guard localX >= -20, localY >= -20, localX <= scr.frame.width + 20, localY <= scr.frame.height + 20 else { return }
+        guard let rootLayer = rootView?.layer, let point = positionOverlay(at: globalTopLeft) else { return }
 
         let radius: CGFloat = 16
         let ring = CAShapeLayer()
         ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
-        ring.position = CGPoint(x: localX, y: localY)
+        ring.position = point
         ring.path = CGPath(ellipseIn: ring.bounds, transform: nil)
         ring.fillColor = nil
         ring.strokeColor = NSColor(hex: 0x22D3EE).cgColor
@@ -194,12 +210,8 @@ public final class OverlayController {
 
     /// Smoothly glide a non-intrusive glowing AI virtual cursor arrow + badge across the click-through overlay.
     public func showVirtualCursor(atDisplayPoint globalTopLeft: CGPoint, verb: String = "move") {
-        guard virtualCursorEnabled, let root = rootView, let rootLayer = root.layer, let scr = screen else { return }
-        let localX = globalTopLeft.x - scr.frame.minX
-        let localY = scr.frame.height - (globalTopLeft.y - scr.frame.minY)
-        guard localX >= -30, localY >= -30, localX <= scr.frame.width + 30, localY <= scr.frame.height + 30 else { return }
-
-        let targetPt = CGPoint(x: localX, y: localY)
+        guard virtualCursorEnabled, let rootLayer = rootView?.layer,
+              let targetPt = positionOverlay(at: globalTopLeft), let scr = screen else { return }
         // 绘制从上一个指针位置到目标位置的渐隐移动轨迹线，方便直观看到鼠标移动路径
         if let prevPt = lastVirtualCursorPoint, hypot(targetPt.x - prevPt.x, targetPt.y - prevPt.y) >= 8 {
             drawCursorTrail(from: prevPt, to: targetPt, in: rootLayer, isDrag: verb.lowercased().contains("drag"))
@@ -319,7 +331,7 @@ public final class OverlayController {
     public func highlightFocusedInput(duration: TimeInterval = 2.2) {
         guard focusHighlightEnabled else { return }
         if canvasPanel == nil { install() }
-        guard let root = rootView, let rootLayer = root.layer, let scr = screen else { return }
+        guard let rootLayer = rootView?.layer else { return }
 
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?
@@ -349,15 +361,14 @@ public final class OverlayController {
         guard AXValueGetValue(posVal as! AXValue, .cgPoint, &origin),
               AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
               size.width >= 20, size.height >= 14,
+              let point = positionOverlay(at: origin), let scr = screen,
               size.width <= scr.frame.width * 0.92,
               size.height <= scr.frame.height * 0.65 else {
             return
         }
 
         // 将 Quartz 左上角全局坐标转为 AppKit 左下角局部坐标
-        let localX = origin.x - scr.frame.minX
-        let localY = scr.frame.height - (origin.y - scr.frame.minY) - size.height
-        let rect = CGRect(x: localX - 3, y: localY - 3, width: size.width + 6, height: size.height + 6)
+        let rect = CGRect(x: point.x - 3, y: point.y - size.height - 3, width: size.width + 6, height: size.height + 6)
 
         focusHighlightHideWork?.cancel()
         focusHighlightLayer?.removeFromSuperlayer()
@@ -448,6 +459,7 @@ public final class OverlayController {
         } else {
             platter.show(text: text, interval: 0.025, done: true, append: false, ttlMs: ttlMs)
         }
+        model.hasActiveInk = hasVisibleOverlay
         syncToolbarVisibility()
     }
 

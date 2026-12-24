@@ -127,6 +127,10 @@ class SessionManager:
                     "kind": "app",
                     "state": sess.runtime._state,
                     "tasks_processed": sess.runtime._tasks_processed,
+                    "guarded_action_stages": sess.runtime._stages_enabled,
+                    "capture_display": sess.display_id if sess.latest_app_frame is not None else None,
+                    "pinned_display": sess.window_target.display if sess.window_target else None,
+                    "fresh_frame": "fresh_frame" in sess.client_capabilities,
                     "context": sess.runtime.memory.stats(),
                 }
             )
@@ -363,11 +367,27 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
 
     async def input_text(req: Request) -> JSONResponse:
         body = await req.json()
-        target = sessions.get(_extract_session_id(req, body))
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             return JSONResponse({"error": "missing non-empty text"}, status_code=400)
         wait = bool(body.get("wait", True))
+        if "app_session_id" in body:
+            if os.getenv("SKYDIVE_DESKTOP_TRIAL") != "1" or not _is_loopback_request(req) or req.headers.get("origin"):
+                return JSONResponse({"error": "desktop trial disabled"}, status_code=403)
+            desktop = sessions._app_sessions.get(str(body["app_session_id"]))
+            if desktop is None or body.get("image_base64") or desktop._realtime_active():
+                return JSONResponse({"error": "requires a connected visual desktop session"}, status_code=409)
+            if not desktop.runtime.is_idle or desktop.mode != "drive" or not desktop.drive_consent:
+                return JSONResponse({"error": "desktop not ready"}, status_code=409)
+            initial_app = os.getenv("SKYDIVE_TRIAL_START_APP")
+            if initial_app and not await desktop.select_window(initial_app):
+                return JSONResponse({"error": "target window not ready"}, status_code=409)
+            fresh = await desktop._capture_fresh_frame(desktop.latest_app_seq + 1)
+            if fresh is None or not desktop.runtime.is_idle or desktop.mode != "drive" or not desktop.drive_consent:
+                return JSONResponse({"error": "desktop frame unavailable or session changed"}, status_code=409)
+            result = await desktop._start_task(text, source="text", wait=wait)
+            return JSONResponse({**(result or {}), "session_id": desktop.session_id})
+        target = sessions.get(_extract_session_id(req, body))
         if isinstance(body.get("image_base64"), str) and body["image_base64"]:
             target.update_frame(
                 base64.b64decode(body["image_base64"]),
@@ -409,8 +429,10 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                 body = json.loads(raw)
         except Exception:
             body = {}
-        target = sessions.get(_extract_session_id(req, body))
-        await target.stop_current(reason="api_stop")
+        session_id = _extract_session_id(req, body)
+        app_session = sessions._app_sessions.get(session_id) if session_id else None
+        target = app_session.runtime if app_session else sessions.get(session_id)
+        await target.stop_current(reason="user_stop" if app_session else "api_stop")
         return JSONResponse({"ok": True, "session_id": target.session_id, "status": target.status()})
 
     async def stream_ws(ws: WebSocket) -> None:

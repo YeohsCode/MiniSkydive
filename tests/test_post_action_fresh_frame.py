@@ -7,6 +7,7 @@ import io
 import json
 import time
 from typing import Any, AsyncIterator
+from unittest.mock import AsyncMock, Mock
 
 from PIL import Image
 from starlette.testclient import TestClient
@@ -71,6 +72,264 @@ class _ToggleLLM:
 
     async def aclose(self) -> None:
         return None
+
+
+def test_settle_wait_overlaps_model_tail_but_still_checks_new_frame(tmp_path, monkeypatch):
+    from skydive_agent.agent import runtime
+
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 10.0
+    scheduler = Mock(wraps=asyncio)
+    scheduler.sleep = AsyncMock()
+    monkeypatch.setattr(runtime, "time", clock)
+    monkeypatch.setattr(runtime, "asyncio", scheduler)
+    executed = asyncio.Event()
+
+    class StreamingModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            async for line in super().stream_fast_action(messages):
+                yield line
+                if line.startswith("press"):
+                    await asyncio.wait_for(executed.wait(), timeout=1)
+                    clock.monotonic.return_value += 0.3
+
+    async def execute(cmd, frame):
+        executed.set()
+        return ActionResult(command=cmd, ok=True)
+
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.post_action_settle_ms = 200
+    model = StreamingModel()
+    updated = _jpeg((190, 100, 10))
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="overlap"),
+        fresh_frame_provider=lambda seq: ScreenFrame(jpeg_bytes=updated, width=320, height=180, seq=seq),
+    )
+    result = asyncio.run(agent.submit_text("pause"))
+    assert result["status"] == "completed"
+    scheduler.sleep.assert_not_awaited()
+    assert _last_image_b64(model.fast_messages[1]) == base64.b64encode(updated).decode("ascii")
+
+
+def test_wait_pulls_a_new_frame_instead_of_reusing_pre_wait_cache(tmp_path):
+    class WaitingModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_messages.append(list(messages))
+            yield 'wait 100\n' if len(self.fast_messages) == 1 else 'done "ready"\n'
+
+    async def execute(cmd, frame):
+        return ActionResult(command=cmd, ok=True)
+
+    old = _jpeg((10, 10, 10))
+    updated = _jpeg((240, 230, 60))
+    model = WaitingModel()
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="wait-pull"),
+        frame_provider=lambda seq: ScreenFrame(jpeg_bytes=old, width=320, height=180, seq=seq),
+        fresh_frame_provider=lambda seq: ScreenFrame(jpeg_bytes=updated, width=320, height=180, seq=seq),
+    )
+    asyncio.run(agent.submit_text("wait"))
+    assert _last_image_b64(model.fast_messages[1]) == base64.b64encode(updated).decode("ascii")
+
+
+def test_window_guard_does_not_count_a_blocked_click_as_a_repeat(tmp_path):
+    class RetryModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_messages.append(list(messages))
+            if len(self.fast_messages) == 1:
+                yield 'click 120 95\ntype "stale input"\n'
+            else:
+                yield 'click 120 95\n'
+
+    executed = []
+
+    async def execute(cmd, frame):
+        executed.append(cmd.raw)
+        if len(executed) == 1:
+            return ActionResult(command=cmd, ok=False, error="window_changed_reobserve")
+        return ActionResult(command=cmd, ok=True)
+
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.post_action_settle_ms = 0
+    model = RetryModel()
+    image = _jpeg((50, 80, 20))
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="reobserve"),
+        fresh_frame_provider=lambda seq: ScreenFrame(jpeg_bytes=image, width=320, height=180, seq=seq),
+    )
+    asyncio.run(agent.submit_text("focus the field"))
+    assert executed == ["click 120 95"] * 3
+    assert "window_changed_reobserve" in _prompt_text(model.fast_messages[1])
+    assert _last_image_b64(model.fast_messages[1]) == base64.b64encode(image).decode("ascii")
+    assert model.reflect_calls == 1
+
+
+def test_transition_uses_live_change_and_keeps_final_check(tmp_path):
+    async def execute(cmd, frame):
+        if cmd.verb == "press":
+            asyncio.get_running_loop().call_soon(lambda: agent.push_live_stream_update(frame=make_frame(2)))
+        return ActionResult(command=cmd, ok=True)
+
+    def make_frame(seq):
+        return ScreenFrame(jpeg_bytes=image, width=320, height=180, seq=seq)
+
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.speculative_next_step = True
+    cfg.agent.post_action_settle_ms = 5
+    cfg.agent.active_stream_min_interval_s = 0.005
+    model = _ToggleLLM()
+    image = _jpeg((60, 120, 180))
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="transition"), state_probe=lambda: {},
+        frame_provider=make_frame, fresh_frame_provider=make_frame,
+    )
+    result = asyncio.run(agent.submit_text("pause"))
+    assert result["status"] == "completed"
+    assert len(model.fast_messages) == 2
+    assert "Local transition check: quiet" in _prompt_text(model.fast_messages[1])
+    assert _last_image_b64(model.fast_messages[1]) == base64.b64encode(image).decode("ascii")
+    assert model.reflect_calls == 1
+
+
+def test_transition_deadline_speech_and_already_elapsed_model_tail(tmp_path):
+    agent = SkyDiveRuntime(
+        AppConfig(vad=VADConfig(backend="energy")), llm=_ToggleLLM(), asr=MockASR(),
+        history=HistoryStore(tmp_path, session_id="bounded-transition"),
+    )
+
+    async def observe():
+        assert await agent._settle_transition(time.monotonic() - 5, "open_url") == "deadline"
+        assert await agent._settle_transition(time.monotonic() - 5, "click") == "no_motion"
+        pending = asyncio.create_task(agent._settle_transition(time.monotonic(), "open_app"))
+        await asyncio.sleep(0)
+        agent.push_live_stream_update(speech="stop")
+        assert await pending == "interrupted"
+
+    asyncio.run(observe())
+
+
+def test_capture_overlaps_stream_tail_and_discards_superseded_frame(tmp_path):
+    prepared = asyncio.Event()
+    first = _jpeg((150, 0, 0))
+    newer = _jpeg((0, 190, 0))
+    pulls = []
+
+    class TailModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_messages.append(list(messages))
+            if len(self.fast_messages) == 1:
+                yield 'click 45 90\n'
+                await asyncio.wait_for(prepared.wait(), timeout=1)
+                agent.push_live_stream_update(frame=ScreenFrame(newer, 320, 180, seq=20))
+            else:
+                yield 'done "changed"\n'
+
+    async def capture(seq):
+        pulls.append(seq)
+        prepared.set()
+        return ScreenFrame(first if len(pulls) == 1 else newer, 320, 180, seq=seq)
+
+    async def execute(cmd, frame):
+        return ActionResult(cmd)
+
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.speculative_next_step = True
+    cfg.agent.post_action_settle_ms = 1
+    model = TailModel()
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="prefetch"), state_probe=lambda: {},
+        frame_provider=lambda seq: ScreenFrame(first, 320, 180, seq=seq), fresh_frame_provider=capture,
+    )
+    result = asyncio.run(agent.submit_text("next"))
+    assert result["status"] == "completed"
+    assert len(pulls) == 2
+    assert agent.latest_frame.jpeg_bytes == newer
+    assert model.reflect_calls == 1
+
+
+def test_model_timeout_is_not_reported_as_user_stop(tmp_path):
+    class TimeoutModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            yield ""
+            raise TimeoutError()
+
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.debug_trace_window = True
+    agent = SkyDiveRuntime(cfg, llm=TimeoutModel(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="timeout"))
+    result = asyncio.run(agent.submit_text("check"))
+    assert result["status"] == "error" and result["error"] == "TimeoutError"
+    assert "interrupted by user" not in agent.history.history_path.read_text()
+    last = json.loads(agent.debug_trace_path.read_text().splitlines()[-1])
+    assert last["kind"] == "task" and last["status"] == "error" and last["duration_ms"] is not None
+
+
+def test_display_mismatch_stops_queued_actions_and_model_retries(tmp_path):
+    class BatchModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_messages.append(list(messages))
+            yield 'click 100 100\ntype "wrong window"\n'
+
+    executed = []
+
+    async def execute(cmd, frame):
+        executed.append(cmd.verb)
+        return ActionResult(command=cmd, ok=False, error="target_display_changed")
+
+    model = BatchModel()
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.auto_capture_screen = False
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="wrong-display"),
+    )
+    result = asyncio.run(agent.submit_text("type into the field"))
+    assert result["status"] == "stopped"
+    assert executed == ["click"]
+    assert len(model.fast_messages) == 1
+    assert model.reflect_calls == 0
+
+
+def test_first_blocked_image_paste_replans_before_another_action(tmp_path):
+    class PasteModel(_ToggleLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_messages.append(list(messages))
+            yield 'hotkey CMD+V\nhotkey CMD+Z\n'
+
+        async def reflect_low_thinking(self, messages):
+            assert "Paste blocked before execution" in _prompt_text(messages)
+            assert "Do not undo" in _prompt_text(messages)
+            return await super().reflect_low_thinking(messages)
+
+    executed = []
+
+    async def execute(cmd, frame):
+        executed.append(cmd.raw)
+        return ActionResult(command=cmd, ok=False, error="clipboard_missing_bitmap")
+
+    model = PasteModel()
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.auto_capture_screen = False
+    cfg.agent.post_action_settle_ms = 0
+    agent = SkyDiveRuntime(
+        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
+        history=HistoryStore(tmp_path, session_id="image-transfer"),
+    )
+    asyncio.run(agent.submit_text("insert the photo"))
+    assert executed == ["hotkey CMD+V"]
+    assert len(model.fast_messages) == model.reflect_calls == 1
 
 
 def test_post_action_capture_waits_for_fresh_frame_instead_of_reusing_stale_cache(tmp_path):
@@ -194,6 +453,7 @@ def test_app_session_requests_on_demand_fresh_frame_after_action(tmp_path):
             ws.send_json({"type": "input.text.append", "id": "t1", "ts": 0.2, "data": {"text": "暂停视频"}})
 
             fresh_request_seen = False
+            confirmed_display = None
             for _ in range(80):
                 ev = ws.receive_json()
                 if ev["type"] == "computer.commands":
@@ -213,12 +473,15 @@ def test_app_session_requests_on_demand_fresh_frame_after_action(tmp_path):
                         "type": "media.frame.result",
                         "id": "fr_result",
                         "ts": 0.41,
-                        "data": {"request_id": req_id, "ok": True, "seq": 9},
+                        "data": {"request_id": req_id, "ok": True, "seq": 9, "display": 3},
                     })
+                elif ev["type"] == "frame.confirmed":
+                    confirmed_display = ev["data"]["display"]
                 if ev["type"] == "task.updated" and ev["data"]["state"] == "done":
                     break
 
             assert fresh_request_seen
+            assert confirmed_display == 3
             assert len(llm.fast_messages) == 2
             shown_b64 = _last_image_b64(llm.fast_messages[1])
             assert shown_b64 == base64.b64encode(new_jpg).decode("ascii")

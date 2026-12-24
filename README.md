@@ -15,12 +15,12 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 ```mermaid
 flowchart LR
     U["User Input\nText / 16 kHz Mic / Esc"] --> C["Native macOS Client\nMiniSkydiveApp (SwiftUI)"]
-    C -->|"media.pcm16 (16 kHz)"| V["On-device Silero VAD + SenseVoice\n(speech onset / soft pause / ASR)"]
+    C -->|"input.audio.commit on release (16 kHz)"| V["Whole utterance ASR (local SenseVoice by default)"]
     V --> S{"Backend Entry"}
     C -->|"input.text.append / nack"| S
     S -->|"stdio JSON pipe\n(start_stream.sh)"| SS["stream_session.py"]
     S -->|"WebSocket runtime\n(24 kHz binary + 16 kHz JSON)"| RT["skydive_session.py + runtime.py"]
-    RT --> SP["Optional: Speculative Next Step\nspeculative_next_step (default off)"]
+    RT --> SP["Optional: Speculative Next Step\nspeculative_next_step (enabled in config.toml)"]
     SP -->|"Read-only macOS AX probe\nno modal / app match / safe risk"| E["Action Executor"]
     SP -.->|"mismatch / modal / expiry / stop"| L["LLM Plan & Verify"]
     L --> E
@@ -34,19 +34,21 @@ flowchart LR
 
 1. **Dual Input (Voice & Text) + Native Voice Replies**
    - **Text input**: Type directly into the floating bar (`input.text.append`); submitting new text cancels the active task immediately.
-   - **Voice input**: The macOS client captures 16 kHz mono PCM16 audio (with hardware echo cancellation and silent-buffer fallback), runs local `Silero VAD` speech detection, and transcribes on-device with `SenseVoice-Small int8` (`mode = "local"`, no ASR API key required).
-   - **Speech replies (TTS)**: Replies are spoken via macOS native `AVSpeechSynthesizer` (auto-selects Chinese/English voice). Toggle from the floating bar speaker button; playback stops immediately when the user speaks, submits new text, or presses `Esc`.
+   - **Voice input**: The macOS bar and web console start with the microphone off. Hold to buffer audio in memory and release to send one recording for transcription. Escape, disconnect or exceeding 20 seconds discards the recording. After granting permission, press again.
+   - **Speech replies (TTS)**: Replies are spoken via macOS native `AVSpeechSynthesizer`. Toggle from the floating bar speaker button; pressing the microphone or submitting text stops playback.
 
-2. **Full-Duplex Streaming & Optional Speculative Next-Step (Off by Default)**
-   - Implemented in [runtime.py](src/skydive_agent/agent/runtime.py) and [speculative.py](src/skydive_agent/agent/speculative.py), gated by `speculative_next_step = false`.
-   - **Parallel preparation**: While executing the current step, the model may emit one safe `CANDIDATE:` line for the next step. A line-buffered stream filter strips candidate lines in real time so unverified proposals never enter the parser or conversation history.
+2. **Full-Duplex Streaming & Optional Speculative Next-Step**
+   - Implemented in [runtime.py](src/skydive_agent/agent/runtime.py) and [speculative.py](src/skydive_agent/agent/speculative.py). The repository's `config.toml` sets `speculative_next_step = true`; omitting it defaults to off.
+   - **Guarded macOS stages**: In a native drive session with pixel coordinates and fresh frames, `guarded_action_stages` takes precedence over single candidates. The model can stream up to four `STAGE` lines to fill or select visible controls in one window. One executor checks the window, initial value, effect and fresh frame for each action. A failed guard discards the tail and requests replanning. App switches, downloads and dialogs still require separate decisions.
+   - **Verification**: `VERIFY` requests a main-model review of the ordered stage frames and current screen, not automatic completion. `max_steps_per_task` counts fast decision turns, not clicks or seconds. The `stage` trace records outcomes and cancellation reasons.
+   - **Single-candidate fallback**: Restart with `SKYDIVE_GUARDED_ACTION_STAGES=0` and speculation still enabled to allow one safe `CANDIDATE:` line during execution. A line-buffered filter removes candidate lines. The following probe and warm-up rules apply to this mode.
    - **Verify before dispatch**: Before skipping the next LLM call, a read-only macOS Accessibility probe checks frontmost app, window title, absence of modal dialogs, focus role, and risk rules (blocks irreversible verbs such as `delete`, `remove`, `send`, `publish`, `pay`, `login`, `done`; non-destructive clicks/drags are allowed). If any precondition fails, expires, or is cancelled, control falls back to the LLM.
    - **Warm-up & no wasted re-checks**: The first probe is warmed up concurrently during the initial LLM turn (subsequent warm probes take ~0.09–0.14 s), and stale candidates are re-checked at most once (`speculative_max_wait_probes = 1`).
 
 3. **Mid-Task Interruption (Voice / Text / Keyboard)**
    - **Text**: Submitting a new message calls `stop_current()` to cancel the active task and discard any un-dispatched candidate.
-   - **Voice**: On `speech_start`, the main runtime soft-pauses pending actions and stops TTS playback immediately; once transcription finishes, it replaces the previous task (`stream_session.py` also cancels on speech onset and handles stop/cancel commands).
-   - **Keyboard**: Single `Esc` stops the current task (or clears screen ink); double `Esc` stops and pauses always-on listening.
+   - **Voice**: A new instruction takes effect only after release and transcription. Use `Esc` to stop an action immediately.
+   - **Keyboard**: `Esc` cancels a recording, stops the current task or clears screen ink.
    - **Limit**: An individual mouse/keyboard event already dispatched or an in-flight model request cannot be rolled back mid-execution; interruption takes effect between actions / before the next command line.
 
 4. **Zero-Token On-Screen Feedback**
@@ -67,8 +69,8 @@ flowchart LR
 
 | Entry | Transport | Purpose | Audio Format |
 | :--- | :--- | :--- | :--- |
-| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON pipe | Existing Swift desktop client (`start_stream.sh`) | 16 kHz PCM16 base64 (`media.pcm16`) |
-| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | Main runtime with optional `speculative_next_step` switch | 24 kHz binary and 16 kHz `media.pcm16` JSON |
+| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON pipe | Existing Swift desktop client (`start_stream.sh`) | `input.audio.commit`, 16 kHz PCM16 |
+| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | Main runtime with optional `speculative_next_step` switch | `input.audio.commit` and legacy streaming clients |
 
 ---
 
@@ -78,7 +80,9 @@ Configure in [`config.toml`](config.toml) or via environment variables (optional
 
 | `config.toml` Key | Environment Variable | Default | Purpose |
 | :--- | :--- | :--- | :--- |
-| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `false` | Prepare one safe next step while executing |
+| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true` (repository config) | Enable speculative scheduling |
+| `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true` (repository config, otherwise `false`) | macOS guarded stages; requires speculative scheduling |
+| macOS client | `SKYDIVE_CAPTURE_DISPLAY_ID` | unset | Pin capture to a Quartz display ID, otherwise prefer the foreground window's display. Recheck IDs after reconnecting displays. |
 | `agent.speculative_max_wait_probes` | — | `1` | Max probe retries before cancelling a stale candidate |
 | `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | Open debug trace window & write JSONL logs |
 | `asr.mode` | `SKYDIVE_ASR_MODE` | `"local"` | Built-in `SenseVoice-Small int8` (or `http` / `ws`) |
@@ -103,7 +107,11 @@ cp -n .env.example .env.local
 
 Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [local streaming experiment](STREAM.md), not the API-key workflow above.
 
-Grant **Microphone**, **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy & Security*.
+Grant **Accessibility** and **Screen Recording** to the controlling process in *System Settings → Privacy & Security*. Microphone access is only needed for voice input.
+
+For the [attended presentation benchmark](experiments/tasks/yarlung_tarim_water_vapor_3slides.json), prepare a clean desktop and run `SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py` with the main runtime running. Typing `RUN` authorizes real desktop control. Review the saved slides before stopping the timer. All quality criteria must pass in strictly less than 30 seconds.
+
+Start a fresh client and runtime with `SKYDIVE_DESKTOP_TRIAL=1`, `SKYDIVE_CAPTURE_DISPLAY_ID=<actual display ID>` and `SKYDIVE_TRIAL_START_APP='Google Chrome'`. Place a blank Chrome window and the PowerPoint start screen on that display. Set `SKYDIVE_PPT_TASK` to `qiongzhou`, `taiwan` or `tsushima` to use the shared [bridge construction rubric](experiments/tasks/qiongzhou_bridge_3slides.json). Only the original instruction is submitted, not the scoring criteria.
 
 ### Tests
 
@@ -119,11 +127,10 @@ PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
 | Shortcut | Action |
 | :--- | :--- |
-| `⌃Space` | Toggle microphone listening |
+| Hold microphone | Record while held, release to send, `Esc` to cancel |
 | `⌥Space` | Show / hide floating control bar |
 | `⌥D` | Toggle screen drawing mode |
 | `Esc` | Stop current task (or clear screen ink) |
-| `Esc × 2` | Stop task and pause listening |
 
 ---
 

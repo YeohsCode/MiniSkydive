@@ -38,8 +38,11 @@ from ..llm.client import DualModeLLM, UnifiedDualModeLLM
 from ..types import ActionCommand, ActionResult, EngineEvent, ReflectionDecision, ScreenFrame, format_ts
 from .prompts import SHARED_SYSTEM_PROMPT
 from .reflector import PostActionReflector
+from .stages import STAGE_PROMPT, STAGE_REMINDER, ActionStage, StageItem, StageParser
 from .speculative import (
+    DESKTOP_EDIT_HINT,
     STREAMING_FAST_OUTPUT,
+    STREAMING_FAST_REMINDER,
     Candidate,
     CandidateState,
     CandidateStreamFilter,
@@ -91,7 +94,19 @@ class SkyDiveRuntime:
         self._custom_executor = executor is not None
         self.executor: ActionExecutor = executor or self._build_default_executor()
         self.vad: StreamingVAD = make_vad(self.cfg.vad)
-        self.memory = SharedKVCacheMemory32K(SHARED_SYSTEM_PROMPT, self.cfg.context)
+        self.intent_revision = 0
+        self._stages_enabled = (
+            self.cfg.agent.guarded_action_stages and self.cfg.agent.speculative_next_step
+            and self.cfg.agent.coord_space == "pixel" and fresh_frame_provider is not None
+            and callable(getattr(self.executor, "execute_stage_item", None))
+            and getattr(self.executor, "supports_field_edit", False)
+        )
+        system_prompt = SHARED_SYSTEM_PROMPT
+        if self.cfg.agent.speculative_next_step:
+            system_prompt += "\n\n" + (STAGE_PROMPT if self._stages_enabled else STREAMING_FAST_OUTPUT)
+            if getattr(self.executor, "supports_field_edit", False):
+                system_prompt += DESKTOP_EDIT_HINT
+        self.memory = SharedKVCacheMemory32K(system_prompt, self.cfg.context)
         self.reflector = PostActionReflector(self.llm)
         self._frame_provider = frame_provider
         self._fresh_frame_provider = fresh_frame_provider
@@ -137,6 +152,7 @@ class SkyDiveRuntime:
         self._live_stream_frames: list[ScreenFrame] = []
         self._live_stream_event = asyncio.Event()
         self._live_speech_event = asyncio.Event()
+        self._last_live_change_at = 0.0
 
     @property
     def session_id(self) -> str:
@@ -159,9 +175,11 @@ class SkyDiveRuntime:
             return None, None
         pt: tuple[int, int] | None = None
         for r in reversed(step_results):
+            if not r.ok:
+                continue
             v = r.command.verb.lower()
             a = r.command.args
-            if v in ("click", "double_click", "right_click", "move", "scroll") and "x" in a and "y" in a:
+            if v in ("click", "double_click", "right_click", "move", "scroll", "replace_text") and "x" in a and "y" in a:
                 pt = (int(a["x"]), int(a["y"]))
                 break
             if v == "drag" and "x2" in a and "y2" in a:
@@ -309,6 +327,8 @@ class SkyDiveRuntime:
             "asr_endpoint": self.cfg.asr.endpoint,
             "asr_model": self.cfg.asr.model,
             "dry_run": self.cfg.agent.dry_run,
+            "allow_slow_bash": self.cfg.agent.allow_slow_bash,
+            "guarded_action_stages": self._stages_enabled,
             "auto_capture_screen": self.cfg.agent.auto_capture_screen,
             "device_target": normalize_device_target(self.cfg.agent.device_target),
             "executor": type(self.executor).__name__,
@@ -606,11 +626,14 @@ class SkyDiveRuntime:
     def set_soft_pause(self, paused: bool) -> None:
         """Pause/resume action dispatch immediately when user starts speaking (barge-in) without losing KV cache."""
         if paused:
+            self.intent_revision += 1
             self._resume_event.clear()
+            self._live_stream_event.set()
         else:
             self._resume_event.set()
 
     async def stop_current(self, reason: str = "user_stop") -> None:
+        self.intent_revision += 1
         self._cancel_event.set()
         self._resume_event.set()  # unblock any paused worker so cancellation finishes immediately
         if self._spec_scheduler is not None:
@@ -643,6 +666,7 @@ class SkyDiveRuntime:
         source: str = "text",
         wait: bool = True,
     ) -> dict[str, Any]:
+        submitted_at = time.monotonic()
         goal = text.strip()
         if not goal:
             raise ValueError("empty input text")
@@ -666,7 +690,7 @@ class SkyDiveRuntime:
         self._state = "running"
         self.history.log_user_input(goal, source=source)
         await self._emit("input.accepted", source=source, text=goal)
-        self._active_task = asyncio.create_task(self._run_goal(goal, source=source))
+        self._active_task = asyncio.create_task(self._run_goal(goal, source=source, submitted_at=submitted_at))
         if wait:
             return await self._active_task
         return {"status": "started", "goal": goal, "source": source}
@@ -832,11 +856,13 @@ class SkyDiveRuntime:
         """Feed live incremental speech or visual screen changes directly into an active inference loop."""
         updated = False
         if speech and speech.strip():
+            self.intent_revision += 1
             self._live_stream_notes.append(f"Live partial speech: {speech.strip()}")
             self._live_speech_event.set()
             updated = True
         if frame is not None:
             if not self._live_stream_frames or frame.jpeg_bytes != self._live_stream_frames[-1].jpeg_bytes:
+                self._last_live_change_at = time.monotonic()
                 self._live_stream_frames.append(frame)
                 if len(self._live_stream_frames) > 24:
                     self._live_stream_frames = self._live_stream_frames[-24:]
@@ -847,6 +873,65 @@ class SkyDiveRuntime:
             self._live_stream_notes = self._live_stream_notes[-8:]
         if updated:
             self._live_stream_event.set()
+
+    async def wait_for_visual_update(self, timeout: float) -> None:
+        self._live_stream_event.clear()
+        try:
+            await asyncio.wait_for(self._live_stream_event.wait(), timeout=timeout)
+        except TimeoutError:
+            pass
+
+    async def _settle_transition(self, finished_at: float, verb: str) -> str:
+        agent = self.cfg.agent
+        minimum = finished_at + agent.post_action_settle_ms / 1000
+        deadline = max(minimum, finished_at + agent.post_action_fresh_timeout_ms / 1000)
+        quiet = max(0.0, agent.active_stream_min_interval_s)
+        while not self._cancel_event.is_set() and not self._live_speech_event.is_set():
+            changed = self._last_live_change_at > finished_at
+            if changed:
+                until = min(deadline, max(minimum, self._last_live_change_at + quiet))
+            else:
+                until = deadline if verb in {"open_url", "open_app", "double_click"} else minimum
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                return "deadline" if until == deadline else "quiet" if changed else "no_motion"
+            await self.wait_for_visual_update(remaining)
+        return "interrupted"
+
+    async def _execute_stage_line(self, stage: ActionStage, cmd: ActionCommand, step: int) -> ActionResult:
+        item = StageItem.parse(cmd.raw)
+        reason = stage.check(item, self.intent_revision) if item else "invalid_stage"
+        if reason or not self._resume_event.is_set() or self._cancel_event.is_set():
+            return ActionResult(cmd, ok=False, error=reason or "intent_changed")
+        index = len(stage.targets)
+        await self._emit_debug_trace(kind="stage", label=f"{step}.{index}", status="checking", step=step, detail=cmd.verb)
+        frame = stage.frames[-1] if stage.frames else stage.basis
+        receipt = await self.executor.execute_stage_item(stage, item, frame)
+        if not receipt.ok:
+            return receipt
+        await self._emit_debug_trace(kind="stage", label=f"{step}.{index}", status="effect_confirmed", step=step)
+        if not stage.current(self.intent_revision) or self.executor.stage_window != stage.window:
+            return ActionResult(cmd, ok=False, error="stage_invalidated", elapsed_ms=receipt.elapsed_ms)
+        fresh_after = time.time()
+        try:
+            fresh = self._fresh_frame_provider(self._frame_seq + 1)
+            if inspect.isawaitable(fresh):
+                fresh = await fresh
+        except Exception as exc:
+            await self._emit_debug_trace(kind="stage", label=f"{step}.{index}", status="capture_failed", step=step, detail=type(exc).__name__)
+            fresh = None
+        if not stage.current(self.intent_revision) or self.executor.stage_window != stage.window:
+            reason = "stage_invalidated"
+        elif (fresh is None or not fresh_after < fresh.ts <= time.time() or (fresh.width, fresh.height) != (frame.width, frame.height)
+              or fresh.seq <= stage.source_seq):
+            reason = "stage_no_fresh_frame"
+        else:
+            stage.source_seq = fresh.seq
+            saved = self._store_captured_frame(fresh, f"stage_{step}_{index}")
+            stage.frames.append(saved)
+            await self._emit_debug_trace(kind="stage", label=f"{step}.{index}", status="observed", step=step, detail=f"seq={saved.seq}")
+            return receipt
+        return ActionResult(cmd, ok=False, error=reason, elapsed_ms=receipt.elapsed_ms)
 
     async def submit_screen_watch(
         self,
@@ -934,6 +1019,7 @@ class SkyDiveRuntime:
         goal: str,
         *,
         source: str,
+        submitted_at: float | None = None,
         proactive_watch: bool = False,
         watch_frame: ScreenFrame | None = None,
         change_ratio: float = 0.0,
@@ -1012,9 +1098,12 @@ class SkyDiveRuntime:
         active_plan = ""
         recalled_history = ""
         pending_fast_frame: ScreenFrame | None = None
+        pending_stage_frames: list[ScreenFrame] = []
         pending_fast_summary = ""
         post_action_stale_note = ""
         recent_signatures: list[str] = []
+        paste_recovery = ""
+        last_edit_was_paste = False
         consecutive_waits = 0
         from_reflect = False
         post_think_frames: list[ScreenFrame] = []
@@ -1028,11 +1117,17 @@ class SkyDiveRuntime:
             and not instant_clear
             and not self.cfg.agent.dry_run
         )
-        fast_output_prompt = STREAMING_FAST_OUTPUT if use_speculative else _FAST_OUTPUT
+        use_stages = use_speculative and self._stages_enabled
+        fast_output_prompt = STREAMING_FAST_REMINDER if use_speculative else _FAST_OUTPUT
+        if use_stages:
+            fast_output_prompt = STAGE_REMINDER
+        field_edits = use_speculative and getattr(self.executor, "supports_field_edit", False)
+        if field_edits and not use_stages:
+            fast_output_prompt += ' Prefer replace_text for whole-field edits.'
         spec_scheduler: StreamingScheduler | None = None
         probe_warmup_task: asyncio.Task[dict[str, Any]] | None = None
         prev_basis_jpg: bytes | None = None
-        if use_speculative:
+        if use_speculative and not use_stages:
             spec_scheduler = StreamingScheduler(
                 task_id=f"{self.history.session_id}:{int(time.time() * 1000)}",
                 max_wait_probes=max(1, int(getattr(self.cfg.agent, "speculative_max_wait_probes", 1))),
@@ -1050,6 +1145,8 @@ class SkyDiveRuntime:
 
         try:
             while step < self.cfg.agent.max_steps_per_task:
+                if use_stages:
+                    await self._resume_event.wait()
                 if self._cancel_event.is_set():
                     final_status = "stopped"
                     break
@@ -1150,6 +1247,8 @@ class SkyDiveRuntime:
                     )
                     if pending_fast_frame is not None:
                         live_frames = [fr for fr in live_frames if fr.seq != pending_fast_frame.seq]
+                        live_frames.extend(pending_stage_frames)
+                        pending_stage_frames = []
                         live_frames.append(pending_fast_frame)
                         live_frames.sort(key=lambda fr: (fr.ts, fr.seq))
                     pending_fast_frame = None
@@ -1174,12 +1273,15 @@ class SkyDiveRuntime:
                     self._live_speech_event.clear()
                     plan_line = f"Active plan from planner: {active_plan}\n" if active_plan else ""
                     res_frame = attach_extra_frames[-1] if attach_extra_frames else attach_frame
+                    step_label = f"Step: {step}/{self.cfg.agent.max_steps_per_task}"
+                    if not use_stages:
+                        step_label += f" (fast {burst_steps}/{self.cfg.agent.fast_burst_max_steps})"
                     fast_user_text = (
                         f"[MODE: FAST_ACTION]\n"
                         f"Timestamp: {format_ts()}\n"
                         f"Goal: {goal}\n"
                         f"{_res_note(res_frame)}"
-                        f"Step: {step}/{self.cfg.agent.max_steps_per_task} (fast {burst_steps}/{self.cfg.agent.fast_burst_max_steps})\n"
+                        f"{step_label}\n"
                         f"Previous action: {pending_fast_summary}\n"
                         f"{motion_note}"
                         f"{post_action_stale_note}{stream_notes}"
@@ -1238,6 +1340,8 @@ class SkyDiveRuntime:
                         # 慢思考生成了新计划，作废思考前准备的旧候选以防冲突
                         spec_scheduler.bump_intent("reflect_new_plan", time.monotonic_ns())
 
+                if paste_recovery:
+                    fast_user_text += f"\nMethod change required: {paste_recovery}\n"
                 latest_attached = attach_extra_frames[-1] if attach_extra_frames else attach_frame
                 if latest_attached is not None:
                     self._last_visual_seq_seen = latest_attached.seq
@@ -1247,6 +1351,11 @@ class SkyDiveRuntime:
                     else (self._latest_frame.seq if self._latest_frame is not None else 0)
                 )
                 basis_jpg = latest_attached.jpeg_bytes if latest_attached is not None else None
+                basis_ns = None
+                if spec_scheduler is not None and latest_attached is not None:
+                    age_s = time.time() - latest_attached.ts
+                    if 0 <= age_s <= 10:
+                        basis_ns = time.monotonic_ns() - int(age_s * 1_000_000_000)
                 post_action_stale_note = ""
                 ephemeral_probe = step == 1 and (proactive_watch or early_partial)
 
@@ -1272,10 +1381,15 @@ class SkyDiveRuntime:
                     if evicted_fast:
                         st = self.memory.stats()
                         self.history.log_eviction(st["evicted_turns"], st["kept_turns"], st["estimated_tokens"])
+                    if self.cfg.context.recent_image_limit > 0:
+                        self.memory.prune_old_images(keep_recent_frames=self.cfg.context.recent_image_limit)
                     action_messages = self.memory.messages()
 
-                parser = LineActionParser()
-                spec_filter = CandidateStreamFilter() if use_speculative else None
+                stage = None
+                if use_stages:
+                    stage = ActionStage(latest_attached or self._latest_frame, self.intent_revision, self.executor.stage_window)
+                parser = StageParser() if stage else LineActionParser()
+                spec_filter = CandidateStreamFilter() if spec_scheduler is not None else None
                 spec_candidate_payload: dict[str, Any] | None = None
                 dispatched_cand: Candidate | None = None
                 dispatched_cmd: ActionCommand | None = None
@@ -1293,7 +1407,7 @@ class SkyDiveRuntime:
                 ):
                     cand_preview = spec_scheduler.current
                     parsed_preview = parse_action_line(cand_preview.action_raw)
-                    if parsed_preview is None or parsed_preview.verb.lower() in ("done", "say", "escalate", "clear", "noop"):
+                    if parsed_preview is None or parsed_preview.verb.lower() in ("done", "say", "escalate", "clear", "noop", "replace_text"):
                         spec_scheduler.cancel_active("unparseable_or_non_gui_action", time.monotonic_ns())
                     else:
                         if probe_warmup_task is not None and not probe_warmup_task.done():
@@ -1301,17 +1415,27 @@ class SkyDiveRuntime:
                                 await probe_warmup_task
                             except Exception:
                                 pass
-                        probe_data = await asyncio.to_thread(self._state_probe)
                         change_ratio_since_basis: float | None = None
-                        if prev_basis_jpg is not None and basis_jpg is not None:
-                            change_ratio_since_basis = await asyncio.to_thread(
-                                self._visual_diff_ratio, prev_basis_jpg, basis_jpg
+                        if (
+                            cand_preview.precondition.min_change_since_basis is not None
+                            and prev_basis_jpg is not None and basis_jpg is not None
+                        ):
+                            probe_data, change_ratio_since_basis = await asyncio.gather(
+                                asyncio.to_thread(self._state_probe),
+                                asyncio.to_thread(self._visual_diff_ratio, prev_basis_jpg, basis_jpg),
                             )
+                        else:
+                            probe_data = await asyncio.to_thread(self._state_probe)
                         snapshot = RealStateSnapshot(
                             frame=basis_seq,
                             observed_ns=time.monotonic_ns(),
                             intent_version=spec_scheduler.intent_version,
-                            stream_alive=True,
+                            stream_alive=(
+                                latest_attached is not None and basis_ns is not None
+                                and basis_seq > cand_preview.basis_frame
+                                and 0 <= time.time() - latest_attached.ts <= cand_preview.ttl_ms / 1000
+                                and not probe_data.get("error")
+                            ),
                             app_frontmost=probe_data.get("app_frontmost"),
                             window_title=probe_data.get("window_title"),
                             modal_visible=bool(probe_data.get("modal_visible", False)),
@@ -1365,11 +1489,27 @@ class SkyDiveRuntime:
                                 detail=f"{verify_res.decision}:{verify_res.reason}",
                             )
 
+                action_finished_at = 0.0
+                prepared_frame: ScreenFrame | None = None
+                transition = ""
+
                 async def executor_worker() -> None:
+                    nonlocal action_finished_at, prepared_frame, transition
                     while True:
                         cmd = await cmd_queue.get()
                         if cmd is None:
                             return
+                        staged_line = stage is not None and (cmd.verb == "invalid_stage" or cmd.raw.startswith("STAGE "))
+                        if stage is not None:
+                            if not self._resume_event.is_set() or stage.revision != self.intent_revision:
+                                stage.failure = "intent_changed"
+                                return
+                            if step_results and not staged_line:
+                                overlay = cmd.verb in _OVERLAY_VERBS and all(result.command.verb in _OVERLAY_VERBS for result in step_results)
+                                closing = cmd.verb == "done" and all(result.command.verb in {"say", *_OVERLAY_VERBS} for result in step_results)
+                                if not (overlay or closing):
+                                    stage.failure = "unconditional_chain_rejected"
+                                    return
                         if not self._resume_event.is_set():
                             try:
                                 await asyncio.wait_for(self._resume_event.wait(), timeout=6.0)
@@ -1377,6 +1517,9 @@ class SkyDiveRuntime:
                                 self._resume_event.set()
                         if self._cancel_event.is_set():
                             continue
+                        if step_results:
+                            prepared_frame = None
+                            transition = ""
                         if early_partial and cmd.verb.lower() not in _EARLY_PARTIAL_SAFE_VERBS:
                             res = ActionResult(
                                 command=cmd,
@@ -1388,7 +1531,11 @@ class SkyDiveRuntime:
                             step_results.append(res)
                             continue
                         await self._emit("action.emit", step=step, raw=cmd.raw, verb=cmd.verb, args=cmd.args)
-                        if cmd.verb == "wait":
+                        if staged_line:
+                            res = await self._execute_stage_line(stage, cmd, step)
+                            if not res.ok:
+                                stage.failure = res.error or "stage_failed"
+                        elif cmd.verb == "wait":
                             # Event-driven interruptible wait:
                             # - Wakes immediately (<1ms) when live speech arrives.
                             # - For visual animations, collects a compact multi-frame motion burst rather than aborting on 1 frame.
@@ -1419,8 +1566,12 @@ class SkyDiveRuntime:
                                 ok=True,
                                 elapsed_ms=(time.perf_counter() - t_w0) * 1000.0,
                             )
+                        elif cmd.verb == "replace_text" and not field_edits:
+                            res = ActionResult(cmd, ok=False, error="field_edit_unavailable")
                         else:
                             res = await self.executor.execute(cmd, self._latest_frame)
+                            if cmd.verb not in ("say", "done", "noop", "escalate", *_OVERLAY_VERBS):
+                                action_finished_at = time.monotonic()
                         step_results.append(res)
                         await self._emit("action.result", step=step, **res.to_dict())
                         await self._emit_debug_trace(
@@ -1429,13 +1580,47 @@ class SkyDiveRuntime:
                             status="ok" if res.ok else f"error:{res.error}",
                             duration_ms=res.elapsed_ms,
                             step=step,
-                            detail="fast_path" if dispatched_cmd is not None else "llm_stream",
+                            detail="stage" if staged_line else "fast_path" if dispatched_cmd is not None else "llm_stream",
                         )
+                        if staged_line:
+                            if not res.ok:
+                                return
+                            continue
+                        if not res.ok and (field_edits or res.error in (
+                            "target_display_changed", "window_changed_reobserve", "clipboard_missing_bitmap",
+                            "image_transfer_unconfirmed", "field_edit_unavailable",
+                        )):
+                            return
+                        if (
+                            use_speculative and self._fresh_frame_provider is not None and len(step_results) == 1
+                            and cmd.verb in {"open_url", "open_app", "click", "double_click", "press", "replace_text", "type", "hotkey", "right_click"}
+                            and self.cfg.agent.post_action_settle_ms > 0
+                        ):
+                            settle_start = time.monotonic()
+                            transition = await self._settle_transition(action_finished_at, cmd.verb)
+                            await self._emit_debug_trace(
+                                kind="frame", label="本地观察画面变化", status=transition, step=step,
+                                duration_ms=(time.monotonic() - settle_start) * 1000,
+                            )
+                            if transition != "interrupted" and not self._cancel_event.is_set():
+                                fresh_after = time.time()
+                                try:
+                                    candidate = self._fresh_frame_provider(self._frame_seq + 1)
+                                    if inspect.isawaitable(candidate):
+                                        candidate = await candidate
+                                    if candidate is not None and candidate.ts > fresh_after:
+                                        prepared_frame = candidate
+                                except Exception as exc:
+                                    await self._emit_debug_trace(
+                                        kind="frame", label="提前取帧", status="failed", step=step, detail=type(exc).__name__,
+                                    )
+                        if cmd.verb == "replace_text" and not stage:
+                            return
                         if cmd.verb == "say" and str(cmd.args.get("text", "")).strip():
                             await self._emit("assistant.reply", step=step, source="fast", text=str(cmd.args["text"]).strip())
 
-                worker = asyncio.create_task(executor_worker())
-                try:
+                async def stream_actions() -> None:
+                    nonlocal spec_candidate_payload
                     if step == 1 and instant_clear:
                         raw_chunks.append(instant_clear.raw)
                         cmd_queue.put_nowait(instant_clear)
@@ -1444,6 +1629,7 @@ class SkyDiveRuntime:
                         raw_chunks.append(dispatched_cmd.raw)
                         cmd_queue.put_nowait(dispatched_cmd)
                     else:
+                        await self._emit_debug_trace(kind="llm", label="等待模型响应", status="running", step=step)
                         async for delta in self.llm.stream_fast_action(action_messages):
                             if self._cancel_event.is_set():
                                 break
@@ -1467,17 +1653,26 @@ class SkyDiveRuntime:
                             for cmd in parser.flush():
                                 cmd_queue.put_nowait(cmd)
                     cmd_queue.put_nowait(None)
+
+                worker = asyncio.create_task(executor_worker())
+                producer = asyncio.create_task(stream_actions())
+                try:
+                    if stage is not None:
+                        await asyncio.wait((worker, producer), return_when=asyncio.FIRST_COMPLETED)
+                    if stage is not None and worker.done() and not producer.done():
+                        producer.cancel()
+                        await asyncio.gather(producer, return_exceptions=True)
+                    else:
+                        await producer
                     await worker
-                except BaseException:
+                except BaseException as exc:
+                    producer.cancel()
                     worker.cancel()
-                    await asyncio.gather(worker, return_exceptions=True)
+                    await asyncio.gather(producer, worker, return_exceptions=True)
                     # Lossless interrupt commit: record already-executed lines so KV cache & action state stay intact!
                     executed_lines = [r.command.raw for r in step_results if r.command.verb != "noop"]
-                    partial_reply = (
-                        "\n".join(executed_lines) + "\n# interrupted by user"
-                        if executed_lines
-                        else "# interrupted by user before any action executed"
-                    )
+                    reason = "interrupted by user" if isinstance(exc, asyncio.CancelledError) else f"step failed: {type(exc).__name__}"
+                    partial_reply = "\n".join([*executed_lines, f"# {reason}"])
                     self.history.log_actions(step, partial_reply, step_results, ttft_ms=self.llm.last_ttft_ms)
                     if not ephemeral_probe or executed_lines:
                         if ephemeral_probe:
@@ -1492,17 +1687,36 @@ class SkyDiveRuntime:
                 fast_usage = {} if (instant_clear and step == 1) or dispatched_cmd is not None else dict(self.llm.last_usage)
                 ttft_ms = 0.0 if (instant_clear and step == 1) or dispatched_cmd is not None else self.llm.last_ttft_ms
                 if dispatched_cmd is None and not (instant_clear and step == 1):
+                    detail = f"首字耗时 {round(ttft_ms, 1) if ttft_ms is not None else '-'}ms"
+                    headers_ms = getattr(self.llm, "last_headers_ms", None)
+                    request_bytes = getattr(self.llm, "last_request_bytes", None)
+                    if headers_ms is not None and ttft_ms is not None and request_bytes is not None:
+                        detail = f"请求 {request_bytes / 1024:.0f} KiB · 到响应头 {headers_ms:.0f}ms · 头至首字 {ttft_ms - headers_ms:.0f}ms"
+                    token_details = fast_usage.get("completion_tokens_details") or {}
+                    if isinstance(token_details, dict) and "reasoning_tokens" in token_details:
+                        detail += f" · 推理 {token_details['reasoning_tokens']} tokens"
                     await self._emit_debug_trace(
                         kind="llm",
                         label=f"step_{step}",
                         status="done",
                         duration_ms=ttft_ms,
                         step=step,
-                        detail=f"首字耗时 {round(ttft_ms, 1) if ttft_ms is not None else '-'}ms",
+                        detail=detail,
                     )
                 self.memory.record_usage(fast_usage)
                 raw_action_text = "".join(raw_chunks).strip() or "noop"
+                if stage is not None:
+                    raw_action_text = "\n".join(result.command.raw for result in step_results) or "noop"
+                    if parser.staged or parser.rejected or stage.failure:
+                        await self._emit_debug_trace(
+                            kind="stage", label="动作组", step=step, status="cancelled" if stage.failure else "finished",
+                            detail=f"confirmed={len(stage.frames)} planned={parser.count} reason={stage.failure or 'boundary'}",
+                        )
                 self.history.log_actions(step, raw_action_text, step_results, ttft_ms=ttft_ms)
+                if any(result.error == "target_display_changed" for result in step_results):
+                    final_status = "stopped"
+                    await self._emit("error", stage="display", goal=goal, message="前台窗口与取帧屏幕不一致，已停止。请切回目标窗口后重试。")
+                    break
 
                 # Early partial-speech speculative step: execute at most 1 safe prep action,
                 # capture the updated post-action frame, and return immediately without slow reflection.
@@ -1573,20 +1787,30 @@ class SkyDiveRuntime:
                 fast_escalated = any(r.command.verb == "escalate" for r in step_results)
                 if had_gui_action:
                     any_gui_executed_in_task = True
-                if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
-                    await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
+                if not transition and action_finished_at and not self.cfg.agent.dry_run:
+                    remaining_settle = action_finished_at + self.cfg.agent.post_action_settle_ms / 1000 - time.monotonic()
+                    if remaining_settle > 0:
+                        await asyncio.sleep(remaining_settle)
 
                 post_frame: ScreenFrame | None = None
                 post_frame_fresh = True
-                if had_gui_action and not (is_pure_wait and self._live_stream_frames):
-                    if is_pure_wait:
+                if stage and stage.frames and not stage.failure:
+                    post_frame = stage.frames[-1]
+                elif had_gui_action and not (is_pure_wait and self._live_stream_frames) and not (stage and stage.failure):
+                    if (
+                        prepared_frame is not None
+                        and 0 <= time.time() - prepared_frame.ts <= self.cfg.agent.post_action_fresh_timeout_ms / 1000
+                        and not any(live.ts > prepared_frame.ts for live in self._live_stream_frames)
+                    ):
+                        post_frame = self._store_captured_frame(prepared_frame, f"after_step_{step}")
+                    elif is_pure_wait and self._fresh_frame_provider is None:
                         post_frame = self._capture_if_enabled(f"after_step_{step}")
                     else:
                         post_frame, post_frame_fresh = await self._capture_post_action_frame(
                             f"after_step_{step}",
                             fresh_after=time.time(),
                         )
-                if had_gui_action and not is_pure_wait and not post_frame_fresh:
+                if had_gui_action and not post_frame_fresh:
                     post_action_stale_note = (
                         "IMPORTANT: the post-action screenshot above could NOT be confirmed as fresh "
                         "(screen stream lagged behind your last action). Do NOT blindly repeat a toggle action "
@@ -1597,27 +1821,22 @@ class SkyDiveRuntime:
                     now_ns = time.monotonic_ns()
                     step_ok = bool(step_results) and all(r.ok for r in step_results)
                     parent_action_id = f"step_{step}"
-                    if dispatched_cand is not None:
-                        if step_ok and (not had_gui_action or post_frame_fresh):
-                            if spec_scheduler.mark_verified(dispatched_cand.candidate_id, now_ns):
-                                await self._emit(
-                                    "speculative.verified",
-                                    step=step,
-                                    candidate_id=dispatched_cand.candidate_id,
-                                )
-                                await self._emit_debug_trace(
-                                    kind="predict",
-                                    label=dispatched_cand.action_raw,
-                                    status="verified",
-                                    duration_ms=None,
-                                    step=step,
-                                    detail=f"核实生效 {dispatched_cand.candidate_id}",
-                                )
+                    if dispatched_cand is not None and step_ok:
+                        fresh = post_frame is not None and post_frame_fresh
+                        await self._emit(
+                            "speculative.acknowledged", step=step, candidate_id=dispatched_cand.candidate_id,
+                            fresh_frame=fresh, expected_feedback=dispatched_cand.expected_feedback,
+                        )
+                        await self._emit_debug_trace(
+                            kind="predict", label=dispatched_cand.action_raw, status="acknowledged", step=step,
+                            detail="已回执，画面效果待核验" if fresh else "已回执，缺少新画面",
+                        )
                     if had_gui_action:
                         spec_scheduler.record_parent_result(parent_action_id, step_ok, basis_seq, now_ns)
                     if (
                         dispatched_cand is None
                         and spec_candidate_payload is not None
+                        and basis_ns is not None
                         and had_gui_action
                         and step_ok
                         and post_frame_fresh
@@ -1629,6 +1848,7 @@ class SkyDiveRuntime:
                             depends_on=parent_action_id,
                             basis_frame=basis_seq,
                             now_ns=now_ns,
+                            basis_ns=basis_ns,
                         )
                         if spec_scheduler.register(new_cand) and new_cand is not None:
                             await self._emit(
@@ -1649,7 +1869,7 @@ class SkyDiveRuntime:
                     if basis_jpg is not None:
                         prev_basis_jpg = basis_jpg
                 marker_pt: tuple[int, int] | None = None
-                if post_frame is not None and had_gui_action and not is_pure_wait:
+                if post_frame is not None and had_gui_action and not is_pure_wait and not (stage and stage.frames):
                     post_frame, marker_pt = self._annotate_pointer_marker(
                         post_frame,
                         step_results,
@@ -1657,7 +1877,34 @@ class SkyDiveRuntime:
                     )
                 burst_action_results.extend(step_results)
 
-                step_signature = "|".join(r.command.raw.strip().lower() for r in step_results)
+                change_method = False
+                for result in step_results:
+                    keys = {str(key).lower().replace("command", "cmd") for key in result.command.args.get("keys", [])}
+                    if result.error == "image_transfer_unconfirmed":
+                        paste_recovery = "Image file not ready. Do not guess from recent files. Continue independent work in the editor while the download finishes; confirm the exact new image before inserting it."
+                        last_edit_was_paste = False
+                        change_method = True
+                    elif result.error == "clipboard_missing_bitmap":
+                        paste_recovery = "Paste blocked before execution: no image on clipboard. Do not undo. Save the image in the browser, then insert it from disk in the editor. Never retry browser copy/paste for this transfer."
+                        last_edit_was_paste = False
+                        change_method = True
+                    elif result.ok and result.command.verb == "type" and paste_recovery.startswith("Image file not ready."):
+                        paste_recovery = ""
+                    elif result.ok and result.command.verb not in ("say", "wait", "noop", *_OVERLAY_VERBS):
+                        if last_edit_was_paste and keys == {"cmd", "z"}:
+                            paste_recovery = "The last paste was undone. Do not repeat that transfer. Use a different UI method, such as saving the source file and using Insert from File."
+                            change_method = True
+                        last_edit_was_paste = keys == {"cmd", "v"}
+                if change_method:
+                    if spec_scheduler is not None:
+                        spec_scheduler.bump_intent("change_transfer_method", time.monotonic_ns())
+                    await self._emit_debug_trace(kind="task", label="图片交接失败，切换方法", status="replan", step=step, detail=paste_recovery)
+
+                step_signature = "|".join(
+                    f"blocked:{result.command.raw.strip().lower()}"
+                    if result.error == "window_changed_reobserve" else result.command.raw.strip().lower()
+                    for result in step_results
+                )
                 if is_pure_wait:
                     # Consecutive `wait` steps are normal when observing live motion; allow extended fast observation
                     # while frames are actively changing so slow reflection never interrupts mid-animation.
@@ -1677,25 +1924,42 @@ class SkyDiveRuntime:
                     cycle_len = _detect_cycle(recent_signatures) if had_gui_action else 0
                     repeated_same_action = cycle_len > 0
 
+                stage_review = bool(stage and parser.verify and stage.frames and not stage.failure)
                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
+                stage_failure = stage.failure if stage else ""
+                if stage and any(not result.ok for result in step_results):
+                    stage_failure = stage_failure or "action_failed"
+                if stage and had_gui_action and not post_frame_fresh:
+                    stage_failure = stage_failure or "stale_frame"
                 fast_stopped = (
                     (not step_results)
+                    or bool(stage_failure)
+                    or stage_review
+                    or change_method
                     or fast_emitted_done
                     or fast_escalated
                     or (not had_gui_action)
                     or repeated_same_action
-                    or (burst_steps >= max(1, self.cfg.agent.fast_burst_max_steps))
+                    or (not use_stages and burst_steps >= max(1, self.cfg.agent.fast_burst_max_steps))
                     or (step >= self.cfg.agent.max_steps_per_task)
                 )
 
                 if not fast_stopped:
                     # Keep running in the ultra-fast no-CoT closed loop until Fast finishes, loops, or hits burst cap!
                     pending_fast_frame = post_frame
+                    if stage and stage.frames:
+                        pending_stage_frames = stage.frames[:-1]
                     summary = "; ".join(
                         f"{r.command.raw} -> {'OK' if r.ok else f'ERR({r.error})'}" for r in step_results
                     )
                     if marker_pt is not None:
-                        summary += f" (red crosshair marks exact landing point {marker_pt[0]}, {marker_pt[1]})"
+                        summary += f" (red crosshair marks requested target {marker_pt[0]}, {marker_pt[1]}, not proof of success)"
+                    if transition and post_frame_fresh and post_frame is not None:
+                        summary += (
+                            f" Local transition check: {transition}. Inspect the fresh frame now; do not add a routine wait."
+                            " Wait only for visible ongoing work. If the expected change is absent, re-check the target"
+                            " or use a different visible method instead of repeating the same action."
+                        )
                     pending_fast_summary = summary
                     from_reflect = False
                     all_steps.append({
@@ -1712,11 +1976,12 @@ class SkyDiveRuntime:
                 #   - For ANY task that executed GUI actions (or had errors/loops/empty stop), ALWAYS call
                 #     the Slow Planner/Verifier once the fast loop stops so complex tasks never end prematurely!
                 had_error = any(not r.ok for r in burst_action_results)
-                hit_burst_cap = (burst_steps >= max(1, self.cfg.agent.fast_burst_max_steps)) and not fast_emitted_done
+                hit_burst_cap = not use_stages and (burst_steps >= max(1, self.cfg.agent.fast_burst_max_steps)) and not fast_emitted_done
                 empty_stop = not step_results
                 fast_gave_up_noop = (not has_real_action) and (not proactive_watch)
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
+                    or bool(stage_failure)
                     or any_gui_executed_in_task
                     or fast_escalated
                     or fast_gave_up_noop
@@ -1791,7 +2056,15 @@ class SkyDiveRuntime:
                 #     Records changed live frames in background while thinking
                 #     so real-time dynamic apps/games have ZERO visual blind spots.
                 # ============================================================
-                if cycle_len > 0:
+                if change_method:
+                    loop_note = paste_recovery
+                elif stage_failure:
+                    loop_note = (
+                        f"Stage stopped: {stage_failure}. All remaining actions were discarded. Do not assume an "
+                        "unverified action failed or repeat it blindly. Inspect the newest frame, keep confirmed work, "
+                        "and replan only the unfinished work, using one action if necessary."
+                    )
+                elif cycle_len > 0:
                     loop_note = (
                         f"Fast executor entered a {cycle_len}-step repeating loop ({' -> '.join(recent_signatures[-cycle_len:])}). "
                         "Abandon this failing sequence and choose a completely different strategy toward the main goal."
@@ -1809,6 +2082,24 @@ class SkyDiveRuntime:
                 else:
                     loop_note = ""
 
+                review_window = None
+                if use_stages and (any_gui_executed_in_task or stage_failure):
+                    await self._resume_event.wait()
+                    review_window = self.executor.stage_window
+                    review_started = time.time()
+                    post_frame, post_frame_fresh = await self._capture_post_action_frame(
+                        f"verify_step_{step}", fresh_after=review_started,
+                    )
+                    if (not post_frame_fresh or post_frame is None or not review_started < post_frame.ts <= time.time()
+                            or review_window is None or self.executor.stage_window != review_window):
+                        await self._emit_debug_trace(kind="stage", label="缺少验收画面", status="blocked", step=step)
+                        all_steps.append({
+                            "step": step, "fast_ttft_ms": ttft_ms, "fast_usage": fast_usage,
+                            "actions": [result.to_dict() for result in step_results], "reflection": None,
+                        })
+                        final_status = "paused"
+                        break
+                    burst_action_results = burst_action_results[-32:]
                 if post_frame is None and self._live_stream_frames:
                     drained_pre_reflect = self._drain_live_frames(label=f"pre_reflect_{step}")
                     if drained_pre_reflect:
@@ -1852,9 +2143,24 @@ class SkyDiveRuntime:
                             if saved.seq != prev_seq:
                                 think_captured_frames.append(saved)
 
+                def checked_decision(proposed: ReflectionDecision) -> ReflectionDecision:
+                    if stage and proposed.task_completed and (
+                        stage_failure or stage.revision != self.intent_revision
+                        or (review_window is not None and self.executor.stage_window != review_window)
+                    ):
+                        return ReflectionDecision(task_completed=False, should_continue=False)
+                    return proposed
+
                 think_recorder = asyncio.create_task(_record_frames_during_think())
                 try:
                     await self._emit("reflection.started", step=step)
+                    reason = next((name for active, name in (
+                        (change_method, "切换操作方式"), (bool(stage_failure), "动作组中止重规划"), (fast_emitted_done or stage_review, "最终验收"),
+                        (fast_escalated, "主动请求规划"), (repeated_same_action, "重复动作或等待"),
+                        (hit_burst_cap, "连续动作达到上限"), (step >= self.cfg.agent.max_steps_per_task, "任务步数上限"),
+                        (empty_stop or fast_gave_up_noop, "无有效动作"),
+                    ) if active), "检查执行结果")
+                    await self._emit_debug_trace(kind="llm", label="核验操作结果", status="running", step=step, detail=reason)
                     report = await self.reflector.evaluate(
                         goal=goal,
                         step=step,
@@ -1866,6 +2172,12 @@ class SkyDiveRuntime:
                         frame_warning=post_action_stale_note,
                         history_bounds=self.history.time_bounds(),
                         session_index=self.history.session_index(),
+                        stage_frames=stage.frames if stage else None,
+                    )
+                    decision = checked_decision(report.decision)
+                    await self._emit_debug_trace(
+                        kind="llm", label="核验操作结果", status="done", step=step, duration_ms=report.elapsed_ms,
+                        detail=f"{reason} · 完成={decision.task_completed} · 继续={decision.should_continue}",
                     )
                     burst_action_results = []
                     burst_steps = 0
@@ -1876,7 +2188,6 @@ class SkyDiveRuntime:
                         st = self.memory.stats()
                         self.history.log_eviction(st["evicted_turns"], st["kept_turns"], st["estimated_tokens"])
 
-                    decision = report.decision
                     self._last_reflection = decision
                     self.history.log_reflection(
                         step,
@@ -1962,7 +2273,7 @@ class SkyDiveRuntime:
                         if report.evicted_before_call:
                             st = self.memory.stats()
                             self.history.log_eviction(st["evicted_turns"], st["kept_turns"], st["estimated_tokens"])
-                        decision = report.decision
+                        decision = checked_decision(report.decision)
                         self._last_reflection = decision
                         self.history.log_reflection(
                             step,
@@ -2067,19 +2378,36 @@ class SkyDiveRuntime:
                 "last_reflection": self._last_reflection.model_dump() if self._last_reflection else None,
                 "context": self.memory.stats(),
             }
+            if submitted_at is not None:
+                result["elapsed_ms"] = round((time.monotonic() - submitted_at) * 1000, 2)
+                await self._emit_debug_trace(
+                    kind="task", label="提交至运行结束", status=final_status,
+                    duration_ms=result["elapsed_ms"], step=step,
+                )
             if acted_any:
                 await self._emit("task.completed", status=final_status, goal=goal, total_steps=step)
             return result
         except asyncio.CancelledError:
+            if submitted_at is not None:
+                await self._emit_debug_trace(
+                    kind="task", label="提交至中断", status="stopped", step=step,
+                    duration_ms=(time.monotonic() - submitted_at) * 1000,
+                )
             raise
         except Exception as exc:
-            await self._emit("error", message=str(exc), goal=goal, step=step)
+            message = str(exc) or type(exc).__name__
+            if submitted_at is not None:
+                await self._emit_debug_trace(
+                    kind="task", label="执行异常", status="error", step=step,
+                    duration_ms=(time.monotonic() - submitted_at) * 1000, detail=type(exc).__name__,
+                )
+            await self._emit("error", message=message, goal=goal, step=step)
             if acted_any:
                 await self._emit("task.completed", status="error", goal=goal, total_steps=step)
             return {
                 "status": "error",
                 "goal": goal,
-                "error": str(exc),
+                "error": message,
                 "history_file": str(self.history.history_path),
                 "steps": all_steps,
                 "context": self.memory.stats(),

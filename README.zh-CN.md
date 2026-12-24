@@ -15,12 +15,12 @@
 ```mermaid
 flowchart LR
     U["用户交互\n文本输入 / 麦克风 16 kHz / Esc"] --> C["macOS 原生桌面客户端\nMiniSkydiveApp (SwiftUI)"]
-    C -->|"语音流 media.pcm16 (16 kHz)"| V["本地 Silero VAD + SenseVoice\n(开口检测 / 软暂停 / 转写)"]
+    C -->|"松开后 input.audio.commit (16 kHz)"| V["整段转写（默认本地 SenseVoice）"]
     V --> S{"后端运行入口"}
     C -->|"input.text.append / nack"| S
     S -->|"stdio JSON 管道\n(start_stream.sh)"| SS["stream_session.py"]
     S -->|"WebSocket 主运行时\n(兼容 24kHz 二进制与 16kHz JSON)"| RT["skydive_session.py + runtime.py"]
-    RT --> SP["可选：提前准备下一步\nspeculative_next_step (默认关闭)"]
+    RT --> SP["可选：提前准备下一步\nspeculative_next_step (当前配置开启)"]
     SP -->|"只读 macOS 状态检查\n无弹窗 / 应用匹配 / 非高风险"| E["桌面执行器"]
     SP -.->|"不满足 / 弹窗 / 过期 / 被打断"| L["大模型决策与核验"]
     L --> E
@@ -34,19 +34,21 @@ flowchart LR
 
 1. **双输入与原生语音回复**
    - **文本输入**：在悬浮栏直接输入指令回车提交（`input.text.append`），支持发送新文本时直接打断当前任务。
-   - **语音输入**：客户端采集 16 kHz 单声道 PCM16 音频（带硬件回声消除与静音自动回退），在本地通过 `Silero VAD` 检测说话起止，再由内置 `SenseVoice-Small int8` 模型转写（默认 `mode = "local"`，无需远程 ASR 密钥）。
-   - **语音播报回复（TTS）**：通过 macOS 原生 `AVSpeechSynthesizer` 朗读回复（自动识别中英文），悬浮栏右侧提供一键静音/开启喇叭按钮；用户一开口、发新文字或按 `Esc` 立即停止朗读。
+   - **语音输入**：macOS 浮窗和网页控制台默认关闭麦克风。按住麦克风时仅在本机内存中缓存音频，松开后一次发送给后端转写，按住期间不会根据半句话执行。`Esc`、断线或超过 20 秒会取消本次录音，不发送截断指令。首次授权后请重新按住说话。
+   - **语音播报回复（TTS）**：通过 macOS 原生 `AVSpeechSynthesizer` 朗读回复（自动识别中英文），悬浮栏右侧可开关播报。按住麦克风或发送新文字会停止朗读。
 
-2. **双工流与「提前准备下一步」（默认关闭）**
-   - 在 [runtime.py](src/skydive_agent/agent/runtime.py) 与 [speculative.py](src/skydive_agent/agent/speculative.py) 中实现可选调度器，开关 `speculative_next_step = false`。
-   - **并行准备**：在执行当前动作的同时，允许模型通过 `CANDIDATE:` 行附带一个安全的下一步候选；流式过滤器会实时剥离候选行，绝不污染动作解析器与对话历史。
+2. **双工流与「提前准备下一步」（当前配置开启）**
+   - 在 [runtime.py](src/skydive_agent/agent/runtime.py) 与 [speculative.py](src/skydive_agent/agent/speculative.py) 中实现可选调度器，仓库中的 `config.toml` 设置了 `speculative_next_step = true`，省略该项时默认关闭。
+   - **macOS 条件动作组**：在支持像素坐标和新帧确认的原生执行会话中，`guarded_action_stages` 优先于单候选协议。主模型可流式输出最多 4 行 `STAGE`，只用于同一窗口内已显示的填表或选择操作。单个执行器依次核对窗口、控件原值、执行效果和新帧；失败即丢弃余项，交回主模型重规划。跨应用、下载、对话框等仍逐步决策。
+   - **验收**：`VERIFY` 只请求主模型检查动作组画面与最新画面，不等于任务完成。`max_steps_per_task` 限制快速决策轮数，不是鼠标点击数或秒数。日志中的 `stage` 记录执行和中止原因。
+   - **单候选回退**：设置 `SKYDIVE_GUARDED_ACTION_STAGES=0` 后重启，保留 `speculative_next_step`，允许模型通过 `CANDIDATE:` 行附带一个安全的下一步候选；流式过滤器实时剥离候选行。以下检查和预热适用于单候选模式。
    - **检查后执行**：下一步启动前通过只读 macOS 无障碍接口核对前台应用、窗口标题、无弹窗、焦点类型以及非高风险规则（拦截 `delete` / `remove` / `send` / `publish` / `pay` / `login` / `done` 等高风险动词；当前保留非高风险的点击与拖动）。全部满足时直接派发并跳过一次大模型请求，否则取消并回退给大模型。
    - **预热与防空查**：首次状态检查在首轮大模型思考期后台并发预热（热态检查约 0.09–0.14 秒），未满足前提的旧候选最多重查一次（`speculative_max_wait_probes = 1`）。
 
 3. **随时打断（语音 / 文字 / 键盘）**
    - **文字打断**：发送新文字指令时立刻取消当前任务（`stop_current`）并切换新目标，同时作废未派发的预测候选。
-   - **语音打断**：实时麦克风检测到开口（`speech_start`）后，主运行时立刻软暂停未派发的后续动作并停播语音回复；转写完成后打断旧任务并执行新要求（`stream_session.py` 同样支持开口打断及“停止/取消/停下”口令）。
-   - **键盘急停**：按一次 `Esc` 停止当前任务（或清除屏幕标注）；连按两次 `Esc` 停止任务并暂停监听。
+   - **语音打断**：松开后按完整转写结果处理新要求。需要立刻停止当前操作时直接按 `Esc`。
+   - **键盘急停**：按 `Esc` 取消当前录音、停止当前任务或清除屏幕标注。
    - **边界说明**：已经发出的单个鼠标/键盘动作或正在返回的单次模型请求无法半途撤回，打断作用于动作之间与下一行指令执行之前。
 
 4. **零大模型消耗的界面可视化**
@@ -67,8 +69,8 @@ flowchart LR
 
 | 入口 | 通信方式 | 适用场景 | 音频格式 |
 | :--- | :--- | :--- | :--- |
-| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON 管道 | 现有 Swift 桌面客户端（`start_stream.sh`） | 16 kHz PCM16 base64（`media.pcm16`） |
-| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | 主运行时与可选「提前准备下一步」加速开关 | 同时兼容 24 kHz 二进制音频与 16 kHz `media.pcm16` JSON |
+| [src/skydive_agent/stream_session.py](src/skydive_agent/stream_session.py) | `stdio` JSON 管道 | 现有 Swift 桌面客户端（`start_stream.sh`） | `input.audio.commit`，16 kHz PCM16 |
+| [src/skydive_agent/api/skydive_session.py](src/skydive_agent/api/skydive_session.py) + [runtime.py](src/skydive_agent/agent/runtime.py) | WebSocket / HTTP | 主运行时与可选「提前准备下一步」加速开关 | `input.audio.commit`，兼容旧版流式客户端 |
 
 ---
 
@@ -78,7 +80,9 @@ flowchart LR
 
 | 配置项（`config.toml`） | 环境变量 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `false` | 开启后允许执行当前步的同时提前准备一个安全下一步 |
+| `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true`（仓库配置） | 提前准备调度总开关 |
+| `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true`（仓库配置，省略时为 `false`） | macOS 条件动作组，依赖上面的总开关 |
+| macOS 客户端 | `SKYDIVE_CAPTURE_DISPLAY_ID` | 未设置 | 指定 Quartz 显示器 ID 固定取帧；否则优先取前台窗口所在屏幕。显示器重新连接后请重新核对 ID。 |
 | `agent.speculative_max_wait_probes` | — | `1` | 候选未满足条件时的最大重试检查次数，避免重复空查 |
 | `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | 开启双工流调试小窗并记录 JSONL 性能日志 |
 | `asr.mode` | `SKYDIVE_ASR_MODE` | `"local"` | 默认本地 `SenseVoice-Small int8`；也可切换 `http` / `ws` |
@@ -103,7 +107,19 @@ cp -n .env.example .env.local
 
 打开 [本地控制台](http://127.0.0.1:8790/console) 提交任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 转发到 `start_stream.sh`，属于独立的[本地流式实验](STREAM.md)，不是上述 API Key 入口。
 
-首次启动请在 **系统设置 → 隐私与安全性** 中授予 **麦克风**、**辅助功能** 和 **屏幕录制** 权限。
+在 **系统设置 → 隐私与安全性** 中授予实际控制桌面的进程 **辅助功能** 和 **屏幕录制** 权限。只有使用语音输入才需要麦克风权限。
+
+### 本地三页 PPT 验收
+
+按[任务定义](experiments/tasks/yarlung_tarim_water_vapor_3slides.json)准备无私人信息的桌面，启动已配置模型的主运行时。关闭后台脚本，在终端执行：
+
+```bash
+SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py
+```
+
+默认题为雅江水汽输送。可在测试命令前加 `SKYDIVE_PPT_TASK=qiongzhou`、`taiwan` 或 `tsushima`，三道桥梁题共用[施工方案评分规则](experiments/tasks/qiongzhou_bridge_3slides.json)。每题使用独立新会话。客户端和主运行时均需设置 `SKYDIVE_DESKTOP_TRIAL=1`、`SKYDIVE_CAPTURE_DISPLAY_ID=<实际显示器 ID>`、`SKYDIVE_TRIAL_START_APP='Google Chrome'`，先把新的 Chrome 空白窗口和 PowerPoint 启动页放在指定屏幕上。参见[耗时分析和验收口径](docs/desktop-ppt-latency.md)。
+
+只有输入 `RUN` 才会操作真实电脑。测试只向本机运行时提交指令，不生成文件、不下载素材。MiniSkydive 必须在浏览器取图、在演示客户端编辑保存。确认成品后按回车停表，再逐项评分。必须全部通过且用时严格小于 30 秒；普通单元测试不计为实测成绩。
 
 ### 运行测试
 
@@ -119,11 +135,10 @@ PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
 | 快捷键 | 功能 |
 | :--- | :--- |
-| `⌃Space` | 开启 / 暂停麦克风监听 |
+| 按住麦克风 | 按住录音，松开发送，`Esc` 取消 |
 | `⌥Space` | 显示 / 隐藏悬浮控制栏 |
 | `⌥D` | 开启 / 退出屏幕绘画模式 |
 | `Esc` | 停止当前任务（或在绘画模式下清除屏幕墨迹） |
-| `Esc × 2` | 停止任务并暂停全天候监听 |
 
 ---
 

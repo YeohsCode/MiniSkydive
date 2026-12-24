@@ -60,8 +60,9 @@ APP_ALIASES: dict[str, str] = {
     "wps": "wpsoffice",
     "wps office": "wpsoffice",
     "wpsoffice": "wpsoffice",
-    "powerpoint": "wpsoffice",
-    "ppt": "wpsoffice",
+    "powerpoint": "Microsoft PowerPoint",
+    "ppt": "Microsoft PowerPoint",
+    "keynote": "Keynote",
     "无边记": "Freeform",
     "freeform": "Freeform",
     "画板": "Freeform",
@@ -230,7 +231,7 @@ class CallbackExecutor:
 
 
 class MacOSExecutor:
-    """Real macOS Quartz + `open -a` computer-use executor (Retina-safe, Unicode/CJK-safe)."""
+    """Real macOS Quartz + NSWorkspace computer-use executor."""
 
     def __init__(self, *, app_open_wait_ms: int = 120, coord_space: str = "pixel") -> None:
         self.app_open_wait_ms = app_open_wait_ms
@@ -284,6 +285,8 @@ class MacOSExecutor:
             )
 
     async def _open_app(self, raw_name: str) -> None:
+        from AppKit import NSWorkspace
+
         resolved = resolve_app_name(raw_name)
         if not resolved:
             raise ValueError("open_app requires a non-empty app name")
@@ -292,56 +295,28 @@ class MacOSExecutor:
         if cleaned_raw and cleaned_raw != resolved:
             candidates.append(cleaned_raw)
 
-        last_err = ""
-        opened_name: str | None = None
+        workspace = NSWorkspace.sharedWorkspace()
         for name in candidates:
-            proc = await asyncio.create_subprocess_exec(
-                "open",
-                "-a",
-                name,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, stderr = await proc.communicate()
-            if proc.returncode == 0:
-                opened_name = name
+            if workspace.launchApplication_(name):
                 break
-            last_err = stderr.decode("utf-8", errors="replace").strip()
-
-        if opened_name is None:
-            raise RuntimeError(f"Failed to open app {raw_name!r}: {last_err or 'not found'}")
-
-        # Best-effort bring app window to foreground without blocking the fast/early pipeline for 2s
-        try:
-            escaped = opened_name.replace('"', '\\"')
-            await asyncio.create_subprocess_exec(
-                "osascript",
-                "-e",
-                f'tell application "{escaped}" to activate',
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        except Exception:
-            pass
+        else:
+            raise RuntimeError(f"Failed to open app {raw_name!r}")
 
         if self.app_open_wait_ms > 0:
             await asyncio.sleep(self.app_open_wait_ms / 1000.0)
 
     async def _open_url(self, raw_url: str) -> None:
+        from AppKit import NSWorkspace
+        from Foundation import NSURL
+
         url = raw_url.strip().strip('"').strip("'")
         if not url:
             raise ValueError("open_url requires a non-empty URL")
         if "://" not in url:
             url = "https://" + url
-        proc = await asyncio.create_subprocess_exec(
-            "open",
-            url,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"Failed to open URL {url!r}: {stderr.decode('utf-8', errors='replace').strip()}")
+        target = NSURL.URLWithString_(url)
+        if target is None or not NSWorkspace.sharedWorkspace().openURL_(target):
+            raise RuntimeError(f"Failed to open URL {url!r}")
         if self.app_open_wait_ms > 0:
             await asyncio.sleep(self.app_open_wait_ms / 1000.0)
 

@@ -6,6 +6,39 @@ import Testing
 @Suite("MiniSkydiveKit Clean-Room Tests")
 struct MiniSkydiveKitTests {
 
+    @Test("Window selection and pointer overlays share global Quartz bounds on stacked displays")
+    func secondaryDisplayMapping() {
+        let upper = CGRect(x: -1920, y: -429, width: 1920, height: 1080)
+        let lower = CGRect(x: -1920, y: 651, width: 1920, height: 1080)
+        let displays: [CGDirectDisplayID: CGRect] = [1: CGRect(x: 0, y: 0, width: 2056, height: 1329), 2: upper, 3: lower]
+        #expect(ScreenCaptureEngine.displayForWindow(CGRect(x: -1400, y: 723, width: 1400, height: 966), displays: displays) == 3)
+        #expect(ScreenCaptureEngine.displayForWindow(CGRect(x: -1000, y: 250, width: 800, height: 500), displays: displays) == 2)
+        #expect(ScreenCaptureEngine.displayForWindow(CGRect(x: 5000, y: 3000, width: 100, height: 100), displays: displays) == nil)
+        let point = QuartzActionExecutor.mapToDisplayPoint(x: 640, y: 180, frameSize: CGSize(width: 1280, height: 720), displayBounds: lower)
+        #expect(OverlayController.overlayPoint(point, displayBounds: lower) == CGPoint(x: 960, y: 810))
+        #expect(OverlayController.overlayPoint(CGPoint(x: -1500, y: -410), displayBounds: upper) == CGPoint(x: 420, y: 1061))
+    }
+
+    @Test("Only one complete recording can be consumed after each press")
+    func pressRecordingLifecycle() {
+        let recording = PressRecording()
+        let first = Data([1, 2])
+        let second = Data([3, 4])
+        #expect(recording.append(first))
+        #expect(recording.finish() == nil)
+        recording.begin()
+        #expect(recording.append(first))
+        #expect(recording.append(second))
+        #expect(recording.finish() == first + second)
+        #expect(recording.finish() == nil)
+        recording.begin()
+        #expect(recording.append(first))
+        #expect(!recording.append(Data(count: 16_000 * 2 * 20)))
+        #expect(recording.finish() == nil)
+        recording.begin()
+        #expect(recording.finish() == nil)
+    }
+
     @Test("MediaPacketCodec encodes and decodes big-endian >BdI headers accurately")
     func mediaPacketRoundTrip() {
         let payload = Data([0xDE, 0xAD, 0xBE, 0xEF])

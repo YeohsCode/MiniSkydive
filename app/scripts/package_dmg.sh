@@ -31,7 +31,7 @@ CACHE_DIR="${SKYDIVE_BUILD_CACHE:-$HOME/.cache/miniskydive-build}"
 CACHED_PBS="$CACHE_DIR/$PBS_TARBALL"
 
 echo "==> Step 1/5: Building Release app bundle"
-"$SCRIPT_DIR/bundle.sh"
+SKYDIVE_BUNDLE_OUT=build/dmg "$SCRIPT_DIR/bundle.sh"
 
 mkdir -p "$OUT_DIR" "$CACHE_DIR"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/miniskydive-dmg.XXXXXXXX")"
@@ -42,7 +42,7 @@ mkdir -p "$DMG_ROOT"
 
 echo "==> Step 2/5: Staging $APP_NAME with self-contained relocatable Python 3.12 runtime"
 DEST_APP="$DMG_ROOT/$APP_NAME"
-cp -R "$APP_DIR/build/MiniSkydive.app" "$DEST_APP"
+cp -R "$APP_DIR/build/dmg/MiniSkydive.app" "$DEST_APP"
 
 BACKEND_DIR="$DEST_APP/Contents/Resources/backend"
 mkdir -p "$BACKEND_DIR" "$BACKEND_DIR/models"

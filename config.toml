@@ -78,7 +78,8 @@ early_action_on_partial = true
 early_action_min_chars = 3
 early_action_max_per_utterance = 5
 # Optional speculative next-step planning (disabled by default; enable to prepare 1 safe next step while executing)
-speculative_next_step = false
+speculative_next_step = true
+guarded_action_stages = true
 speculative_max_wait_probes = 1
 # Optional duplex trace debug window & JSONL performance log (disabled by default)
 debug_trace_window = false

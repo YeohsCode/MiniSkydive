@@ -10,6 +10,7 @@ Supports two execution modes against the SAME deployed model & shared KV-cache p
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -72,6 +73,8 @@ class UnifiedDualModeLLM:
         )
         self.last_usage: dict[str, Any] = {}
         self.last_ttft_ms: float | None = None
+        self.last_headers_ms: float | None = None
+        self.last_request_bytes: int | None = None
         self._dedup_checked: bool = False
         self._dedup_enabled: bool = False
         self._uploaded_img_keys: set[str] = set()
@@ -230,6 +233,8 @@ class UnifiedDualModeLLM:
         await self._ensure_dedup_probe()
         self.last_usage = {}
         self.last_ttft_ms = None
+        self.last_headers_ms = None
+        self.last_request_bytes = None
         t0 = time.perf_counter()
 
         force_keys: set[str] | None = None
@@ -239,6 +244,8 @@ class UnifiedDualModeLLM:
             yielded_any = False
             try:
                 async with self._client.stream("POST", self._endpoint(), headers=self._headers(), json=payload) as resp:
+                    self.last_headers_ms = (time.perf_counter() - t0) * 1000.0
+                    self.last_request_bytes = int(resp.request.headers.get("content-length", "0"))
                     if resp.status_code == 409 and attempt == 0:
                         raw_err = await resp.aread()
                         try:
@@ -397,7 +404,10 @@ class UnifiedDualModeLLM:
         """Query OpenAI-compatible `/v1/models` to read deployed server `max_model_len` (best-effort)."""
         try:
             url = f"{self.cfg.base_url.rstrip('/')}/models"
-            resp = await self._client.get(url, headers=self._headers(), timeout=3.0)
+            resp, _ = await asyncio.gather(
+                self._client.get(url, headers=self._headers(), timeout=3.0),
+                self._ensure_dedup_probe(),
+            )
             if resp.status_code >= 400:
                 return None
             items = resp.json().get("data") or []

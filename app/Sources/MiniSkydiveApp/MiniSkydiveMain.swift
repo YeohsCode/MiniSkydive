@@ -178,10 +178,6 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
         toggleBar.target = self
         menu.addItem(toggleBar)
 
-        let toggleLive = NSMenuItem(title: "Toggle Live Voice (⌃Space)", action: #selector(menuToggleLive), keyEquivalent: "")
-        toggleLive.target = self
-        menu.addItem(toggleLive)
-
         let toggleDraw = NSMenuItem(title: "Draw on Screen (⌥D)", action: #selector(menuToggleDraw), keyEquivalent: "")
         toggleDraw.target = self
         menu.addItem(toggleDraw)
@@ -281,6 +277,7 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
     func toggleFloatingPanel(focus: Bool = false) {
         guard let panel = floatingPanel else { return }
         if panel.isVisible {
+            vm.endRecording()
             panel.orderOut(nil)
         } else {
             showFloatingPanel(focus: focus)
@@ -368,7 +365,6 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuToggleBar() { toggleFloatingPanel(focus: true) }
-    @objc private func menuToggleLive() { vm.toggleLive() }
     @objc private func menuToggleDraw() { vm.overlay.toggleDrawMode() }
     @objc private func menuOpenSettings() { openSettingsWindow() }
     @objc private func menuOpenHistory() { openHistoryWindow() }

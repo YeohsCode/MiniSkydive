@@ -156,6 +156,7 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
     public private(set) var activeDisplayId: CGDirectDisplayID = CGMainDisplayID()
     public private(set) var isCapturing: Bool = false
     public private(set) var permissionDenied: Bool = false
+    private let pinnedDisplayID = ProcessInfo.processInfo.environment["SKYDIVE_CAPTURE_DISPLAY_ID"].flatMap { CGDirectDisplayID($0) }
 
     private let sampleQueue = DispatchQueue(label: "ai.miniskydive.capture", qos: .userInitiated)
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
@@ -204,7 +205,42 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
         }
     }
 
+    static func displayForWindow(_ window: CGRect, displays: [CGDirectDisplayID: CGRect]) -> CGDirectDisplayID? {
+        var best: CGDirectDisplayID?
+        var area: CGFloat = 0
+        for (identifier, bounds) in displays {
+            let overlap = bounds.intersection(window)
+            if !overlap.isEmpty && overlap.width * overlap.height > area {
+                best = identifier
+                area = overlap.width * overlap.height
+            }
+        }
+        return best
+    }
+
+    public static func frontmostDisplayID() -> CGDirectDisplayID? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        var displays: [CGDirectDisplayID: CGRect] = [:]
+        for screen in NSScreen.screens {
+            if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                displays[number.uint32Value] = CGDisplayBounds(number.uint32Value)
+            }
+        }
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
+                  (window[kCGWindowLayer as String] as? Int) == 0,
+                  let raw = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: raw),
+                  bounds.width >= 120, bounds.height >= 80 else { continue }
+            return displayForWindow(bounds, displays: displays)
+        }
+        return nil
+    }
+
     public static func preferredActiveDisplayID() -> CGDirectDisplayID {
+        if let front = frontmostDisplayID() { return front }
         let screens = NSScreen.screens
         if !screens.isEmpty {
             let mouse = NSEvent.mouseLocation
@@ -220,17 +256,14 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
         return CGMainDisplayID()
     }
 
-    public func start(includeOwnWindows: Bool = false) async {
+    public func start(includeOwnWindows: Bool = false, displayID: CGDirectDisplayID? = nil) async {
         self.includeOwnWindows = includeOwnWindows
         await stop()
 
-        let preferredId = await MainActor.run { Self.preferredActiveDisplayID() }
+        let preferredId = await MainActor.run { self.pinnedDisplayID ?? displayID ?? Self.preferredActiveDisplayID() }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let mainId = CGMainDisplayID()
-            guard let display = content.displays.first(where: { $0.displayID == preferredId })
-                ?? content.displays.first(where: { $0.displayID == mainId })
-                ?? content.displays.first else {
+            guard let display = content.displays.first(where: { $0.displayID == preferredId }) else {
                 isCapturing = false
                 onError?("No active display available for capture")
                 return
@@ -299,9 +332,9 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
     /// static), which can leave post-action verification with a stale pre-action frame. This pull path
     /// always captures the current display so the runtime can confirm an action's real visual result.
     public func captureFreshFrame() async -> (Data, CapturedFrameMeta)? {
-        let preferredId = await MainActor.run { Self.preferredActiveDisplayID() }
+        let preferredId = await MainActor.run { self.pinnedDisplayID ?? Self.frontmostDisplayID() ?? self.activeDisplayId }
         if !isCapturing || preferredId != activeDisplayId {
-            await start(includeOwnWindows: includeOwnWindows)
+            await start(includeOwnWindows: includeOwnWindows, displayID: preferredId)
         }
         guard let filter = currentFilter, let cfg = currentConfiguration else { return nil }
         let image: CGImage
@@ -313,7 +346,8 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
         }
         let w = image.width
         let h = image.height
-        guard w > 0, h > 0, let jpegData = Self.encodeJPEG(image, quality: jpegQuality) else { return nil }
+        guard preferredId == activeDisplayId, filter === currentFilter,
+              w > 0, h > 0, let jpegData = Self.encodeJPEG(image, quality: jpegQuality) else { return nil }
         let seq = nextSequence()
         latestFrameSize = CGSize(width: w, height: h)
         let meta = CapturedFrameMeta(
@@ -340,7 +374,8 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
     }
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, sampleBuffer.isValid else { return }
+        guard stream === self.stream, type == .screen, sampleBuffer.isValid else { return }
+        let sourceDisplay = activeDisplayId
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let statusRaw = attachments.first?[.status] as? Int,
            let status = SCFrameStatus(rawValue: statusRaw),
@@ -370,6 +405,7 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
         }
 
         guard let jpegData = Self.encodeJPEG(cgImage, quality: jpegQuality) else { return }
+        guard stream === self.stream, sourceDisplay == activeDisplayId else { return }
         lastEmitTime = now
         hasEmittedFirstFrame = true
         let seq = nextSequence()
@@ -377,7 +413,7 @@ public final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
 
         let meta = CapturedFrameMeta(
             sequence: seq,
-            displayId: Int(activeDisplayId),
+            displayId: Int(sourceDisplay),
             width: w,
             height: h,
             changedRect: hasChange ? metrics.rect : [0, 0, 0, 0],

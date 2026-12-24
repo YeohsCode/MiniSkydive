@@ -36,13 +36,10 @@ public final class SkydiveSessionClient {
     private var started = false
 
     public init() {
-        micCapture.onPCMChunk = { [weak self] data, level in
-            guard let self, !data.isEmpty else { return }
-            self.notifyMain { $0.sessionDidUpdateMicLevel(level) }
-            self.sendJSON(type: "media.pcm16", data: ["samples": data.base64EncodedString()])
+        micCapture.onLevel = { [weak self] level in
+            self?.notifyMain { $0.sessionDidUpdateMicLevel(level) }
         }
         micCapture.onError = { [weak self] message in
-            self?.setLive(false)
             self?.notifyMain { $0.sessionDidReceiveError(code: "mic", message: message) }
         }
     }
@@ -50,7 +47,7 @@ public final class SkydiveSessionClient {
     public func connect() {
         guard !started else { return }
         started = true
-        sendJSON(type: "session.create", data: ["client": MiniSkydiveConstants.clientName])
+        sendJSON(type: "session.create", data: ["client": MiniSkydiveConstants.clientName, "live": false])
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             while let line = readLine() {
                 DispatchQueue.main.async { self?.handleIncomingJSON(line) }
@@ -63,9 +60,8 @@ public final class SkydiveSessionClient {
         micCapture.stop()
     }
 
-    public func setLive(_ enabled: Bool) {
-        if !enabled { micCapture.stop() }
-        sendJSON(type: enabled ? "live.start" : "live.stop", data: [:])
+    public func sendRecording(_ samples: Data) {
+        sendJSON(type: "input.audio.commit", data: ["samples": samples.base64EncodedString(), "sample_rate": 16000])
     }
 
     public func sendText(_ text: String) {
@@ -157,10 +153,9 @@ public final class SkydiveSessionClient {
             notifyMain { $0.sessionDidUpdatePhase(phase, label: label, detail: detail) }
 
         case "live.state":
-            let on = (d["on"] as? Bool) ?? false
-            micCapture.isMuted = !on
-            if on { micCapture.start() } else { micCapture.stop() }
-            notifyMain { $0.sessionDidChangeLiveState(on, provider: d["provider"] as? String) }
+            if d["on"] as? Bool == false {
+                notifyMain { $0.sessionDidChangeLiveState(false, provider: d["provider"] as? String) }
+            }
 
         case "live.activity":
             let speaking = (d["active"] as? Bool) ?? false

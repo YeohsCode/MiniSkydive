@@ -3,7 +3,7 @@
 覆盖核心契约：
 1. 默认关闭（speculative_next_step = False）时，提示词与调用链 100% 保持原版，不调用系统探针。
 2. 开启后，流式过滤器实时剥离 CANDIDATE 行，绝不污染动作解析器与对话历史。
-3. 前置条件全部满足时，跳过本轮大模型调用直接派发下一步，仍占正式步数并标记已核实。
+3. 前置条件全部满足时，跳过本轮大模型调用直接派发下一步，仍占正式步数，回执不等于已核实。
 4. 遇到弹窗、切换前台应用、高风险动词、上一步失败、超时过期或用户中断时，立即拦截/取消并回退大模型。
 5. 放开非高风险坐标点击与拖动进入校验，同时拦截删除/发送/付款/登录等不可逆操作。
 6. 状态探针在首次检查无结果时最多重查一次（max_wait_probes = 1），避免重复空查。
@@ -98,6 +98,7 @@ def test_stream_filter_strips_candidate_without_delaying_action() -> None:
 
 
 def test_high_risk_filter_and_non_destructive_click_allowed() -> None:
+    assert is_high_risk_action('replace_text 100 200 "value"', "reversible_edit") is True
     # 不可逆高风险动作必须拦截
     assert is_high_risk_action("click 100 200 delete", "safe_nav") is True
     assert is_high_risk_action('type "hello"', "send") is True
@@ -109,6 +110,25 @@ def test_high_risk_filter_and_non_destructive_click_allowed() -> None:
     assert is_high_risk_action("hotkey CMD+SHIFT+N", "safe_nav") is False
     assert is_high_risk_action("click 150 240", "safe_nav") is False
     assert is_high_risk_action("drag 100 200 300 200", "safe_nav") is False
+
+
+def test_candidate_ttl_includes_time_spent_waiting_for_model_and_parent() -> None:
+    candidate = build_candidate(
+        {"candidate_id": "late", "action_raw": "click 25 32", "risk": "safe_nav",
+         "precondition": {"app_frontmost": "Notes"}, "expected_feedback": "note selected", "ttl_ms": 500},
+        task_id="test", intent_version=1, depends_on="step_1", basis_frame=1,
+        now_ns=1_000_000_000, basis_ns=100_000_000,
+    )
+    assert candidate is not None
+    assert candidate.expires_ns == 600_000_000
+    scheduler = StreamingScheduler(task_id="test")
+    scheduler.record_parent_result("step_1", True, done_frame=1, now_ns=1_000_000_000)
+    assert scheduler.register(candidate)
+    result = scheduler.try_dispatch(
+        RealStateSnapshot(frame=2, observed_ns=1_000_000_000, intent_version=1, app_frontmost="Notes"),
+        lambda _: False, 1_000_000_000,
+    )
+    assert result.reason == "ttl_expired"
 
 
 def test_scheduler_modal_app_switch_expiry_and_max_wait_probes() -> None:
@@ -342,14 +362,17 @@ def test_runtime_speculative_dispatch_skips_llm_and_keeps_clean_history(tmp_path
     res = asyncio.run(rt.submit_text("open safari private window", wait=True))
     assert res["status"] == "completed"
     assert seen_prompt_has_streaming is True
+    history = rt.memory.messages()
+    assert history[0]["content"].count(STREAMING_FAST_OUTPUT) == 1
+    assert all(STREAMING_FAST_OUTPUT not in str(message["content"]) for message in history[1:])
     # 总计 3 步：第 1 步 LLM 打开 Safari，第 2 步零 LLM 直接派发 hotkey，第 3 步 LLM 完成
     assert fast_calls == 2
     assert executed_cmds == ['open_app "Safari"', "hotkey CMD+SHIFT+N", 'done "opened private window"']
-    # 事件流中必须包含注册、派发、核实
     ev_types = [t for t, _ in events]
     assert "speculative.registered" in ev_types
     assert "speculative.dispatch" in ev_types
-    assert "speculative.verified" in ev_types
+    assert "speculative.verified" not in ev_types
+    assert "speculative.acknowledged" in ev_types
     # 对话历史中绝不能混入 CANDIDATE 行
     for msg in rt.memory.messages():
         if msg.get("role") == "assistant":
@@ -499,13 +522,17 @@ def test_debug_trace_writes_jsonl_and_emits_events_only_when_enabled(tmp_path: P
         state_probe=lambda: {"app_frontmost": "Safari", "window_title": "Start", "modal_visible": False, "probe_ms": 5.5},
     )
     rt_on.on_event(lambda ev: events_on.append((ev.type, ev.data)))
-    asyncio.run(rt_on.submit_text("open safari", wait=True))
+    result = asyncio.run(rt_on.submit_text("open safari", wait=True))
     traces = [p for t, p in events_on if t == "debug.trace"]
     kinds = {tr["kind"] for tr in traces}
     assert {"exec", "predict", "llm"} <= kinds
     assert rt_on.debug_trace_path.is_file()
     lines = [json.loads(line) for line in rt_on.debug_trace_path.read_text(encoding="utf-8").splitlines()]
     assert len(lines) == len(traces)
+    assert lines[-1]["kind"] == "task"
+    assert lines[-1]["duration_ms"] == result["elapsed_ms"] > 0
+    assert lines[-1]["status"] == result["status"]
+    assert any(row["label"] == "核验操作结果" and "最终验收" in row["detail"] for row in lines)
     assert any(row["kind"] == "predict" and row["status"] == "dispatch" and row["duration_ms"] == 5.5 for row in lines)
 
 

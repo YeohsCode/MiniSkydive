@@ -22,7 +22,7 @@ struct SettingsWindowView: View {
         Form {
             StreamDetails(vm: vm)
             Toggle("Show short replies as screen captions", isOn: $vm.routeRepliesToCaptions)
-            Toggle("Use microphone", isOn: Binding(get: { vm.liveEnabled }, set: { vm.setLive($0) }))
+            Text("在悬浮栏按住麦克风录音，松开发送，Esc 取消。")
             Toggle("语音播报回复（说话或停止时自动打断）", isOn: $vm.speakReplies)
             Toggle("显示 AI 鼠标指针、轨迹与点击波纹", isOn: $vm.showVirtualCursor)
             Toggle("文本输入时高亮焦点输入框（零大模型消耗）", isOn: $vm.highlightInputFocus)
