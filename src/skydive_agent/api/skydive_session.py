@@ -1176,43 +1176,54 @@ class SkydiveAppSession:
             # 24 kHz mono PCM16 from App MicStreamer
             if len(payload) % 2:
                 return
-            if self.live_on:
-                if self._realtime_active():
-                    await self._ensure_realtime_bridge().push_audio_24k(payload)
-                    return
-                pcm16k = resample_pcm16(payload, 24000, self.runtime.cfg.vad.sample_rate)
-                if not self._audio_logged_nonzero:
-                    from ..audio.vad import rms_dbfs
-                    db = rms_dbfs(pcm16k)
-                    if db > -90.0:
-                        self._audio_logged_nonzero = True
-                        print(f"[AUDIO] Live mic stream active (rms={db:.1f} dBFS)", flush=True)
-                for ev in self.runtime.vad.feed(pcm16k):
-                    if ev.kind == "speech_start":
-                        self._utterance_gen += 1
-                        self._last_partial_text = ""
-                        self._early_acted_count = 0
-                        self._early_attempt_count = 0
-                        self._last_early_partial_len = 0
-                        self._utterance_emitted_ink = False
-                        self._cancel_partial_asr()
-                        print(f"[VAD] speech_start prob={ev.speech_prob}", flush=True)
-                        # Instantly soft-pause pending GUI clicks (both user tasks and proactive screen watch!)
-                        if self.runtime._state in ("running", "watching"):
-                            self.runtime.set_soft_pause(True)
-                        await self.emit("live.activity", who="user", active=True)
-                        await self.set_label("Listening")
-                    elif ev.kind == "speech_partial":
-                        self._spawn_partial_asr_job(ev.pcm, self._utterance_gen)
-                    elif ev.kind == "speech_end":
-                        self._utterance_gen += 1
-                        self._cancel_partial_asr()
-                        print(f"[VAD] speech_end duration={ev.duration_ms:.0f}ms bytes={len(ev.pcm)}", flush=True)
-                        await self.emit("live.activity", who="user", active=False)
-                        self._spawn_asr_job(ev.pcm)
-            else:
-                if len(self._ptt_audio) + len(payload) <= 24000 * 2 * 120:
-                    self._ptt_audio.extend(payload)
+            await self._ingest_audio_pcm(payload, 24000)
+            return
+
+    async def _ingest_audio_pcm(self, payload: bytes, sample_rate: int) -> None:
+        """统一处理 24kHz 二进制流与 16kHz JSON base64 音频流（含说话检测、软暂停与打断）。"""
+        if self.live_on:
+            if self._realtime_active():
+                pcm24k = payload if sample_rate == 24000 else resample_pcm16(payload, sample_rate, 24000)
+                await self._ensure_realtime_bridge().push_audio_24k(pcm24k)
+                return
+            pcm16k = (
+                payload
+                if sample_rate == self.runtime.cfg.vad.sample_rate
+                else resample_pcm16(payload, sample_rate, self.runtime.cfg.vad.sample_rate)
+            )
+            if not self._audio_logged_nonzero:
+                from ..audio.vad import rms_dbfs
+                db = rms_dbfs(pcm16k)
+                if db > -90.0:
+                    self._audio_logged_nonzero = True
+                    print(f"[AUDIO] Live mic stream active (rms={db:.1f} dBFS)", flush=True)
+            for ev in self.runtime.vad.feed(pcm16k):
+                if ev.kind == "speech_start":
+                    self._utterance_gen += 1
+                    self._last_partial_text = ""
+                    self._early_acted_count = 0
+                    self._early_attempt_count = 0
+                    self._last_early_partial_len = 0
+                    self._utterance_emitted_ink = False
+                    self._cancel_partial_asr()
+                    print(f"[VAD] speech_start prob={ev.speech_prob}", flush=True)
+                    # 用户一开口立即软暂停未派发的点击/按键（支持语音打断）
+                    if self.runtime._state in ("running", "watching"):
+                        self.runtime.set_soft_pause(True)
+                    await self.emit("live.activity", who="user", active=True)
+                    await self.set_label("Listening")
+                elif ev.kind == "speech_partial":
+                    self._spawn_partial_asr_job(ev.pcm, self._utterance_gen)
+                elif ev.kind == "speech_end":
+                    self._utterance_gen += 1
+                    self._cancel_partial_asr()
+                    print(f"[VAD] speech_end duration={ev.duration_ms:.0f}ms bytes={len(ev.pcm)}", flush=True)
+                    await self.emit("live.activity", who="user", active=False)
+                    self._spawn_asr_job(ev.pcm)
+        else:
+            pcm24k = payload if sample_rate == 24000 else resample_pcm16(payload, sample_rate, 24000)
+            if len(self._ptt_audio) + len(pcm24k) <= 24000 * 2 * 120:
+                self._ptt_audio.extend(pcm24k)
 
     async def handle_json(self, raw_text: str) -> None:
         try:
@@ -1299,6 +1310,20 @@ class SkydiveAppSession:
             text = str(d.get("text") or "").strip()
             if text:
                 await self._start_task(text, source="text")
+            return
+
+        if etype == "media.pcm16":
+            # 兼容 MiniSkydiveStream.app 发送的 16kHz base64 JSON 音频块
+            samples_b64 = d.get("samples")
+            if isinstance(samples_b64, str) and samples_b64:
+                import base64
+                try:
+                    raw_pcm = base64.b64decode(samples_b64, validate=True)
+                except Exception:
+                    return
+                if raw_pcm and len(raw_pcm) % 2 == 0:
+                    sr = int(d.get("sample_rate") or 16000)
+                    await self._ingest_audio_pcm(raw_pcm, sr)
             return
 
         if etype == "input.audio.end":

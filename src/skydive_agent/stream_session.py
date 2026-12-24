@@ -244,6 +244,48 @@ class StreamSession:
         if self.args.once:
             self.finished.set()
 
+    def emit_visual_feedback(self, command):
+        """零大模型 token：向客户端发送鼠标指针轨迹/点击波纹与焦点输入框高亮提示。"""
+        parts = command.split()
+        if not parts:
+            return
+        verb = parts[0].upper()
+        if verb == "TYPE":
+            self.send("input.highlight")
+            return
+        if verb in ("CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "MOVE", "DRAG"):
+            nums = []
+            for tok in parts[1:]:
+                try:
+                    nums.append(float(tok.strip(",()")))
+                except ValueError:
+                    continue
+            wx, wy, ww, wh = self.window.bounds
+            def _to_global(nx, ny):
+                # stream_runtime 的输入指令使用 0..1000 归一化坐标，这里换算回全局屏幕坐标
+                return (
+                    wx + max(0.0, min(1000.0, nx)) * max(1.0, ww - 1.0) / 1000.0,
+                    wy + max(0.0, min(1000.0, ny)) * max(1.0, wh - 1.0) / 1000.0,
+                )
+            if len(nums) >= 2:
+                gx, gy = _to_global(nums[0], nums[1])
+                self.send(
+                    "cursor.event",
+                    x=gx,
+                    y=gy,
+                    verb=verb.lower(),
+                    click=verb in ("CLICK", "DOUBLE_CLICK", "RIGHT_CLICK"),
+                )
+            if verb == "DRAG" and len(nums) >= 4:
+                gx2, gy2 = _to_global(nums[2], nums[3])
+                self.send(
+                    "cursor.event",
+                    x=gx2,
+                    y=gy2,
+                    verb="drag_end",
+                    click=False,
+                )
+
     async def action(self, snapshot, command):
         if command == "STARTED":
             raise EndTask("planned", "Plan only · " + self.summary)
@@ -275,6 +317,7 @@ class StreamSession:
             fraction, front = visibility(self.window)
             if fraction >= 1 or not front:
                 return "obscured_or_background"
+            self.emit_visual_feedback(command)
             return await dispatch(self.window, command, background=False)
 
         # Do not strand the mouse button or a key between down and up on stop.

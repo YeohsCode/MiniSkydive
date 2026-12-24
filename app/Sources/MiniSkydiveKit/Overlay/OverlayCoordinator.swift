@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Combine
 import Foundation
 import QuartzCore
@@ -44,7 +45,12 @@ public final class OverlayController {
     private var screen: NSScreen?
     private var virtualCursorLayer: CALayer?
     private var virtualCursorHideWork: DispatchWorkItem?
+    private var lastVirtualCursorPoint: CGPoint?
+    private var focusHighlightLayer: CAShapeLayer?
+    private var focusHighlightHideWork: DispatchWorkItem?
     public var virtualCursorEnabled: Bool = true
+    /// 文本输入时是否通过系统无障碍接口高亮当前焦点输入框（零大模型 token 消耗）
+    public var focusHighlightEnabled: Bool = true
 
     public init(model: OverlayModel = OverlayModel()) {
         self.model = model
@@ -194,6 +200,11 @@ public final class OverlayController {
         guard localX >= -30, localY >= -30, localX <= scr.frame.width + 30, localY <= scr.frame.height + 30 else { return }
 
         let targetPt = CGPoint(x: localX, y: localY)
+        // 绘制从上一个指针位置到目标位置的渐隐移动轨迹线，方便直观看到鼠标移动路径
+        if let prevPt = lastVirtualCursorPoint, hypot(targetPt.x - prevPt.x, targetPt.y - prevPt.y) >= 8 {
+            drawCursorTrail(from: prevPt, to: targetPt, in: rootLayer, isDrag: verb.lowercased().contains("drag"))
+        }
+        lastVirtualCursorPoint = targetPt
         let cursor: CALayer
         if let existing = virtualCursorLayer {
             cursor = existing
@@ -265,6 +276,7 @@ public final class OverlayController {
     public func hideVirtualCursor() {
         virtualCursorHideWork?.cancel()
         virtualCursorHideWork = nil
+        lastVirtualCursorPoint = nil
         guard let layer = virtualCursorLayer else { return }
         virtualCursorLayer = nil
         CATransaction.begin()
@@ -272,6 +284,116 @@ public final class OverlayController {
         CATransaction.setCompletionBlock { layer.removeFromSuperlayer() }
         layer.opacity = 0.0
         CATransaction.commit()
+    }
+
+    /// 在透明覆盖层上绘制鼠标移动轨迹线（拖动时加粗并使用靛紫色以区分普通移动）
+    private func drawCursorTrail(from start: CGPoint, to end: CGPoint, in rootLayer: CALayer, isDrag: Bool) {
+        let trail = CAShapeLayer()
+        let path = CGMutablePath()
+        path.move(to: start)
+        path.addLine(to: end)
+        trail.path = path
+        trail.fillColor = nil
+        trail.strokeColor = (isDrag ? NSColor(hex: 0x6366F1, alpha: 0.85) : NSColor(hex: 0x22D3EE, alpha: 0.72)).cgColor
+        trail.lineWidth = isDrag ? 3.8 : 2.4
+        trail.lineCap = .round
+        trail.lineDashPattern = isDrag ? nil : [6, 5]
+        rootLayer.addSublayer(trail)
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.95
+        fade.toValue = 0.0
+        fade.duration = isDrag ? 1.8 : 1.15
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.isRemovedOnCompletion = false
+        fade.fillMode = .forwards
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { trail.removeFromSuperlayer() }
+        trail.add(fade, forKey: "trailFade")
+        CATransaction.commit()
+    }
+
+    /// 零大模型 token 消耗：通过 macOS 原生无障碍接口读取当前真实焦点输入框位置并高亮框选。
+    /// 若系统未暴露焦点元素或不是可编辑输入区域，则静默跳过。
+    public func highlightFocusedInput(duration: TimeInterval = 2.2) {
+        guard focusHighlightEnabled else { return }
+        if canvasPanel == nil { install() }
+        guard let root = rootView, let rootLayer = root.layer, let scr = screen else { return }
+
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef)
+        guard status == .success, let focusedObj = focusedRef else { return }
+        let element = focusedObj as! AXUIElement
+
+        var roleRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef)
+        let role = (roleRef as? String) ?? ""
+        let allowedRoles: Set<String> = [
+            "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXWebArea",
+        ]
+        // 避免误框选整个桌面或超大窗口；只高亮合理尺寸的输入框
+        guard allowedRoles.contains(role) else { return }
+
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posVal = posRef, let sizeVal = sizeRef else {
+            return
+        }
+
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
+              size.width >= 20, size.height >= 14,
+              size.width <= scr.frame.width * 0.92,
+              size.height <= scr.frame.height * 0.65 else {
+            return
+        }
+
+        // 将 Quartz 左上角全局坐标转为 AppKit 左下角局部坐标
+        let localX = origin.x - scr.frame.minX
+        let localY = scr.frame.height - (origin.y - scr.frame.minY) - size.height
+        let rect = CGRect(x: localX - 3, y: localY - 3, width: size.width + 6, height: size.height + 6)
+
+        focusHighlightHideWork?.cancel()
+        focusHighlightLayer?.removeFromSuperlayer()
+
+        let box = CAShapeLayer()
+        box.path = CGPath(roundedRect: rect, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        box.fillColor = NSColor(hex: 0x22D3EE, alpha: 0.08).cgColor
+        box.strokeColor = NSColor(hex: 0x22D3EE, alpha: 0.95).cgColor
+        box.lineWidth = 2.6
+        box.shadowColor = NSColor(hex: 0x4F46E5).cgColor
+        box.shadowOpacity = 0.65
+        box.shadowRadius = 7
+        box.shadowOffset = .zero
+        rootLayer.addSublayer(box)
+        focusHighlightLayer = box
+        canvasPanel?.orderFrontRegardless()
+
+        let pulse = CABasicAnimation(keyPath: "lineWidth")
+        pulse.fromValue = 2.0
+        pulse.toValue = 3.4
+        pulse.duration = 0.45
+        pulse.autoreverses = true
+        pulse.repeatCount = 2
+        box.add(pulse, forKey: "pulse")
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let layer = self.focusHighlightLayer else { return }
+            self.focusHighlightLayer = nil
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.28)
+            CATransaction.setCompletionBlock { layer.removeFromSuperlayer() }
+            layer.opacity = 0.0
+            CATransaction.commit()
+        }
+        focusHighlightHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     /// System recordings include our overlay windows; ScreenCaptureKit excludes our own process via its content filter.

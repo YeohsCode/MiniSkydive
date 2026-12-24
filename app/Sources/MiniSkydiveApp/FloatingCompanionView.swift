@@ -267,6 +267,13 @@ struct FloatingCompanionView: View {
             // Right: Compact drawer toggles
             HStack(spacing: 4) {
                 barIconButton(
+                    vm.speakReplies ? "speaker.wave.2.fill" : "speaker.slash",
+                    active: vm.speakReplies,
+                    help: vm.speakReplies ? "点击关闭语音回复朗读" : "点击开启语音回复朗读"
+                ) {
+                    vm.speakReplies.toggle()
+                }
+                barIconButton(
                     "paintbrush.pointed",
                     active: drawer == .ink || vm.overlay.model.drawModeActive || vm.overlay.model.hasActiveInk,
                     help: "Screen ink and captions (⌥D to draw)"

@@ -15,12 +15,14 @@ public protocol SkydiveSessionDelegate: AnyObject {
     func sessionDidUpdateTask(_ task: TaskRecord)
     func sessionDidExecuteClick(atDisplayPoint point: CGPoint)
     func sessionDidMoveVirtualCursor(atDisplayPoint point: CGPoint, verb: String)
+    func sessionDidRequestInputHighlight()
     func sessionDidUpdateMicLevel(_ level: Float)
     func sessionDidReceiveError(code: String, message: String)
 }
 
 public extension SkydiveSessionDelegate {
     func sessionDidMoveVirtualCursor(atDisplayPoint point: CGPoint, verb: String) {}
+    func sessionDidRequestInputHighlight() {}
 }
 
 /// Local-only macOS transport. The parent process owns window capture and input.
@@ -184,6 +186,21 @@ public final class SkydiveSessionClient {
                 notes: (d["notes"] as? [String]) ?? []
             )
             notifyMain { $0.sessionDidUpdateTask(record) }
+
+        case "input.highlight":
+            notifyMain { $0.sessionDidRequestInputHighlight() }
+
+        case "cursor.event":
+            guard let x = Self.toDouble(d["x"]), let y = Self.toDouble(d["y"]) else { return }
+            let verb = (d["verb"] as? String) ?? "move"
+            let clicked = (d["click"] as? Bool) ?? false
+            let pt = CGPoint(x: x, y: y)
+            notifyMain {
+                $0.sessionDidMoveVirtualCursor(atDisplayPoint: pt, verb: verb)
+                if clicked {
+                    $0.sessionDidExecuteClick(atDisplayPoint: pt)
+                }
+            }
 
         case "error":
             let code = (d["code"] as? String) ?? "runtime"

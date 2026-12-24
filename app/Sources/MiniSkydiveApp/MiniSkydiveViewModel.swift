@@ -20,6 +20,8 @@ final class MiniSkydiveViewModel: ObservableObject {
     let driveMode = ProcessInfo.processInfo.environment["MINISKYDIVE_EXECUTE"] == "1"
     let overlay = OverlayController()
     let hotkeys = GlobalHotkeyMonitor()
+    /// 原生语音播报引擎（回复朗读 + 打断即停）
+    let speechOutput = SpeechOutputEngine()
 
     // Connection & live runtime state
     @Published var connection: ConnectionStatus = .offline
@@ -42,6 +44,29 @@ final class MiniSkydiveViewModel: ObservableObject {
             overlay.model.routeRepliesToCaptions = routeRepliesToCaptions
         }
     }
+    /// 是否使用语音朗读 AI 回复（默认开启，说话或停止时立刻打断停播）
+    @Published var speakReplies: Bool {
+        didSet {
+            defaults.set(speakReplies, forKey: "ms.speakReplies")
+            speechOutput.enabled = speakReplies
+            if !speakReplies { speechOutput.stop() }
+        }
+    }
+    /// 是否在屏幕覆盖层显示 AI 鼠标指针、移动轨迹和点击波纹
+    @Published var showVirtualCursor: Bool {
+        didSet {
+            defaults.set(showVirtualCursor, forKey: "ms.showVirtualCursor")
+            overlay.virtualCursorEnabled = showVirtualCursor
+            if !showVirtualCursor { overlay.hideVirtualCursor() }
+        }
+    }
+    /// 文本输入时是否高亮当前焦点输入框（零大模型 token）
+    @Published var highlightInputFocus: Bool {
+        didSet {
+            defaults.set(highlightInputFocus, forKey: "ms.highlightInputFocus")
+            overlay.focusHighlightEnabled = highlightInputFocus
+        }
+    }
     // macOS Permissions snapshot
     @Published var hasScreenPermission: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
@@ -60,10 +85,15 @@ final class MiniSkydiveViewModel: ObservableObject {
 
     init() {
         self.routeRepliesToCaptions = defaults.bool(forKey: "ms.routeCaptions")
+        self.speakReplies = defaults.object(forKey: "ms.speakReplies") as? Bool ?? true
+        self.showVirtualCursor = defaults.object(forKey: "ms.showVirtualCursor") as? Bool ?? true
+        self.highlightInputFocus = defaults.object(forKey: "ms.highlightInputFocus") as? Bool ?? true
         self.session.delegate = self
 
         overlay.model.routeRepliesToCaptions = routeRepliesToCaptions
-        overlay.virtualCursorEnabled = false
+        overlay.virtualCursorEnabled = showVirtualCursor
+        overlay.focusHighlightEnabled = highlightInputFocus
+        speechOutput.enabled = speakReplies
         overlay.model.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -97,6 +127,7 @@ final class MiniSkydiveViewModel: ObservableObject {
     func shutdown() {
         permissionTimer?.invalidate()
         hotkeys.stop()
+        speechOutput.stop()
         session.disconnect()
     }
 
@@ -116,11 +147,14 @@ final class MiniSkydiveViewModel: ObservableObject {
     func submitDraft() {
         let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        // 新文本打断旧任务的同时立刻停播上一句语音回复
+        speechOutput.stop()
         draftText = ""
         session.sendText(text)
     }
 
     func stopCurrentTask(scope: String = "user") {
+        speechOutput.stop()
         session.sendStop(scope: scope)
         if scope == "escape" {
             liveEnabled = false
@@ -307,6 +341,10 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
     nonisolated func sessionDidUpdateVoiceActivity(speaking: Bool) {
         Task { @MainActor in
             self.isSpeaking = speaking
+            // 用户一开口立刻打断正在播报的语音回复
+            if speaking {
+                self.speechOutput.stop()
+            }
         }
     }
 
@@ -333,6 +371,8 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
                 LiveBubble(text: text, isTranscript: false, isFinal: true, usesScreenCaption: useCaption),
                 autoDismissAfter: text.count > 160 ? nil : 12.0
             )
+            // 同步语音播报 AI 回复（若开启语音回复）
+            self.speechOutput.speak(text)
         }
     }
 
@@ -369,6 +409,12 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
     nonisolated func sessionDidMoveVirtualCursor(atDisplayPoint point: CGPoint, verb: String) {
         Task { @MainActor in
             self.overlay.showVirtualCursor(atDisplayPoint: point, verb: verb)
+        }
+    }
+
+    nonisolated func sessionDidRequestInputHighlight() {
+        Task { @MainActor in
+            self.overlay.highlightFocusedInput()
         }
     }
 
