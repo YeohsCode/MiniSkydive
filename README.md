@@ -94,16 +94,14 @@ Configure in [`config.toml`](config.toml) or via environment variables (optional
 # 1. Install Python dependencies
 ./install.sh
 
-# 2. Configure API endpoint/model/token
-cp .env.example .env.local
+# 2. Set SKYDIVE_API_BASE_URL, SKYDIVE_MODEL and SKYDIVE_API_TOKEN (API key) in .env.local
+cp -n .env.example .env.local
 
-# 3. Build the native Swift client
-cd app && swift build -c release --product MiniSkydiveApp && cd ..
-
-# 4. Launch (see STREAM.md for details)
-./start_app.sh      # Main runtime app
-./start_stream.sh   # Local streaming app (supports --window / --debug-trace)
+# 3. After configuring the API key, start the main runtime
+.venv/bin/python -m skydive_agent.cli serve --config config.toml
 ```
+
+Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [local streaming experiment](STREAM.md), not the API-key workflow above.
 
 Grant **Microphone**, **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy & Security*.
 

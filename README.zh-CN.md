@@ -94,16 +94,14 @@ flowchart LR
 # 1. 安装 Python 依赖并准备本地环境
 ./install.sh
 
-# 2. 复制并填写模型接口配置（或通过客户端设置界面配置）
-cp .env.example .env.local
+# 2. 在 .env.local 中填写 SKYDIVE_API_BASE_URL、SKYDIVE_MODEL 和 SKYDIVE_API_TOKEN（API Key）
+cp -n .env.example .env.local
 
-# 3. 编译原生 Swift 桌面客户端
-cd app && swift build -c release --product MiniSkydiveApp && cd ..
-
-# 4. 启动（详见 STREAM.md）
-./start_app.sh      # 主运行时桌面端
-./start_stream.sh   # 本地流式桌面端（支持 --window / --debug-trace）
+# 3. 填好配置后启动 API 主运行时
+.venv/bin/python -m skydive_agent.cli serve --config config.toml
 ```
+
+打开 [本地控制台](http://127.0.0.1:8790/console) 提交任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 转发到 `start_stream.sh`，属于独立的[本地流式实验](STREAM.md)，不是上述 API Key 入口。
 
 首次启动请在 **系统设置 → 隐私与安全性** 中授予 **麦克风**、**辅助功能** 和 **屏幕录制** 权限。
 

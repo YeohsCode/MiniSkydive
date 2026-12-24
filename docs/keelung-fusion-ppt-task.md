@@ -10,15 +10,12 @@
   - 创建和修改演示文稿、文档、表格**必须真实打开桌面客户端**（`Microsoft PowerPoint` / `Keynote` 等）并在界面上可见编辑；
   - 严禁在用户未要求命令行时使用后台脚本、`curl` 或 Python 文件生成器绕过可见界面。
 
-## 2. 环境核查结果（本机 vs 测试虚拟机）
+## 2. 运行条件与本地调试边界
 
-- **宿主机（macOS M4）**：已安装 `Microsoft PowerPoint.app`、`Keynote.app`、`Google Chrome.app`、`Safari.app`。
-- **测试虚拟机（MacArena）**：此前第 12 轮已确认**未安装 Keynote / PowerPoint**，因此该任务应优先在宿主机（或已补装 PPT 客户端的虚拟机）上运行。
-- **当前未在 Antigravity 宿主会话内直接跑通的真实原因（纠偏记录）**：
-  - 此前文档误写为“缺少 `OPENAI_API_KEY`”——**这是错误的**，搞混了桌面客户端用户模板与仓库实测链路。
-  - 仓库前 12 轮 MacArena 基准测试实际使用的是 [`experiments/paired/terra.py`](../experiments/paired/terra.py)：写死 `MODEL = "gpt-6.1-terra"`，调用本机 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`（复用 ChatGPT 订阅登录态），通过本地 OpenAI 兼容转发服务对接 `SkyDiveRuntime`，**无需任何 `OPENAI_API_KEY`**。
-  - 实测脚本已改为复用同一套 `terra.Transport` 链路：[`scripts/run_keelung_ppt_terra.py`](../scripts/run_keelung_ppt_terra.py)。
-  - **当前的真实阻塞是 macOS 权限**：当前运行进程 `Antigravity` 已拥有屏幕录制权限（`screen_capture: True`），但**尚未拥有辅助功能/键鼠控制权限（`accessibility: False`, `post_event: False`）**，因此无法直接操作宿主机的 Chrome / PowerPoint / Keynote。在 **系统设置 → 隐私与安全性 → 辅助功能** 中授权后（或在已授权的终端中运行下方命令），即可直接实跑并同步录屏。
+- 使用已安装浏览器和 PowerPoint 或 Keynote 的 macOS 环境。为实际执行任务的应用授予屏幕录制和辅助功能（AX）权限。系统权限用于观察和操作桌面，不能替代模型 API 鉴权。
+- 本任务使用 MiniSkydive 主运行时，由用户提供视觉模型的 API 地址、模型名和 API Key。未配置密钥时先完成配置，不自动改用本机登录态。
+
+> **仅限本地调试**：`cf84a2d` 的 “use Codex CLI terra transport instead of API key and document AX permission gate” 是针对特定开发机的调试方案，不是产品功能。开发者如有需要，可在仓库外自行选配；不要把本机 CLI 路径、登录态、固定模型或专用转发脚本纳入工程。
 
 ## 3. 30 秒目标的真实耗时拆解与优化路线
 
@@ -36,15 +33,16 @@
 
 ## 4. 启动与验收步骤
 
-```bash
-# 1. 检查 Codex CLI 登录态链路与 macOS 屏幕录制/辅助功能权限（无需任何 API Key）
-.local/pairenv/bin/python scripts/run_keelung_ppt_terra.py --check
+在仓库根目录执行 `cp -n .env.example .env.local`，然后在 `.env.local` 中填写 `SKYDIVE_API_BASE_URL`、`SKYDIVE_MODEL` 和 `SKYDIVE_API_TOKEN`（API Key）。不要提交密钥。确保已安装项目依赖且没有其他实例占用端口，再启动主运行时：
 
-# 2. 在已授权辅助功能的终端或重启授权后的宿主中实跑并录屏（全程可见 UI，禁止后台脚本）
-.local/pairenv/bin/python scripts/run_keelung_ppt_terra.py --out runs/keelung_ppt_demo
+```bash
+SKYDIVE_SPECULATIVE_NEXT_STEP=true SKYDIVE_DEBUG_TRACE_WINDOW=true \
+  .venv/bin/python -m skydive_agent.cli serve --config config.toml
 ```
+
+打开 [本地控制台](http://127.0.0.1:8790/console)，提交任务定义中的 `instruction`。从提交开始计时，直到在可见界面逐页确认成品。30 秒是目标，不是实测成绩。
 
 验收时对照 `experiments/tasks/keelung_fusion_ppt_3slides.json` 中的 `acceptance_criteria`：
 1. 全程可见操作浏览器与 PowerPoint/Keynote，未走 `run_bash` 后台脚本；
 2. 恰好 3 页、主题为《基隆可控核聚变电厂的选址方案》、含真实实景照片且为海报风格排版；
-3. 从调试小窗导出的 `duplex_trace.jsonl` 记录真实端到端用时与各步骤耗时分布。
+3. 记录整题用时，用会话目录中的 `duplex_trace.jsonl` 分析各步骤耗时；日志不能替代成品验收。
