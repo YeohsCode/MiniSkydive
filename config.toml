@@ -83,6 +83,7 @@ speculative_max_wait_probes = 1
 # Optional duplex trace debug window & JSONL performance log (disabled by default)
 debug_trace_window = false
 # Slow-model memory interval recall & controlled bash tool
-allow_slow_bash = true
+# 默认关闭后台脚本，确保联网查找与文档/PPT 操作优先走可见 UI 界面；需要纯终端任务时可显式开启
+allow_slow_bash = false
 slow_bash_timeout_s = 30.0
 slow_max_tool_rounds = 12

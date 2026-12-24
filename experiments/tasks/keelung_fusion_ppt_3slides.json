@@ -1,0 +1,56 @@
+{
+  "id": "keelung-fusion-ppt-3slides-poster",
+  "title": "基隆可控核聚变电厂选址方案 · 3页实景海报风PPT",
+  "environment": "host_macos_or_vm_with_ppt_client",
+  "recommended_apps": {
+    "browser": ["Google Chrome", "Safari"],
+    "presentation": ["Microsoft PowerPoint", "Keynote"]
+  },
+  "constraints": {
+    "ui_visible_only": true,
+    "forbid_background_scripts": true,
+    "allow_slow_bash": false,
+    "target_duration_seconds": 30,
+    "slide_count": 3,
+    "visual_style": "视觉海报风格（大图实景背景 + 高对比标题 + 清晰卡片式排版 + 统一配色）",
+    "photo_requirement": "必须使用真实通过浏览器搜索到的基隆海岸/港口/电力基础设施等实景照片，严禁纯色空底或占位方块"
+  },
+  "instruction": "请全程在可见界面中操作（严禁使用后台脚本或 Python 直接生成 pptx 文件）：1) 打开浏览器（Google Chrome 或 Safari）搜索并获取基隆海岸/基隆港/八斗子/协和电厂周边的真实实景照片；2) 打开演示文稿客户端（Microsoft PowerPoint 或 Keynote），新建 3 页宽屏演示文稿，主题为《基隆可控核聚变电厂的选址方案》；3) 采用视觉海报风格与排版（第1页封面海报：主标题+副标题+基隆实景大图；第2页选址候选点对比：地理、冷却水条件、电网接入、安全缓冲 4 个维度+实景配图；第3页推荐方案与风险缓释路线：关键里程碑+社区沟通+海报式收尾页）。",
+  "slides_spec": [
+    {
+      "page": 1,
+      "role": "封面海报",
+      "required_elements": [
+        "主标题：基隆可控核聚变电厂选址方案",
+        "副标题：能源转型与滨海空间规划评估",
+        "满版或半幅真实基隆海岸/港口实景照片",
+        "暗色渐变遮罩或高对比排版确保文字清晰可读"
+      ]
+    },
+    {
+      "page": 2,
+      "role": "候选选址对比",
+      "required_elements": [
+        "2-3 个具体评估维度或候选区域对比卡片（冷却海水取水、电网接入、地质与台风防护、居民缓冲区）",
+        "至少 1 张真实滨海/工业/电力设施实景配图",
+        "字号层次清晰、留白合理、不堆砌长段落"
+      ]
+    },
+    {
+      "page": 3,
+      "role": "推荐方案与推进路线",
+      "required_elements": [
+        "明确推荐方向与核心理由摘要",
+        "分阶段推进时间线或风险缓释要点（环评、安全、并网、公众沟通）",
+        "实景配图或海报式视觉收尾版式"
+      ]
+    }
+  ],
+  "acceptance_criteria": [
+    "全过程均在可见浏览器与 PPT 客户端中完成，未调用 run_bash 或后台脚本生成 pptx",
+    "共恰好 3 页，主题严格为《基隆可控核聚变电厂的选址方案》",
+    "每页包含真实可辨认的实景照片，无拉伸变形或遮挡文字",
+    "整体为视觉海报风格，文字对比度高、无重叠溢出",
+    "开启双工调试小窗并记录 duplex_trace.jsonl 端到端耗时，对比 30 秒目标"
+  ]
+}
