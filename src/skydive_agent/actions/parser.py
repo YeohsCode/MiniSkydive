@@ -8,7 +8,7 @@ import shlex
 
 from ..types import ActionCommand
 
-_STRING_VERBS = {"say", "reply", "answer", "popup", "speak", "type", "open_app", "open_url", "done", "escalate", "plan"}
+_STRING_VERBS = {"say", "reply", "answer", "popup", "speak", "type", "open_app", "open_url", "click_ax", "done", "escalate", "plan"}
 _PREFIX_RE = re.compile(r"^(?:[-*•>]+\s*|\d+[.)]\s+|`+)")
 _DSML_INVOKE_RE = re.compile(r'^<[｜|]DSML[｜|]\s*invoke\s+name=["\']([A-Za-z_]+)["\']\s*>?\s*')
 _DSML_CLOSE_RE = re.compile(r"</?[｜|]DSML[｜|][^>]*>")

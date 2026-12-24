@@ -36,6 +36,11 @@ def test_desktop_fact_tracker_reports_only_new_non_temp_files(tmp_path):
     assert not any(p.endswith(".crdownload") for p in names)
 
 
+def test_parse_click_ax_command():
+    cmd = parse_action_line('click_ax "Save"')
+    assert cmd is not None and cmd.verb == "click_ax" and cmd.args["text"] == "Save"
+
+
 @pytest.fixture
 def desktop(monkeypatch):
     cfg = AppConfig()

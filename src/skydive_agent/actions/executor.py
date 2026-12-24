@@ -496,6 +496,15 @@ class MacOSExecutor:
             self._type_text_sync(text)
             return
 
+        if verb == "click_ax":
+            from .desktop_facts import click_ax_control
+
+            label = str(args.get("text", "")).strip()
+            ok, detail = click_ax_control(label)
+            if not ok:
+                raise RuntimeError(detail)
+            return
+
         if verb in ("press", "hotkey"):
             keys = [str(k).strip().lower() for k in args.get("keys", []) if str(k).strip()]
             if not keys:
