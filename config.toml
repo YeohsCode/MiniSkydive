@@ -30,6 +30,8 @@ keep_initial_frame = false
 compact_evicted_summary = true
 prefill_on_rollover = true
 image_token_estimate = 900
+# 仅在上下文中保留最近 N 张内联截图（旧帧保留文本与磁盘归档，避免公有云/无去重代理请求体膨胀至数 MB；设 0 关闭）
+recent_image_limit = 4
 runs_dir = "runs"
 
 [vad]
@@ -81,6 +83,8 @@ early_action_max_per_utterance = 5
 speculative_next_step = true
 guarded_action_stages = true
 speculative_max_wait_probes = 1
+# 受监护的多步阶段批执行（每轮最多 6 条有序动作，配合 0.8B 实时视频流监护异常刹车）
+batch_actions_max = 6
 # Optional duplex trace debug window & JSONL performance log (disabled by default)
 debug_trace_window = false
 # Slow-model memory interval recall & controlled bash tool

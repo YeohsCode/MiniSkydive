@@ -10,7 +10,6 @@ from PIL import Image
 
 from skydive_agent.actions.display_target import StageControl, TextFocus, Window
 from skydive_agent.actions import display_target
-from skydive_agent.actions.image_transfer import ImageTransfer
 from skydive_agent.actions.parser import parse_action_line
 from skydive_agent.api import skydive_session
 from skydive_agent.agent.stages import ActionStage, StageItem
@@ -18,24 +17,23 @@ from skydive_agent.config import AppConfig
 from skydive_agent.types import ScreenFrame
 
 
-def test_download_requires_a_new_decodable_named_file(tmp_path):
-    previous = tmp_path / "old.jpg"
-    Image.new("RGB", (8, 8)).save(previous)
-    transfer = ImageTransfer(7, started_ns=time.time_ns() + 1_000_000_000)
-    transfer.note_name("old.jpg")
-    assert transfer.confirmed_file((tmp_path,)) is None
-    transfer = ImageTransfer(7, started_ns=0)
-    transfer.note_name("../old.jpg")
-    assert transfer.filename is None
-    transfer.note_name("current.png")
-    target = tmp_path / "current.png"
-    target.symlink_to(previous)
-    assert transfer.confirmed_file((tmp_path,)) is None
-    target.unlink()
-    target.write_bytes(b"not an image")
-    assert transfer.confirmed_file((tmp_path,)) is None
-    Image.new("RGB", (8, 8)).save(target)
-    assert transfer.confirmed_file((tmp_path,)) == target
+def test_desktop_fact_tracker_reports_only_new_non_temp_files(tmp_path):
+    from skydive_agent.actions.desktop_facts import DesktopFactTracker
+
+    old = tmp_path / "before.pdf"
+    old.write_bytes(b"old")
+    tracker = DesktopFactTracker(watch_dirs=(tmp_path,))
+    tracker.reset(started_at=time.time() + 2.0)
+    assert tracker.recent_new_files() == []
+
+    tracker.reset(started_at=time.time() - 0.5)
+    part = tmp_path / "downloading.crdownload"
+    part.write_bytes(b"partial")
+    fresh = tmp_path / "report.csv"
+    fresh.write_bytes(b"a,b\n1,2\n")
+    names = [p for p, _ in tracker.recent_new_files()]
+    assert any(p.endswith("report.csv") for p in names)
+    assert not any(p.endswith(".crdownload") for p in names)
 
 
 @pytest.fixture
@@ -74,70 +72,6 @@ def test_one_decision_edits_only_the_verified_field(desktop, monkeypatch, case):
     expected = ['click 320 200', 'press cmd+a', 'type "first\\nsecond"']
     assert result.ok == (case == "ok")
     assert lines == expected[:{"ok": 3, "unknown": 1, "pause": 0}.get(case, 2)]
-
-
-@pytest.mark.parametrize("filename", [None, "pending.png"])
-def test_unconfirmed_image_allows_editor_and_new_document_but_not_link_paste(desktop, monkeypatch, filename):
-    session, executor = desktop
-    monkeypatch.setattr(executor, "_clipboard", lambda: (21, True))
-    opener = AsyncMock()
-    opener.execute.return_value = SimpleNamespace(ok=True)
-    session.select_window = AsyncMock(return_value=True)
-    monkeypatch.setattr(executor, "_local_executor", lambda: opener)
-    frame = session.latest_app_frame
-
-    async def transfer():
-        await executor.execute(parse_action_line("click 320 200 right"), frame)
-        executor.transfer.filename = filename
-        probe = Mock(side_effect=AssertionError("opening an editor must not inspect downloads"))
-        monkeypatch.setattr(executor.transfer, "confirmed_file", probe)
-        result = await executor.execute(parse_action_line('open_app "PowerPoint"'), frame)
-        assert result.ok
-        opener.execute.assert_awaited_once()
-        session.select_window.assert_awaited_once_with("Microsoft PowerPoint")
-        editor = Window(22, 50, (-1600, 0, 1400, 800), 2, "Microsoft PowerPoint")
-        session.window_target.basis = session.window_target.align.return_value = editor
-        assert (await executor.execute(parse_action_line("hotkey CMD+N"), frame)).ok
-        assert (await executor.execute(parse_action_line('type "Title"'), frame)).ok
-        session.runtime.wait_for_visual_update.assert_not_awaited()
-        probe.assert_not_called()
-        paste = parse_action_line("hotkey CMD+V")
-        assert (await executor.execute(paste, frame)).error == "clipboard_missing_bitmap"
-        monkeypatch.setattr(executor, "_clipboard", lambda: (22, False))
-        assert (await executor.execute(paste, frame)).error == "clipboard_missing_bitmap"
-        monkeypatch.setattr(executor, "_clipboard", lambda: (23, True))
-        assert (await executor.execute(paste, frame)).ok
-        assert session.request_cmd.await_count == 4
-
-    asyncio.run(transfer())
-
-
-@pytest.mark.parametrize("case", ["ready", "pause", "superseded", "window_changed", "consent_revoked", "wrong_folder"])
-def test_named_image_wait_is_interruptible(desktop, monkeypatch, case):
-    session, executor = desktop
-    editor = Window(22, 50, (-1600, 0, 1400, 800), 2, "Microsoft PowerPoint")
-    session.window_target.basis = session.window_target.align.return_value = editor
-    transfer = executor.transfer = ImageTransfer(21, filename="current.png")
-    probe = Mock(side_effect=[None, Path.home() / "Downloads" / "current.png"])
-    monkeypatch.setattr(transfer, "confirmed_file", probe)
-
-    async def wake(timeout):
-        assert 0 < timeout <= 0.1
-        if case == "pause":
-            session.runtime._resume_event.clear()
-        elif case == "superseded":
-            session.runtime.intent_revision += 1
-        elif case == "window_changed":
-            session.window_target.align.return_value = None
-        elif case == "consent_revoked":
-            session.drive_consent = False
-
-    session.runtime.wait_for_visual_update.side_effect = wake
-    folder = "Desktop" if case == "wrong_folder" else "Downloads"
-    result = asyncio.run(executor.execute(parse_action_line(f'type "~/{folder}/current.png"'), session.latest_app_frame))
-    assert result.ok == (case == "ready")
-    assert session.request_cmd.await_count == int(case == "ready")
-    session.runtime.wait_for_visual_update.assert_awaited_once()
 
 
 @pytest.mark.parametrize("case", ["success", "ordinary_client", "no_effect", "changed", "wrong_app", "cancelled"])

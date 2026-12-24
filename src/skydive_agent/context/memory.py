@@ -312,9 +312,13 @@ class SharedKVCacheMemory32K:
         total = sys_tokens + sum(self._turn_tokens(t) for t in self._turns)
         return total >= int(self.input_budget * self.cfg.rollover_idle_ratio)
 
-    def prune_old_images(self, *, keep_recent_frames: int = 3) -> int:
-        """Strip older inline image bytes on non-dedup public WAN APIs after task completion.
-        Preserves all text & archived seq references (full images stay on disk for `recall_history`)."""
+    def prune_old_images(self, *, keep_recent_frames: int = 3, trigger_above: int | None = None) -> int:
+        """滞后批量裁剪旧内联图像：仅当总内联帧数超过阈值时才一次性裁回 keep_recent_frames，
+        兼顾请求体上限与多轮连续前缀缓存/线程复用（完整截图仍保留在磁盘供 recall_history 读取）。"""
+        total_frames = sum(len(turn.all_frames()) for turn in self._turns)
+        threshold = trigger_above if trigger_above is not None else max(keep_recent_frames * 2, keep_recent_frames + 2)
+        if total_frames <= threshold:
+            return 0
         frames_seen = 0
         pruned = 0
         for turn in reversed(self._turns):

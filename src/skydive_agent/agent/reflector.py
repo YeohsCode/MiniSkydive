@@ -252,6 +252,8 @@ class PostActionReflector:
             extra_frames=extra_frames,
             tag=f"{tag_prefix}_prompt",
         )
+        if memory.cfg.recent_image_limit > 0:
+            memory.prune_old_images(keep_recent_frames=memory.cfg.recent_image_limit)
         messages = memory.messages()
         try:
             res: LLMCallResult = await self.llm.reflect_low_thinking(messages)

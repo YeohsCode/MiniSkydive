@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable
 from PIL import Image, ImageDraw
 
 from ..actions.bash_tool import parse_bash_directive, run_safe_bash
+from ..actions.desktop_facts import DesktopFactTracker
 from ..actions.executor import (
     ActionExecutor,
     DryRunExecutor,
@@ -75,6 +76,8 @@ class SkyDiveRuntime:
         frame_provider: Callable[[int], ScreenFrame] | None = None,
         fresh_frame_provider: Callable[[int], ScreenFrame | Awaitable[ScreenFrame] | None] | None = None,
         state_probe: Callable[[], dict[str, Any]] | None = None,
+        batch_guard: Callable[[ActionCommand, int, list[ActionResult]], Awaitable[str | None] | str | None] | None = None,
+        fact_provider: Callable[[], str] | None = None,
     ):
         self.cfg = cfg or AppConfig()
         if history is not None:
@@ -101,17 +104,45 @@ class SkyDiveRuntime:
             and callable(getattr(self.executor, "execute_stage_item", None))
             and getattr(self.executor, "supports_field_edit", False)
         )
+        use_batch_mode = self.cfg.agent.batch_actions_max > 1 and not self._stages_enabled
         system_prompt = SHARED_SYSTEM_PROMPT
-        if self.cfg.agent.speculative_next_step:
+        if self.cfg.agent.speculative_next_step and not use_batch_mode:
             system_prompt += "\n\n" + (STAGE_PROMPT if self._stages_enabled else STREAMING_FAST_OUTPUT)
             if getattr(self.executor, "supports_field_edit", False):
                 system_prompt += DESKTOP_EDIT_HINT
+        if use_batch_mode:
+            system_prompt += (
+                "\n\n[GUARDED MULTI-STEP STAGE MODE — OVERRIDES SINGLE-ACTION RULE]\n"
+                f"To minimize round-trip latency, when targets are already visible or keyboard/URL steps are deterministic, "
+                f"emit a concise ordered stage of 2-{self.cfg.agent.batch_actions_max} commands in ONE FAST_ACTION turn "
+                "(one command per line) instead of asking one click at a time.\n"
+                "- Prefer `open_url \"https://...\"` to jump directly to a search/result URL instead of clicking address bar + typing + pressing Enter.\n"
+                "- Combine obvious deterministic sequences on the visible screen: e.g. `click X1 Y1` -> `type \"Title\"` -> `click X2 Y2` -> `type \"Subtitle\"`, "
+                "or `double_click X Y` -> `hotkey cmd+a` -> `type \"...\"` -> `double_click X2 Y2` -> `hotkey cmd+a` -> `type \"...\"`, "
+                "or `click X Y` -> `type \"query\"` -> `press ENTER`.\n"
+                "- Do NOT pad turns with `wait 1000`. Avoid standalone `wait` unless a page/app is actively loading; if needed inside a batch, keep waits short (`wait 300`–`wait 400`).\n"
+                "- NEVER chain dialog-only shortcuts (such as `hotkey cmd+shift+g`) in the same batch after clicking a menu item before the file dialog is visibly open! Stop the batch right after triggering the dialog, verify it is open on the next frame, then operate it.\n"
+                "- In macOS Save/Open dialogs, prefer `press ENTER` to confirm after typing a filename or selecting a file (more reliable than clicking a small Save/Open button). Always check `[LIVE DESKTOP FACTS]` (`New files since task start`) to verify a file actually landed on disk and use its exact reported path; NEVER guess `/tmp/...`.\n"
+                "- A local real-time 0.8B video watchdog monitors every inter-step transition and will immediately halt remaining actions if an unexpected dialog/window steals focus or a required dialog is missing.\n"
+                "- Stop the batch at genuine visual boundaries (opening a new web page/file picker whose coordinates are not yet visible, or verifying final saved output). Never emit `done` inside an unverified batch.\n"
+            )
         self.memory = SharedKVCacheMemory32K(system_prompt, self.cfg.context)
         self.reflector = PostActionReflector(self.llm)
         self._frame_provider = frame_provider
         self._fresh_frame_provider = fresh_frame_provider
         # 可选的实时系统状态探针（默认使用只读 macOS JXA 探针），仅在开启 speculative_next_step 时调用
         self._state_probe: Callable[[], dict[str, Any]] = state_probe or probe_macos_state
+        # 可选的步间实时监护回调（例如由 EfficientStream-0.8B 实时视频观察器驱动），返回非空原因时立刻刹车中止本轮剩余批动作
+        self._batch_guard = batch_guard
+        # 通用桌面环境事实追踪器（仅在非 dry_run 且开启批执行时默认启用，也可由调用方显式注入）
+        self._fact_tracker: DesktopFactTracker | None = None
+        if fact_provider is not None:
+            self._fact_provider: Callable[[], str] | None = fact_provider
+        elif use_batch_mode and not self.cfg.agent.dry_run:
+            self._fact_tracker = DesktopFactTracker()
+            self._fact_provider = self._fact_tracker.snapshot
+        else:
+            self._fact_provider = None
         self._spec_scheduler: StreamingScheduler | None = None
         # 双工流实时调试追踪日志（仅在 debug_trace_window=True 时落盘与推送）
         self._debug_trace_enabled: bool = bool(getattr(self.cfg.agent, "debug_trace_window", False))
@@ -1102,8 +1133,6 @@ class SkyDiveRuntime:
         pending_fast_summary = ""
         post_action_stale_note = ""
         recent_signatures: list[str] = []
-        paste_recovery = ""
-        last_edit_was_paste = False
         consecutive_waits = 0
         from_reflect = False
         post_think_frames: list[ScreenFrame] = []
@@ -1117,10 +1146,22 @@ class SkyDiveRuntime:
             and not instant_clear
             and not self.cfg.agent.dry_run
         )
+        if self._fact_tracker is not None:
+            self._fact_tracker.reset()
+        batch_halt_note = ""
         use_stages = use_speculative and self._stages_enabled
-        fast_output_prompt = STREAMING_FAST_REMINDER if use_speculative else _FAST_OUTPUT
+        use_batch = self.cfg.agent.batch_actions_max > 1 and not use_stages and not early_partial and not proactive_watch and not instant_clear
         if use_stages:
             fast_output_prompt = STAGE_REMINDER
+        elif use_batch:
+            fast_output_prompt = (
+                f"GUARDED_BATCH: emit 2-{self.cfg.agent.batch_actions_max} deterministic ordered action lines in ONE turn "
+                "whenever targets are visible or keyboard/URL steps are known (e.g. open_url, double_click+cmd+a+type, "
+                "title+subtitle). Avoid unnecessary `wait 1000` (use at most 300-400ms only when loading). "
+                "Stop before operating a not-yet-open file dialog (never blind-chain cmd+shift+g)."
+            )
+        else:
+            fast_output_prompt = STREAMING_FAST_REMINDER if use_speculative else _FAST_OUTPUT
         field_edits = use_speculative and getattr(self.executor, "supports_field_edit", False)
         if field_edits and not use_stages:
             fast_output_prompt += ' Prefer replace_text for whole-field edits.'
@@ -1340,8 +1381,15 @@ class SkyDiveRuntime:
                         # 慢思考生成了新计划，作废思考前准备的旧候选以防冲突
                         spec_scheduler.bump_intent("reflect_new_plan", time.monotonic_ns())
 
-                if paste_recovery:
-                    fast_user_text += f"\nMethod change required: {paste_recovery}\n"
+                if not (early_partial or proactive_watch or instant_clear):
+                    if batch_halt_note:
+                        fast_user_text += f"\n[BATCH WATCHDOG HALTED PREVIOUS TURN]: {batch_halt_note}\n"
+                        batch_halt_note = ""
+                    if self._fact_provider is not None:
+                        facts_text = await asyncio.to_thread(self._fact_provider)
+                        if facts_text:
+                            fast_user_text += "\n" + facts_text
+
                 latest_attached = attach_extra_frames[-1] if attach_extra_frames else attach_frame
                 if latest_attached is not None:
                     self._last_visual_seq_seen = latest_attached.seq
@@ -1520,6 +1568,34 @@ class SkyDiveRuntime:
                         if step_results:
                             prepared_frame = None
                             transition = ""
+                            # 受监护多步批执行：超过上限、前步失败或实时视频流监护触发刹车时，立即停止本轮剩余动作
+                            batch_cap = max(0, int(getattr(self.cfg.agent, "batch_actions_max", 0)))
+                            if not staged_line and batch_cap > 1 and cmd.verb not in ("say", *_OVERLAY_VERBS):
+                                if not step_results[-1].ok:
+                                    return
+                                gui_so_far = sum(
+                                    1 for r in step_results if r.command.verb not in ("say", "noop", "done", "escalate", *_OVERLAY_VERBS)
+                                )
+                                if gui_so_far >= batch_cap:
+                                    return
+                                # 步间短暂结算（100ms），给桌面 UI 完成焦点切换/输入，再由 0.8B 监护器核验
+                                if step_results[-1].command.verb != "wait":
+                                    await asyncio.sleep(0.10)
+                                if self._batch_guard is not None:
+                                    guard_res = self._batch_guard(cmd, len(step_results), step_results)
+                                    if inspect.isawaitable(guard_res):
+                                        guard_res = await guard_res
+                                    if guard_res:
+                                        batch_halt_note = f"Stopped before `{cmd.raw}` ({guard_res}). Inspect the new screenshot and live desktop facts before continuing."
+                                        await self._emit_debug_trace(
+                                            kind="stage",
+                                            label="0.8B视频监护刹车",
+                                            status="blocked",
+                                            step=step,
+                                            detail=f"{guard_res} -> 丢弃 {cmd.raw}",
+                                        )
+                                        await self._emit("batch.interrupted", step=step, reason=str(guard_res), dropped=cmd.raw)
+                                        return
                         if early_partial and cmd.verb.lower() not in _EARLY_PARTIAL_SAFE_VERBS:
                             res = ActionResult(
                                 command=cmd,
@@ -1537,10 +1613,13 @@ class SkyDiveRuntime:
                                 stage.failure = res.error or "stage_failed"
                         elif cmd.verb == "wait":
                             # Event-driven interruptible wait:
-                            # - Wakes immediately (<1ms) when live speech arrives.
-                            # - For visual animations, collects a compact multi-frame motion burst rather than aborting on 1 frame.
+                            # - Wakes immediately (<1ms) when live speech or 0.8B video refresh arrives.
+                            # - In guarded batch mode, cap overly conservative mid-batch waits so 0.8B wakes fast.
                             t_w0 = time.perf_counter()
-                            wait_ms = max(50, min(int(cmd.args.get("ms", 500)), 2500))
+                            raw_wait_ms = int(cmd.args.get("ms", 500))
+                            if use_batch and (step_results or self._batch_guard is not None):
+                                raw_wait_ms = min(raw_wait_ms, 500)
+                            wait_ms = max(50, min(raw_wait_ms, 2500))
                             if not self._live_speech_event.is_set() and not self._cancel_event.is_set():
                                 if not self._live_stream_frames and not self._live_stream_notes:
                                     self._live_stream_event.clear()
@@ -1587,8 +1666,7 @@ class SkyDiveRuntime:
                                 return
                             continue
                         if not res.ok and (field_edits or res.error in (
-                            "target_display_changed", "window_changed_reobserve", "clipboard_missing_bitmap",
-                            "image_transfer_unconfirmed", "field_edit_unavailable",
+                            "target_display_changed", "window_changed_reobserve", "field_edit_unavailable",
                         )):
                             return
                         if (
@@ -1688,10 +1766,24 @@ class SkyDiveRuntime:
                 ttft_ms = 0.0 if (instant_clear and step == 1) or dispatched_cmd is not None else self.llm.last_ttft_ms
                 if dispatched_cmd is None and not (instant_clear and step == 1):
                     detail = f"首字耗时 {round(ttft_ms, 1) if ttft_ms is not None else '-'}ms"
+                    serialize_ms = getattr(self.llm, "last_serialize_ms", None)
                     headers_ms = getattr(self.llm, "last_headers_ms", None)
                     request_bytes = getattr(self.llm, "last_request_bytes", None)
                     if headers_ms is not None and ttft_ms is not None and request_bytes is not None:
-                        detail = f"请求 {request_bytes / 1024:.0f} KiB · 到响应头 {headers_ms:.0f}ms · 头至首字 {ttft_ms - headers_ms:.0f}ms"
+                        ser_part = f" · 序列化 {serialize_ms:.0f}ms" if serialize_ms is not None else ""
+                        detail = (
+                            f"请求 {request_bytes / 1024:.0f} KiB{ser_part}"
+                            f" · 到响应头 {headers_ms:.0f}ms · 头至首字 {ttft_ms - headers_ms:.0f}ms"
+                        )
+                    prompt_tokens = fast_usage.get("prompt_tokens")
+                    prompt_details = fast_usage.get("prompt_tokens_details") or {}
+                    cached_tokens = (
+                        prompt_details.get("cached_tokens")
+                        if isinstance(prompt_details, dict)
+                        else fast_usage.get("prompt_cache_hit_tokens")
+                    )
+                    if isinstance(prompt_tokens, int) and isinstance(cached_tokens, int):
+                        detail += f" · 缓存 {cached_tokens}/{prompt_tokens}"
                     token_details = fast_usage.get("completion_tokens_details") or {}
                     if isinstance(token_details, dict) and "reasoning_tokens" in token_details:
                         detail += f" · 推理 {token_details['reasoning_tokens']} tokens"
@@ -1877,29 +1969,6 @@ class SkyDiveRuntime:
                     )
                 burst_action_results.extend(step_results)
 
-                change_method = False
-                for result in step_results:
-                    keys = {str(key).lower().replace("command", "cmd") for key in result.command.args.get("keys", [])}
-                    if result.error == "image_transfer_unconfirmed":
-                        paste_recovery = "Image file not ready. Do not guess from recent files. Continue independent work in the editor while the download finishes; confirm the exact new image before inserting it."
-                        last_edit_was_paste = False
-                        change_method = True
-                    elif result.error == "clipboard_missing_bitmap":
-                        paste_recovery = "Paste blocked before execution: no image on clipboard. Do not undo. Save the image in the browser, then insert it from disk in the editor. Never retry browser copy/paste for this transfer."
-                        last_edit_was_paste = False
-                        change_method = True
-                    elif result.ok and result.command.verb == "type" and paste_recovery.startswith("Image file not ready."):
-                        paste_recovery = ""
-                    elif result.ok and result.command.verb not in ("say", "wait", "noop", *_OVERLAY_VERBS):
-                        if last_edit_was_paste and keys == {"cmd", "z"}:
-                            paste_recovery = "The last paste was undone. Do not repeat that transfer. Use a different UI method, such as saving the source file and using Insert from File."
-                            change_method = True
-                        last_edit_was_paste = keys == {"cmd", "v"}
-                if change_method:
-                    if spec_scheduler is not None:
-                        spec_scheduler.bump_intent("change_transfer_method", time.monotonic_ns())
-                    await self._emit_debug_trace(kind="task", label="图片交接失败，切换方法", status="replan", step=step, detail=paste_recovery)
-
                 step_signature = "|".join(
                     f"blocked:{result.command.raw.strip().lower()}"
                     if result.error == "window_changed_reobserve" else result.command.raw.strip().lower()
@@ -1935,7 +2004,6 @@ class SkyDiveRuntime:
                     (not step_results)
                     or bool(stage_failure)
                     or stage_review
-                    or change_method
                     or fast_emitted_done
                     or fast_escalated
                     or (not had_gui_action)
@@ -2056,9 +2124,7 @@ class SkyDiveRuntime:
                 #     Records changed live frames in background while thinking
                 #     so real-time dynamic apps/games have ZERO visual blind spots.
                 # ============================================================
-                if change_method:
-                    loop_note = paste_recovery
-                elif stage_failure:
+                if stage_failure:
                     loop_note = (
                         f"Stage stopped: {stage_failure}. All remaining actions were discarded. Do not assume an "
                         "unverified action failed or repeat it blindly. Inspect the newest frame, keep confirmed work, "
@@ -2155,7 +2221,7 @@ class SkyDiveRuntime:
                 try:
                     await self._emit("reflection.started", step=step)
                     reason = next((name for active, name in (
-                        (change_method, "切换操作方式"), (bool(stage_failure), "动作组中止重规划"), (fast_emitted_done or stage_review, "最终验收"),
+                        (bool(stage_failure), "动作组中止重规划"), (fast_emitted_done or stage_review, "最终验收"),
                         (fast_escalated, "主动请求规划"), (repeated_same_action, "重复动作或等待"),
                         (hit_burst_cap, "连续动作达到上限"), (step >= self.cfg.agent.max_steps_per_task, "任务步数上限"),
                         (empty_stop or fast_gave_up_noop, "无有效动作"),
@@ -2175,9 +2241,24 @@ class SkyDiveRuntime:
                         stage_frames=stage.frames if stage else None,
                     )
                     decision = checked_decision(report.decision)
+                    reflect_bytes = getattr(self.llm, "last_request_bytes", None)
+                    reflect_ser_ms = getattr(self.llm, "last_serialize_ms", None)
+                    reflect_detail = f"{reason} · 完成={decision.task_completed} · 继续={decision.should_continue}"
+                    if reflect_bytes is not None:
+                        ser_part = f" · 序列化 {reflect_ser_ms:.0f}ms" if reflect_ser_ms is not None else ""
+                        reflect_detail += f" · 请求 {reflect_bytes / 1024:.0f} KiB{ser_part}"
+                    r_prompt_tokens = report.usage.get("prompt_tokens") if isinstance(report.usage, dict) else None
+                    r_prompt_details = report.usage.get("prompt_tokens_details") if isinstance(report.usage, dict) else None
+                    r_cached = (
+                        r_prompt_details.get("cached_tokens")
+                        if isinstance(r_prompt_details, dict)
+                        else (report.usage.get("prompt_cache_hit_tokens") if isinstance(report.usage, dict) else None)
+                    )
+                    if isinstance(r_prompt_tokens, int) and isinstance(r_cached, int):
+                        reflect_detail += f" · 缓存 {r_cached}/{r_prompt_tokens}"
                     await self._emit_debug_trace(
                         kind="llm", label="核验操作结果", status="done", step=step, duration_ms=report.elapsed_ms,
-                        detail=f"{reason} · 完成={decision.task_completed} · 继续={decision.should_continue}",
+                        detail=reflect_detail,
                     )
                     burst_action_results = []
                     burst_steps = 0

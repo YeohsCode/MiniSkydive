@@ -30,7 +30,6 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ..actions.esc_monitor import GlobalEscMonitor
 from ..actions.display_target import DisplayTarget, TextFocus, Window, desktop_windows, focused_text_at, stage_control_at
-from ..actions.image_transfer import ImageTransfer
 from ..actions.executor import (
     ActionExecutor,
     MacOSExecutor,
@@ -309,17 +308,12 @@ def _build_ink_stroke(
     return [], "sky", fw, fh
 
 
-def _has_bitmap(types: list[str]) -> bool:
-    return bool(set(types).intersection({"public.png", "public.tiff", "public.jpeg", "public.heic", "public.webp", "org.webmproject.webp", "com.compuserve.gif", "NSTIFFPboardType"}))
-
-
 class _SkydiveWireExecutor:
     """ActionExecutor bridging `SkyDiveRuntime` fast-action stream -> `Skydive-Agent.app`."""
 
     def __init__(self, session: "SkydiveAppSession") -> None:
         self._session = session
         self._local_macos = MacOSExecutor(coord_space=session.base_runtime.cfg.agent.coord_space)
-        self.transfer: ImageTransfer | None = None
         self._alt_executors: dict[tuple[str, str], ActionExecutor] = {}
 
     def _local_executor(self) -> ActionExecutor:
@@ -413,39 +407,6 @@ class _SkydiveWireExecutor:
                 break
             await runtime.wait_for_visual_update(min(remaining, 0.08))
         return ActionResult(command, ok=False, error="stage_effect_unverified", elapsed_ms=receipt.elapsed_ms)
-
-    @staticmethod
-    def _clipboard() -> tuple[int, bool]:
-        from AppKit import NSPasteboard
-
-        board = NSPasteboard.generalPasteboard()
-        return int(board.changeCount()), _has_bitmap(list(board.types() or []))
-
-    async def _image_file_ready(self, transfer: ImageTransfer, requested: Path, revision: int) -> bool:
-        runtime = self._session.runtime
-        saved = None
-        folders = (Path.home() / "Downloads", Path.home() / "Desktop")
-        deadline = time.monotonic() + 1.2
-        while self._transfer_active(transfer, revision):
-            saved = await asyncio.to_thread(transfer.confirmed_file, folders)
-            remaining = deadline - time.monotonic()
-            if saved or remaining <= 0:
-                break
-            await runtime.wait_for_visual_update(min(remaining, 0.1))
-        if saved and requested not in (Path(saved.name), saved, Path("~") / saved.parent.name / saved.name):
-            saved = None
-        await runtime._emit_debug_trace(
-            kind="frame", label="检查新下载的图片", status="ready" if saved else "blocked",
-            detail=saved.name if saved else "没有本次保存的可解码图片，禁止从最近项目中猜选",
-        )
-        return saved is not None and self._transfer_active(transfer, revision)
-
-    def _transfer_active(self, transfer: ImageTransfer, revision: int) -> bool:
-        session = self._session
-        runtime = session.runtime
-        return (self.transfer is transfer and runtime.intent_revision == revision
-                and session.mode == "drive" and session.drive_consent
-                and runtime._resume_event.is_set() and not runtime._cancel_event.is_set())
 
     async def _replace_text(self, cmd: ActionCommand, frame: ScreenFrame | None, *, guard: DispatchGuard | None = None) -> ActionResult:
         started = time.perf_counter()
@@ -624,27 +585,6 @@ class _SkydiveWireExecutor:
             selected = await session.window_target.align(before_input=True) if pinned else self.stage_window
             if selected is None:
                 return ActionResult(command=cmd, ok=False, error="window_changed_reobserve", elapsed_ms=(time.perf_counter() - t0) * 1000)
-            keys = {str(key).lower() for key in cmd.args.get("keys", [])}
-            if selected.owner in ("Google Chrome", "Safari"):
-                if verb == "right_click" or (verb == "click" and cmd.args.get("button") == "right"):
-                    self.transfer = ImageTransfer(self._clipboard()[0])
-                if self.transfer and verb == "type":
-                    self.transfer.note_name(str(cmd.args.get("text", "")))
-            transfer = self.transfer
-            if transfer and selected.owner in ("Microsoft PowerPoint", "Keynote"):
-                if keys in ({"cmd", "v"}, {"command", "v"}):
-                    version, bitmap = self._clipboard()
-                    if not bitmap or version == transfer.clipboard_version:
-                        return ActionResult(cmd, ok=False, error="clipboard_missing_bitmap", elapsed_ms=(time.perf_counter() - t0) * 1000)
-                if verb == "type" and transfer.filename:
-                    requested = Path(cmd.args["text"])
-                    if requested.name == transfer.filename:
-                        revision = session.runtime.intent_revision
-                        if not await self._image_file_ready(transfer, requested, revision):
-                            return ActionResult(cmd, ok=False, error="image_transfer_unconfirmed", elapsed_ms=(time.perf_counter() - t0) * 1000)
-                        if not await self._same_window(selected) or not self._transfer_active(transfer, revision):
-                            return ActionResult(cmd, ok=False, error="window_changed_reobserve")
-                        guarded = True
         use_frame = self._session.latest_app_frame or frame
         wire_line, target = translate_command_to_skydive(
             cmd,
@@ -1303,7 +1243,6 @@ class SkydiveAppSession:
         self._task_serial += 1
         tid = str(self._task_serial)
         self._active_task_id = tid
-        self._wire_executor.transfer = None
         rec = {"task_id": tid, "title": goal, "state": "active", "notes": []}
         self._tasks[tid] = rec
         await self.emit("task.updated", **rec)

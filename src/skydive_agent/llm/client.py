@@ -73,6 +73,7 @@ class UnifiedDualModeLLM:
         )
         self.last_usage: dict[str, Any] = {}
         self.last_ttft_ms: float | None = None
+        self.last_serialize_ms: float | None = None
         self.last_headers_ms: float | None = None
         self.last_request_bytes: int | None = None
         self._dedup_checked: bool = False
@@ -233,6 +234,7 @@ class UnifiedDualModeLLM:
         await self._ensure_dedup_probe()
         self.last_usage = {}
         self.last_ttft_ms = None
+        self.last_serialize_ms = None
         self.last_headers_ms = None
         self.last_request_bytes = None
         t0 = time.perf_counter()
@@ -241,11 +243,15 @@ class UnifiedDualModeLLM:
         for attempt in range(3):
             wire_msgs, newly_sent = self._compress_images(messages, force_upload_keys=force_keys)
             payload = self.build_fast_action_payload(wire_msgs)
+            # 手动紧凑序列化并记录耗时与字节数，便于区分本地序列化与网络/服务端响应头等待
+            t_ser = time.perf_counter()
+            body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            self.last_serialize_ms = (time.perf_counter() - t_ser) * 1000.0
+            self.last_request_bytes = len(body)
             yielded_any = False
             try:
-                async with self._client.stream("POST", self._endpoint(), headers=self._headers(), json=payload) as resp:
+                async with self._client.stream("POST", self._endpoint(), headers=self._headers(), content=body) as resp:
                     self.last_headers_ms = (time.perf_counter() - t0) * 1000.0
-                    self.last_request_bytes = int(resp.request.headers.get("content-length", "0"))
                     if resp.status_code == 409 and attempt == 0:
                         raw_err = await resp.aread()
                         try:
@@ -296,14 +302,22 @@ class UnifiedDualModeLLM:
 
     async def reflect_low_thinking(self, messages: list[dict[str, Any]]) -> LLMCallResult:
         await self._ensure_dedup_probe()
+        self.last_serialize_ms = None
+        self.last_headers_ms = None
+        self.last_request_bytes = None
         t0 = time.perf_counter()
         force_keys: set[str] | None = None
         resp: httpx.Response | None = None
         for attempt in range(3):
             wire_msgs, newly_sent = self._compress_images(messages, force_upload_keys=force_keys)
             payload = self.build_low_reflect_payload(wire_msgs)
+            t_ser = time.perf_counter()
+            body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            self.last_serialize_ms = (time.perf_counter() - t_ser) * 1000.0
+            self.last_request_bytes = len(body)
             try:
-                resp = await self._client.post(self._endpoint(), headers=self._headers(), json=payload)
+                resp = await self._client.post(self._endpoint(), headers=self._headers(), content=body)
+                self.last_headers_ms = (time.perf_counter() - t0) * 1000.0
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.ReadTimeout) as exc:
                 if self._activate_fallback(type(exc).__name__):
                     force_keys = None

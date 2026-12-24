@@ -95,10 +95,12 @@ def test_sse_stream_and_low_reflection_mock_transport():
         http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         llm = UnifiedDualModeLLM(LLMConfig(dialect="qwen4"), http_client=http)
         chunks = [c async for c in llm.stream_fast_action([{"role": "user", "content": "x"}])]
-        assert 0 <= llm.last_headers_ms <= llm.last_ttft_ms
+        assert 0 <= llm.last_serialize_ms <= llm.last_headers_ms <= llm.last_ttft_ms
         assert llm.last_request_bytes > 0
         usage_fast = dict(llm.last_usage)
         ref = await llm.reflect_low_thinking([{"role": "user", "content": "y"}])
+        assert 0 <= llm.last_serialize_ms <= llm.last_headers_ms
+        assert llm.last_request_bytes > 0
         await http.aclose()
         return "".join(chunks), usage_fast, ref
 

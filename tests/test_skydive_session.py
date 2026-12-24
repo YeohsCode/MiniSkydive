@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from skydive_agent.actions.executor import normalized_to_logical, resolve_app_name
 from skydive_agent.actions.display_target import window_display
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.api.skydive_session import MEDIA_HEADER, _has_bitmap, resample_pcm16, translate_command_to_skydive
+from skydive_agent.api.skydive_session import MEDIA_HEADER, resample_pcm16, translate_command_to_skydive
 from skydive_agent.api.server import create_app
 from skydive_agent.audio.asr import MockASR
 from skydive_agent.config import AppConfig, VADConfig
@@ -67,13 +67,6 @@ class StubDualModeLLM:
 
     async def aclose(self):
         return None
-
-
-def test_image_transfer_rejects_link_or_html_without_bitmap():
-    assert not _has_bitmap(["public.url", "public.utf8-plain-text", "public.html"])
-    assert not _has_bitmap([])
-    assert _has_bitmap(["public.url", "public.png"])
-    assert _has_bitmap(["public.tiff"])
 
 
 def test_window_screen_uses_largest_intersection_instead_of_pointer():

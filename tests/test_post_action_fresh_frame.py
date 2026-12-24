@@ -301,37 +301,6 @@ def test_display_mismatch_stops_queued_actions_and_model_retries(tmp_path):
     assert model.reflect_calls == 0
 
 
-def test_first_blocked_image_paste_replans_before_another_action(tmp_path):
-    class PasteModel(_ToggleLLM):
-        async def stream_fast_action(self, messages):
-            self.fast_messages.append(list(messages))
-            yield 'hotkey CMD+V\nhotkey CMD+Z\n'
-
-        async def reflect_low_thinking(self, messages):
-            assert "Paste blocked before execution" in _prompt_text(messages)
-            assert "Do not undo" in _prompt_text(messages)
-            return await super().reflect_low_thinking(messages)
-
-    executed = []
-
-    async def execute(cmd, frame):
-        executed.append(cmd.raw)
-        return ActionResult(command=cmd, ok=False, error="clipboard_missing_bitmap")
-
-    model = PasteModel()
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
-    cfg.agent.dry_run = False
-    cfg.agent.auto_capture_screen = False
-    cfg.agent.post_action_settle_ms = 0
-    agent = SkyDiveRuntime(
-        cfg, llm=model, asr=MockASR(), executor=CallbackExecutor(execute),
-        history=HistoryStore(tmp_path, session_id="image-transfer"),
-    )
-    asyncio.run(agent.submit_text("insert the photo"))
-    assert executed == ["hotkey CMD+V"]
-    assert len(model.fast_messages) == model.reflect_calls == 1
-
-
 def test_post_action_capture_waits_for_fresh_frame_instead_of_reusing_stale_cache(tmp_path):
     old_jpg = _jpeg((20, 30, 40))
     new_jpg = _jpeg((230, 180, 40))
