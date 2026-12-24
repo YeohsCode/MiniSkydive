@@ -68,6 +68,12 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--device", default="auto")
     a.add_argument("--language", default="zh")
 
+    v = sub.add_parser("vlm-serve", help="Start local Apple Silicon MLX Vision LLM server (Qwen3-VL-4B-Instruct)")
+    v.add_argument("--host", default="127.0.0.1")
+    v.add_argument("--port", type=int, default=8000)
+    v.add_argument("--model", default=None, help="Local MLX model dir or HF repo (default: Qwen3-VL-4B-Instruct-4bit)")
+    v.add_argument("--max-model-len", type=int, default=32768)
+
     m = sub.add_parser("mic", help="Stream local microphone or WAV to Skydive-Agent WS")
     m.add_argument("--url", default="ws://127.0.0.1:8790/v1/stream")
     m.add_argument("--wav")
@@ -118,6 +124,15 @@ def main(argv: list[str] | None = None) -> None:
         app = create_asr_app(
             ASRServerConfig(backend=args.backend, model=args.model, device=args.device, language=args.language)
         )
+        uvicorn.run(app, host=args.host, port=args.port)
+        return
+
+    if args.cmd == "vlm-serve":
+        from .llm.mlx_vlm_server import MLXVLMServerConfig, create_mlx_vlm_app, resolve_default_model_path
+
+        model_path = resolve_default_model_path(args.model)
+        print(f"[VLM] Loading local MLX Vision model: {model_path}", flush=True)
+        app = create_mlx_vlm_app(MLXVLMServerConfig(model=model_path, max_model_len=args.max_model_len))
         uvicorn.run(app, host=args.host, port=args.port)
         return
 

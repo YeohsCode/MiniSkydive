@@ -82,6 +82,8 @@ Configure in [`config.toml`](config.toml) or via environment variables (optional
 | :--- | :--- | :--- | :--- |
 | `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true` (repository config) | Enable speculative scheduling |
 | `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true` (repository config, otherwise `false`) | macOS guarded stages; requires speculative scheduling |
+| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6` (repository config, otherwise `0`) | Guarded multi-step stage batch cap; auto-enables live desktop facts & `click_ax` control discovery |
+| `context.recent_image_limit` | `SKYDIVE_RECENT_IMAGE_LIMIT` | `4` (repository config, otherwise `0`) | Hysteresis image pruning to bound payload size while preserving prefix KV-cache reuse |
 | macOS client | `SKYDIVE_CAPTURE_DISPLAY_ID` | unset | Pin capture to a Quartz display ID, otherwise prefer the foreground window's display. Recheck IDs after reconnecting displays. |
 | `agent.speculative_max_wait_probes` | — | `1` | Max probe retries before cancelling a stale candidate |
 | `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | Open debug trace window & write JSONL logs |
@@ -104,6 +106,28 @@ cp -n .env.example .env.local
 # 3. After configuring the API key, start the main runtime
 .venv/bin/python -m skydive_agent.cli serve --config config.toml
 ```
+
+### Local Offline `Qwen3-VL-4B-Instruct` (Apple Silicon MLX 4-bit)
+
+To run fully offline on Apple Silicon Macs (16 GB+ unified memory) without a cloud API key, use the built-in `vlm-serve` command powered by `mlx-vlm` (OpenAI-compatible `/v1/chat/completions`, `cache://` image deduplication, `VisionFeatureCache`, and per-session `PromptCacheState`):
+
+```bash
+# 1. Install Apple Silicon MLX optional dependencies
+.venv/bin/pip install -e ".[mlx]"
+
+# 2. Download the 4-bit MLX weights into the gitignored local directory (~2.95 GB)
+.venv/bin/python -c 'from huggingface_hub import snapshot_download; snapshot_download("mlx-community/Qwen3-VL-4B-Instruct-4bit", local_dir=".local/models/qwen3-vl-4b-instruct-4bit")'
+
+# 3. Start the local OpenAI-compatible Vision LLM server (default 127.0.0.1:8000)
+.venv/bin/python -m skydive_agent.cli vlm-serve --port 8000
+
+# 4. Start the MiniSkydive runtime pointing to the local server
+.venv/bin/python -m skydive_agent.cli serve --config config.toml \
+  --dialect qwen4 --llm-base-url http://127.0.0.1:8000/v1 \
+  --model .local/models/qwen3-vl-4b-instruct-4bit
+```
+
+> **Apple Silicon M4 benchmark** (`mlx-community/Qwen3-VL-4B-Instruct-4bit`): **0.48 s** load time, **2.88 GB** resident / **3.77–4.87 GB** peak unified memory; **1.04 s** cold image TTFT and **144.8 ms** cached-prefix TTFT on `896×560`; **139.0 ms** cached-prefix TTFT on real `1280×720` macOS desktop frames.
 
 Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [local streaming experiment](STREAM.md), not the API-key workflow above.
 

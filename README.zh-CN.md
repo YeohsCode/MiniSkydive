@@ -82,6 +82,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true`（仓库配置） | 提前准备调度总开关 |
 | `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true`（仓库配置，省略时为 `false`） | macOS 条件动作组，依赖上面的总开关 |
+| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6`（仓库配置，省略时为 `0`） | 受监护的多步阶段批执行上限；开启时自动注入通用桌面事实便签与 `click_ax` 控件列表 |
+| `context.recent_image_limit` | `SKYDIVE_RECENT_IMAGE_LIMIT` | `4`（仓库配置，省略时为 `0`） | 滞后批量裁剪旧内联截图（超过阈值一次性裁回 N 张，兼顾小请求体与高前缀缓存命中） |
 | macOS 客户端 | `SKYDIVE_CAPTURE_DISPLAY_ID` | 未设置 | 指定 Quartz 显示器 ID 固定取帧；否则优先取前台窗口所在屏幕。显示器重新连接后请重新核对 ID。 |
 | `agent.speculative_max_wait_probes` | — | `1` | 候选未满足条件时的最大重试检查次数，避免重复空查 |
 | `agent.debug_trace_window` | `SKYDIVE_DEBUG_TRACE_WINDOW` / `MINISKYDIVE_DEBUG_TRACE` | `false` | 开启双工流调试小窗并记录 JSONL 性能日志 |
@@ -104,6 +106,28 @@ cp -n .env.example .env.local
 # 3. 填好配置后启动 API 主运行时
 .venv/bin/python -m skydive_agent.cli serve --config config.toml
 ```
+
+### 本地离线运行 `Qwen3-VL-4B-Instruct`（Apple Silicon MLX 4-bit）
+
+如果希望在 Apple Silicon（16GB+ 统一内存）上完全离线运行视觉主模型，无需云端 API Key，可直接启用内置的 `vlm-serve`（基于 `mlx-vlm`，支持 OpenAI 兼容接口、`cache://` 图片去重、`VisionFeatureCache` 与按会话隔离的前缀 KV-cache）：
+
+```bash
+# 1. 安装 Apple Silicon MLX 可选依赖
+.venv/bin/pip install -e ".[mlx]"
+
+# 2. 下载 4-bit MLX 权重到本地忽略目录（约 2.95 GB，不入库）
+.venv/bin/python -c 'from huggingface_hub import snapshot_download; snapshot_download("mlx-community/Qwen3-VL-4B-Instruct-4bit", local_dir=".local/models/qwen3-vl-4b-instruct-4bit")'
+
+# 3. 启动本地 OpenAI 兼容视觉推理服务（默认监听 127.0.0.1:8000）
+.venv/bin/python -m skydive_agent.cli vlm-serve --port 8000
+
+# 4. 在另一终端启动 MiniSkydive 主运行时指向本地服务
+.venv/bin/python -m skydive_agent.cli serve --config config.toml \
+  --dialect qwen4 --llm-base-url http://127.0.0.1:8000/v1 \
+  --model .local/models/qwen3-vl-4b-instruct-4bit
+```
+
+> **Apple Silicon M4 实测参考**（`mlx-community/Qwen3-VL-4B-Instruct-4bit`）：模型加载 **0.48 秒**，常驻内存 **2.88 GB**，推理峰值 **3.77–4.87 GB**；合成界面 `896×560` 冷图 TTFT **1.04 秒**、复用前缀 KV-cache 后降至 **144.8 ms**；真实 `1280×720` 桌面截图缓存前缀 TTFT **139.0 ms**。
 
 打开 [本地控制台](http://127.0.0.1:8790/console) 提交任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 转发到 `start_stream.sh`，属于独立的[本地流式实验](STREAM.md)，不是上述 API Key 入口。
 
