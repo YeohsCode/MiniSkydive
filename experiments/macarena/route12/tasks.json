@@ -1,0 +1,37 @@
+[
+  {
+    "id": "dacf1d33-ed34-025b-dc74-a6f08258325c",
+    "path": "sys_and_interface/dacf1d33-ed34-025b-dc74-a6f08258325c.json",
+    "sha256": "b8a1fde66e2c2ad310052f36b458fd870e72ded6d6fb8d9978139faa676729ad",
+    "app": "Dock",
+    "regression": false
+  },
+  {
+    "id": "5a6b33d6-271f-4857-25ad-1962636c11d5",
+    "path": "sys_and_interface/5a6b33d6-271f-4857-25ad-1962636c11d5.json",
+    "sha256": "82e331658add6252f66d9b43fc343508e5d2951445785be3ac5961ded8ce4442",
+    "app": "Dock",
+    "regression": false
+  },
+  {
+    "id": "858e1ef5-3c42-4f8b-1ebf-5ade12c8e5fc",
+    "path": "sys_apps/858e1ef5-3c42-4f8b-1ebf-5ade12c8e5fc.json",
+    "sha256": "14e534d78acd418f35c78fe14eebd3ddfee717df7a42b102f0a99d53c848d14d",
+    "app": "Spotlight",
+    "regression": false
+  },
+  {
+    "id": "87747aa4-80bc-ece2-87ef-268960c474a1",
+    "path": "multi_apps/87747aa4-80bc-ece2-87ef-268960c474a1.json",
+    "sha256": "5611f373f509260dd849662bfb34eb00b7f08b7b50bcff38e96495f40a65a026",
+    "app": "Notes+Safari",
+    "regression": false
+  },
+  {
+    "id": "beec16eb-066f-9a4a-69a2-9d7a3d2fbcf5",
+    "path": "multi_apps/beec16eb-066f-9a4a-69a2-9d7a3d2fbcf5.json",
+    "sha256": "b4ace2e5bc80d565d86e8930acb143c7132413d3088a3870786eef0b74c82151",
+    "app": "Safari+Keynote",
+    "regression": false
+  }
+]

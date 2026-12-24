@@ -646,7 +646,7 @@ def main(arm, key, label):
         or not RAM.is_mount()
     ):
         raise RuntimeError("Need clean upstream and RAM mount")
-    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11"):
+    if arm not in MODELS or key not in tasks or label not in ("authorized", "first", "changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11", "route12"):
         raise ValueError("Invalid arm, task or label")
     if arm not in arms(label):
         raise ValueError("Arm outside frozen protocol")
@@ -688,11 +688,11 @@ def main(arm, key, label):
             "calls_limit": 36,
             "seconds_limit": 900,
         }
-        if label in ("changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11"):
+        if label in ("changes", "stream", "combo", "native", "live", "route7", "route8", "route9", "route10", "route11", "route12"):
             config["protocol"] = label
-        if label in ("live", "route7", "route8", "route9", "route10", "route11"):
+        if label in ("live", "route7", "route8", "route9", "route10", "route11", "route12"):
             config["suite"] = "macosworld"
-        if label in ("native", "live", "route7", "route8", "route9", "route10", "route11"):
+        if label in ("native", "live", "route7", "route8", "route9", "route10", "route11", "route12"):
             config["launcher"] = "guest_open_a"
         if arm == "streaming":
             config["scheduler"] = "speculative_v5"
