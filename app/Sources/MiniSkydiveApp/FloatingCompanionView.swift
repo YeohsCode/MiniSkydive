@@ -286,6 +286,13 @@ struct FloatingCompanionView: View {
                 barIconButton("list.bullet.rectangle", active: drawer == .activity, help: "Active & Recent Runs") {
                     drawer = (drawer == .activity) ? .none : .activity
                 }
+                barIconButton(
+                    "waveform.path.ecg",
+                    active: vm.debugTraceEnabled,
+                    help: vm.debugTraceEnabled ? "关闭双工流调试小窗" : "打开双工流调试小窗（同时记录性能日志）"
+                ) {
+                    vm.debugTraceEnabled.toggle()
+                }
                 barIconButton("gearshape", active: false, help: "Settings", action: openSettings)
             }
         }

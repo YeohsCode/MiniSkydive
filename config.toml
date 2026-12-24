@@ -80,6 +80,8 @@ early_action_max_per_utterance = 5
 # Optional speculative next-step planning (disabled by default; enable to prepare 1 safe next step while executing)
 speculative_next_step = false
 speculative_max_wait_probes = 1
+# Optional duplex trace debug window & JSONL performance log (disabled by default)
+debug_trace_window = false
 # Slow-model memory interval recall & controlled bash tool
 allow_slow_bash = true
 slow_bash_timeout_s = 30.0

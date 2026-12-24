@@ -105,6 +105,41 @@ public struct LiveBubble: Equatable, Sendable {
     }
 }
 
+/// 双工流调试小窗单条追踪记录（执行项、预测项或模型首字耗时）
+public struct DebugTraceEntry: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let ts: String
+    public let kind: String // "exec" | "predict" | "llm"
+    public let label: String
+    public let status: String
+    public let durationMs: Double?
+    public let step: Int?
+    public let detail: String
+    public let logPath: String?
+
+    public init(
+        id: UUID = UUID(),
+        ts: String,
+        kind: String,
+        label: String,
+        status: String,
+        durationMs: Double? = nil,
+        step: Int? = nil,
+        detail: String = "",
+        logPath: String? = nil
+    ) {
+        self.id = id
+        self.ts = ts
+        self.kind = kind
+        self.label = label
+        self.status = status
+        self.durationMs = durationMs
+        self.step = step
+        self.detail = detail
+        self.logPath = logPath
+    }
+}
+
 // MARK: - Ink Palette & Overlay Tool Types
 
 public enum InkToolKind: String, CaseIterable, Equatable, Sendable {

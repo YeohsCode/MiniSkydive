@@ -80,6 +80,35 @@ class StreamSession:
         self.last_change = 0
         self.posted = 0
         self.outcome = None
+        # 双工流实时调试追踪与性能日志留存开关（可通过环境变量或客户端开关实时切换）
+        self.debug_trace_enabled = (
+            os.environ.get("SKYDIVE_DEBUG_TRACE_WINDOW", "").lower() in {"1", "true", "yes", "on"}
+            or bool(getattr(args, "debug_trace", False))
+        )
+        self.debug_trace_path = Path("runs") / f"duplex_trace_{time.strftime('%Y%m%d_%H%M%S')}.jsonl"
+        self._plan_started_ns: int | None = None
+
+    def trace(self, kind, label, status, duration_ms=None, detail=""):
+        """在调试开关开启时向客户端推送实时追踪项，并追加写入 duplex_trace_*.jsonl。"""
+        if not self.debug_trace_enabled:
+            return
+        rec = {
+            "ts": time.strftime("%H:%M:%S") + f".{int((time.time() % 1) * 1000):03d}",
+            "mono_ns": time.monotonic_ns(),
+            "kind": kind,
+            "label": label,
+            "status": status,
+            "duration_ms": round(float(duration_ms), 2) if duration_ms is not None else None,
+            "detail": detail,
+            "log_path": str(self.debug_trace_path),
+        }
+        try:
+            self.debug_trace_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.debug_trace_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        self.send("debug.trace", **rec)
 
     def send(self, kind, **data):
         message = {"type": kind, "data": data}
@@ -99,10 +128,16 @@ class StreamSession:
                 + " "
                 + (step["target"] or (step["text"] if step["kind"] != "TYPE" else ""))
             )
+            dt = (time.monotonic_ns() - self._plan_started_ns) / 1e6 if self._plan_started_ns else None
+            self.trace("predict", self.summary, "ready", duration_ms=dt, detail="规划完成")
         elif event == "plan_requested":
             self.phase("thinking", "Planning")
+            self._plan_started_ns = time.monotonic_ns()
+            self.trace("predict", "规划/预测下一步", "running", detail="请求规划器")
         elif event == "plan_interrupted":
             self.phase("working", "Updating")
+            dt = (time.monotonic_ns() - self._plan_started_ns) / 1e6 if self._plan_started_ns else None
+            self.trace("predict", "规划/预测被画面变化打断", "cancelled", duration_ms=dt, detail="刷新重试")
         fields = {
             k: v for k, v in row.items() if k not in {"event", "transport", "raw"}
         }
@@ -318,7 +353,16 @@ class StreamSession:
             if fraction >= 1 or not front:
                 return "obscured_or_background"
             self.emit_visual_feedback(command)
-            return await dispatch(self.window, command, background=False)
+            t_exec0 = time.monotonic_ns()
+            out = await dispatch(self.window, command, background=False)
+            self.trace(
+                "exec",
+                command,
+                "ok" if out == "input_posted" else out,
+                duration_ms=(time.monotonic_ns() - t_exec0) / 1e6,
+                detail=f"frame={snapshot.number}",
+            )
+            return out
 
         # Do not strand the mouse button or a key between down and up on stop.
         posting = asyncio.create_task(post())
@@ -429,6 +473,9 @@ class StreamSession:
                     self.finished.set()
             elif kind in ("live.start", "live.stop"):
                 await self.toggle_voice(kind == "live.start")
+            elif kind == "debug.trace.toggle":
+                self.debug_trace_enabled = bool(data.get("enabled", False))
+                self.trace("exec", "调试小窗与性能日志", "enabled" if self.debug_trace_enabled else "disabled")
             elif kind == "media.pcm16":
                 if self.voice:
                     self.audio.put_nowait(
@@ -522,6 +569,7 @@ def parse_args(argv=None):
     parser.add_argument("--window", type=int, required=True)
     parser.add_argument("--observer", choices=[OBSERVER, MINICPM], default=OBSERVER)
     parser.add_argument("--instruction")
+    parser.add_argument("--debug-trace", action="store_true", help="开启双工流实时调试小窗与 JSONL 性能日志")
     parser.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

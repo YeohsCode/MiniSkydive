@@ -106,6 +106,7 @@ class EngineEvent:
         "speculative.dispatch",
         "speculative.verified",
         "speculative.skipped",
+        "debug.trace",
         "error",
     ]
     data: dict[str, Any]

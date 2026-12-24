@@ -98,6 +98,9 @@ class SkyDiveRuntime:
         # 可选的实时系统状态探针（默认使用只读 macOS JXA 探针），仅在开启 speculative_next_step 时调用
         self._state_probe: Callable[[], dict[str, Any]] = state_probe or probe_macos_state
         self._spec_scheduler: StreamingScheduler | None = None
+        # 双工流实时调试追踪日志（仅在 debug_trace_window=True 时落盘与推送）
+        self._debug_trace_enabled: bool = bool(getattr(self.cfg.agent, "debug_trace_window", False))
+        self.debug_trace_path = self.history.session_dir / "duplex_trace.jsonl"
 
         self._latest_frame: ScreenFrame | None = None
         self._initial_frame_recorded: bool = False
@@ -273,7 +276,7 @@ class SkyDiveRuntime:
     def on_event(self, cb: EventCallback) -> None:
         self._callbacks.append(cb)
 
-    async def _emit(self, kind: str, **data: Any) -> None:
+    async def _emit(self, kind: str, /, **data: Any) -> None:
         ev = EngineEvent(kind, data)  # type: ignore[arg-type]
         for q in list(self._subscribers):
             if q.full():
@@ -562,6 +565,43 @@ class SkyDiveRuntime:
                     info = await self.submit_text(asr_ev.text, source="voice", wait=False)
                     triggered.append({"text": asr_ev.text, **info})
         return triggered
+
+    def set_debug_trace(self, enabled: bool) -> None:
+        """动态开启或关闭双工流实时调试追踪与日志留存。"""
+        self._debug_trace_enabled = bool(enabled)
+
+    async def _emit_debug_trace(
+        self,
+        *,
+        kind: str,  # "exec" | "predict" | "llm"
+        label: str,
+        status: str,
+        duration_ms: float | None = None,
+        step: int | None = None,
+        detail: str = "",
+    ) -> None:
+        """写入 duplex_trace.jsonl 并广播 debug.trace 事件；关闭时零开销。"""
+        if not self._debug_trace_enabled:
+            return
+        import json as _json
+        rec: dict[str, Any] = {
+            "ts": format_ts(),
+            "mono_ns": time.monotonic_ns(),
+            "kind": kind,
+            "label": label,
+            "status": status,
+            "duration_ms": round(float(duration_ms), 2) if duration_ms is not None else None,
+            "step": step,
+            "detail": detail,
+            "log_path": str(self.debug_trace_path),
+        }
+        try:
+            self.debug_trace_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.debug_trace_path.open("a", encoding="utf-8") as fh:
+                fh.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        await self._emit("debug.trace", **rec)
 
     def set_soft_pause(self, paused: bool) -> None:
         """Pause/resume action dispatch immediately when user starts speaking (barge-in) without losing KV cache."""
@@ -1294,6 +1334,14 @@ class SkyDiveRuntime:
                                 probe_ms=probe_data.get("probe_ms"),
                                 frame=basis_seq,
                             )
+                            await self._emit_debug_trace(
+                                kind="predict",
+                                label=cand_preview.action_raw,
+                                status="dispatch",
+                                duration_ms=probe_data.get("probe_ms"),
+                                step=step,
+                                detail=f"命中直派 {cand_preview.candidate_id}",
+                            )
                         else:
                             # 本轮已回退给大模型处理，立即作废未派发候选，防止旧候选跨回合残留误触
                             if verify_res.decision == "wait":
@@ -1307,6 +1355,14 @@ class SkyDiveRuntime:
                                 decision=verify_res.decision,
                                 reason=verify_res.reason,
                                 probe_ms=probe_data.get("probe_ms"),
+                            )
+                            await self._emit_debug_trace(
+                                kind="predict",
+                                label=cand_preview.action_raw,
+                                status="cancelled",
+                                duration_ms=probe_data.get("probe_ms"),
+                                step=step,
+                                detail=f"{verify_res.decision}:{verify_res.reason}",
                             )
 
                 async def executor_worker() -> None:
@@ -1367,6 +1423,14 @@ class SkyDiveRuntime:
                             res = await self.executor.execute(cmd, self._latest_frame)
                         step_results.append(res)
                         await self._emit("action.result", step=step, **res.to_dict())
+                        await self._emit_debug_trace(
+                            kind="exec",
+                            label=cmd.raw,
+                            status="ok" if res.ok else f"error:{res.error}",
+                            duration_ms=res.elapsed_ms,
+                            step=step,
+                            detail="fast_path" if dispatched_cmd is not None else "llm_stream",
+                        )
                         if cmd.verb == "say" and str(cmd.args.get("text", "")).strip():
                             await self._emit("assistant.reply", step=step, source="fast", text=str(cmd.args["text"]).strip())
 
@@ -1427,6 +1491,15 @@ class SkyDiveRuntime:
 
                 fast_usage = {} if (instant_clear and step == 1) or dispatched_cmd is not None else dict(self.llm.last_usage)
                 ttft_ms = 0.0 if (instant_clear and step == 1) or dispatched_cmd is not None else self.llm.last_ttft_ms
+                if dispatched_cmd is None and not (instant_clear and step == 1):
+                    await self._emit_debug_trace(
+                        kind="llm",
+                        label=f"step_{step}",
+                        status="done",
+                        duration_ms=ttft_ms,
+                        step=step,
+                        detail=f"首字耗时 {round(ttft_ms, 1) if ttft_ms is not None else '-'}ms",
+                    )
                 self.memory.record_usage(fast_usage)
                 raw_action_text = "".join(raw_chunks).strip() or "noop"
                 self.history.log_actions(step, raw_action_text, step_results, ttft_ms=ttft_ms)
@@ -1532,6 +1605,14 @@ class SkyDiveRuntime:
                                     step=step,
                                     candidate_id=dispatched_cand.candidate_id,
                                 )
+                                await self._emit_debug_trace(
+                                    kind="predict",
+                                    label=dispatched_cand.action_raw,
+                                    status="verified",
+                                    duration_ms=None,
+                                    step=step,
+                                    detail=f"核实生效 {dispatched_cand.candidate_id}",
+                                )
                     if had_gui_action:
                         spec_scheduler.record_parent_result(parent_action_id, step_ok, basis_seq, now_ns)
                     if (
@@ -1556,6 +1637,14 @@ class SkyDiveRuntime:
                                 candidate_id=new_cand.candidate_id,
                                 action_raw=new_cand.action_raw,
                                 risk=new_cand.risk,
+                            )
+                            await self._emit_debug_trace(
+                                kind="predict",
+                                label=new_cand.action_raw,
+                                status="registered",
+                                duration_ms=None,
+                                step=step,
+                                detail=f"已准备 ({new_cand.risk})",
                             )
                     if basis_jpg is not None:
                         prev_basis_jpg = basis_jpg

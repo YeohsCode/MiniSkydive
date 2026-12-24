@@ -430,6 +430,85 @@ def test_split_action_ignores_invalid_json_candidate() -> None:
     assert cand is None
 
 
+def test_debug_trace_writes_jsonl_and_emits_events_only_when_enabled(tmp_path: Path) -> None:
+    # 1. 默认关闭时不发出 debug.trace、不写日志
+    events_off: list[tuple[str, dict]] = []
+    cfg_off = _base_config(speculative=True)
+    assert cfg_off.agent.debug_trace_window is False
+
+    class SimpleLLM:
+        def __init__(self):
+            self.last_usage = {}
+            self.last_ttft_ms = 7.5
+            self.calls = 0
+
+        async def stream_fast_action(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                yield 'open_app "Safari"\n'
+                yield (
+                    'CANDIDATE: {"candidate_id":"c_dbg","action_raw":"hotkey CMD+T",'
+                    '"precondition":{"app_frontmost":"Safari","require_no_modal":true},'
+                    '"expected_feedback":"new tab","ttl_ms":8000,"risk":"safe_nav"}\n'
+                )
+            else:
+                yield 'done "ok"\n'
+
+        async def reflect_low_thinking(self, messages):
+            return _reflect_done()
+
+        async def aclose(self):
+            return None
+
+    async def exec_cb(cmd, frame):
+        return ActionResult(command=cmd, ok=True, elapsed_ms=3.2, simulated=True)
+
+    def fp(seq: int) -> ScreenFrame:
+        return _make_frame(seq, ((seq * 40) % 255, 80, 120))
+
+    async def ffp(seq: int) -> ScreenFrame:
+        return fp(seq)
+
+    rt_off = SkyDiveRuntime(
+        cfg_off,
+        llm=SimpleLLM(),
+        asr=MockASR(),
+        executor=CallbackExecutor(exec_cb),
+        history=HistoryStore(tmp_path, session_id="dbg-off"),
+        frame_provider=fp,
+        fresh_frame_provider=ffp,
+        state_probe=lambda: {"app_frontmost": "Safari", "window_title": "Start", "modal_visible": False, "probe_ms": 5.5},
+    )
+    rt_off.on_event(lambda ev: events_off.append((ev.type, ev.data)))
+    asyncio.run(rt_off.submit_text("open safari", wait=True))
+    assert not any(t == "debug.trace" for t, _ in events_off)
+    assert not rt_off.debug_trace_path.exists()
+
+    # 2. 开启后发出 exec / predict / llm 事件并写入 duplex_trace.jsonl
+    events_on: list[tuple[str, dict]] = []
+    cfg_on = _base_config(speculative=True)
+    cfg_on.agent.debug_trace_window = True
+    rt_on = SkyDiveRuntime(
+        cfg_on,
+        llm=SimpleLLM(),
+        asr=MockASR(),
+        executor=CallbackExecutor(exec_cb),
+        history=HistoryStore(tmp_path, session_id="dbg-on"),
+        frame_provider=fp,
+        fresh_frame_provider=ffp,
+        state_probe=lambda: {"app_frontmost": "Safari", "window_title": "Start", "modal_visible": False, "probe_ms": 5.5},
+    )
+    rt_on.on_event(lambda ev: events_on.append((ev.type, ev.data)))
+    asyncio.run(rt_on.submit_text("open safari", wait=True))
+    traces = [p for t, p in events_on if t == "debug.trace"]
+    kinds = {tr["kind"] for tr in traces}
+    assert {"exec", "predict", "llm"} <= kinds
+    assert rt_on.debug_trace_path.is_file()
+    lines = [json.loads(line) for line in rt_on.debug_trace_path.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == len(traces)
+    assert any(row["kind"] == "predict" and row["status"] == "dispatch" and row["duration_ms"] == 5.5 for row in lines)
+
+
 if __name__ == "__main__":
     import tempfile
 

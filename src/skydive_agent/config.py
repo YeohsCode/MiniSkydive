@@ -178,6 +178,8 @@ class AgentConfig:
     # Optional speculative next-step planning (off by default; toggle via config.toml or env)
     speculative_next_step: bool = False
     speculative_max_wait_probes: int = 1
+    # 双工流实时调试小窗与性能追踪日志开关（默认关闭）
+    debug_trace_window: bool = False
     # Slow-model memory recall & controlled bash tool loop
     allow_slow_bash: bool = True
     slow_bash_timeout_s: float = 30.0
@@ -290,6 +292,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.agent.dry_run = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_SPECULATIVE_NEXT_STEP"):
         cfg.agent.speculative_next_step = v.lower() in {"1", "true", "yes", "on"}
+    if v := os.environ.get("SKYDIVE_DEBUG_TRACE_WINDOW"):
+        cfg.agent.debug_trace_window = v.lower() in {"1", "true", "yes", "on"}
     if v := (os.environ.get("SKYDIVE_TARGET") or os.environ.get("SKYDIVE_DEVICE_TARGET")):
         cfg.agent.device_target = v.strip().lower()
     if v := (os.environ.get("SKYDIVE_ADB_SERIAL") or os.environ.get("ANDROID_SERIAL")):

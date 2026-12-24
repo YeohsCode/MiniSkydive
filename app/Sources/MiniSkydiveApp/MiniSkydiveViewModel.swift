@@ -67,6 +67,19 @@ final class MiniSkydiveViewModel: ObservableObject {
             overlay.focusHighlightEnabled = highlightInputFocus
         }
     }
+    /// 双工流实时调试小窗开关（打开后同时把执行项/预测项/耗时写入本地 JSONL 日志）
+    @Published var debugTraceEnabled: Bool {
+        didSet {
+            defaults.set(debugTraceEnabled, forKey: "ms.debugTraceEnabled")
+            session.setDebugTrace(debugTraceEnabled)
+            onDebugTraceWindowToggle?(debugTraceEnabled)
+        }
+    }
+    @Published var debugTraces: [DebugTraceEntry] = []
+    @Published var latestExecTrace: DebugTraceEntry? = nil
+    @Published var latestPredictTrace: DebugTraceEntry? = nil
+    let debugTraceLogPath: String
+
     // macOS Permissions snapshot
     @Published var hasScreenPermission: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
@@ -78,16 +91,25 @@ final class MiniSkydiveViewModel: ObservableObject {
     @Published var accessibilityBlocked: Bool = false
     @Published var permissionBannerDismissed: Bool = false
 
+    private let traceLogQueue = DispatchQueue(label: "com.miniskydive.debug-trace-log")
     private var bubbleDismissWork: DispatchWorkItem?
     private var permissionTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
     var onToggleBarRequested: (() -> Void)?
+    var onDebugTraceWindowToggle: ((Bool) -> Void)?
 
     init() {
         self.routeRepliesToCaptions = defaults.bool(forKey: "ms.routeCaptions")
         self.speakReplies = defaults.object(forKey: "ms.speakReplies") as? Bool ?? true
         self.showVirtualCursor = defaults.object(forKey: "ms.showVirtualCursor") as? Bool ?? true
         self.highlightInputFocus = defaults.object(forKey: "ms.highlightInputFocus") as? Bool ?? true
+        let envDebug = ProcessInfo.processInfo.environment["MINISKYDIVE_DEBUG_TRACE"] == "1"
+        self.debugTraceEnabled = envDebug || defaults.bool(forKey: "ms.debugTraceEnabled")
+        let logDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs/MiniSkydive", isDirectory: true)
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd"
+        self.debugTraceLogPath = logDir.appendingPathComponent("duplex_trace_\(df.string(from: Date())).jsonl").path
         self.session.delegate = self
 
         overlay.model.routeRepliesToCaptions = routeRepliesToCaptions
@@ -159,6 +181,50 @@ final class MiniSkydiveViewModel: ObservableObject {
         if scope == "escape" {
             liveEnabled = false
             isSpeaking = false
+        }
+    }
+
+    func clearDebugTraces() {
+        debugTraces.removeAll()
+        latestExecTrace = nil
+        latestPredictTrace = nil
+    }
+
+    /// 记录一条调试追踪项（同时更新小窗列表与串行追加写入本地 JSONL 日志文件）
+    func recordDebugTrace(_ entry: DebugTraceEntry) {
+        guard debugTraceEnabled else { return }
+        debugTraces.insert(entry, at: 0)
+        if debugTraces.count > 200 {
+            debugTraces.removeLast(debugTraces.count - 200)
+        }
+        if entry.kind == "exec" {
+            latestExecTrace = entry
+        } else if entry.kind == "predict" {
+            latestPredictTrace = entry
+        }
+        let path = debugTraceLogPath
+        traceLogQueue.async {
+            let url = URL(fileURLWithPath: path)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var dict: [String: Any] = [
+                "ts": entry.ts,
+                "kind": entry.kind,
+                "label": entry.label,
+                "status": entry.status,
+                "detail": entry.detail,
+            ]
+            if let d = entry.durationMs { dict["duration_ms"] = d }
+            if let s = entry.step { dict["step"] = s }
+            if let lp = entry.logPath { dict["backend_log_path"] = lp }
+            guard var line = try? JSONSerialization.data(withJSONObject: dict) else { return }
+            line.append(10)
+            if let fh = try? FileHandle(forWritingTo: url) {
+                defer { try? fh.close() }
+                _ = try? fh.seekToEnd()
+                try? fh.write(contentsOf: line)
+            } else {
+                try? line.write(to: url, options: .atomic)
+            }
         }
     }
 
@@ -316,7 +382,9 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
         Task { @MainActor in
             self.connection = status
             self.connectionNote = (status == .connected) ? nil : detail
-
+            if status == .connected && self.debugTraceEnabled {
+                self.session.setDebugTrace(true)
+            }
         }
     }
 
@@ -415,6 +483,12 @@ extension MiniSkydiveViewModel: SkydiveSessionDelegate {
     nonisolated func sessionDidRequestInputHighlight() {
         Task { @MainActor in
             self.overlay.highlightFocusedInput()
+        }
+    }
+
+    nonisolated func sessionDidReceiveDebugTrace(_ entry: DebugTraceEntry) {
+        Task { @MainActor in
+            self.recordDebugTrace(entry)
         }
     }
 

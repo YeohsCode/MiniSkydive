@@ -36,6 +36,7 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
     private var floatingPanel: FloatingBarPanel?
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
+    private var debugTraceWindow: NSPanel?
     private var editKeyMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
 
@@ -49,6 +50,9 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
         vm.overlay.floatingBarWindow = floatingPanel
         vm.onToggleBarRequested = { [weak self] in
             self?.toggleFloatingPanel(focus: true)
+        }
+        vm.onDebugTraceWindowToggle = { [weak self] enabled in
+            self?.setDebugTraceWindowVisible(enabled)
         }
 
         // Keep the Floating Bar clickable above the full-screen Metal ink canvas during Draw mode (⌥D)
@@ -72,6 +76,9 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         vm.startApp()
+        if vm.debugTraceEnabled {
+            setDebugTraceWindowVisible(true)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -320,6 +327,44 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.historyWindow = win
+    }
+
+    func setDebugTraceWindowVisible(_ visible: Bool) {
+        if !visible {
+            debugTraceWindow?.orderOut(nil)
+            return
+        }
+        if let win = debugTraceWindow {
+            win.orderFrontRegardless()
+            return
+        }
+        let scr = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = NSSize(width: 440, height: 420)
+        let rect = NSRect(x: scr.maxX - size.width - 24, y: scr.minY + 90, width: size.width, height: size.height)
+        let panel = NSPanel(
+            contentRect: rect,
+            styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "MiniSkydive · 双工流实时调试"
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.contentView = NSHostingView(rootView: DebugTraceWindowView(vm: vm))
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                if self?.vm.debugTraceEnabled == true {
+                    self?.vm.debugTraceEnabled = false
+                }
+            }
+        }
+        panel.orderFrontRegardless()
+        self.debugTraceWindow = panel
     }
 
     @objc private func menuToggleBar() { toggleFloatingPanel(focus: true) }

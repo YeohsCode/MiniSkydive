@@ -16,6 +16,7 @@ public protocol SkydiveSessionDelegate: AnyObject {
     func sessionDidExecuteClick(atDisplayPoint point: CGPoint)
     func sessionDidMoveVirtualCursor(atDisplayPoint point: CGPoint, verb: String)
     func sessionDidRequestInputHighlight()
+    func sessionDidReceiveDebugTrace(_ entry: DebugTraceEntry)
     func sessionDidUpdateMicLevel(_ level: Float)
     func sessionDidReceiveError(code: String, message: String)
 }
@@ -23,6 +24,7 @@ public protocol SkydiveSessionDelegate: AnyObject {
 public extension SkydiveSessionDelegate {
     func sessionDidMoveVirtualCursor(atDisplayPoint point: CGPoint, verb: String) {}
     func sessionDidRequestInputHighlight() {}
+    func sessionDidReceiveDebugTrace(_ entry: DebugTraceEntry) {}
 }
 
 /// Local-only macOS transport. The parent process owns window capture and input.
@@ -72,6 +74,11 @@ public final class SkydiveSessionClient {
 
     public func sendStop(scope: String) {
         sendJSON(type: "computer.input.nack", data: ["scope": scope])
+    }
+
+    /// 通知后端动态开启或关闭双工流调试追踪与日志落盘
+    public func setDebugTrace(_ enabled: Bool) {
+        sendJSON(type: "debug.trace.toggle", data: ["enabled": enabled])
     }
 
     private func sendJSON(type: String, data: [String: Any]) {
@@ -201,6 +208,19 @@ public final class SkydiveSessionClient {
                     $0.sessionDidExecuteClick(atDisplayPoint: pt)
                 }
             }
+
+        case "debug.trace":
+            let entry = DebugTraceEntry(
+                ts: (d["ts"] as? String) ?? "",
+                kind: (d["kind"] as? String) ?? "exec",
+                label: (d["label"] as? String) ?? "",
+                status: (d["status"] as? String) ?? "",
+                durationMs: Self.toDouble(d["duration_ms"]),
+                step: (d["step"] as? NSNumber)?.intValue,
+                detail: (d["detail"] as? String) ?? "",
+                logPath: d["log_path"] as? String
+            )
+            notifyMain { $0.sessionDidReceiveDebugTrace(entry) }
 
         case "error":
             let code = (d["code"] as? String) ?? "runtime"
