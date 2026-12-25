@@ -39,6 +39,8 @@ def test_desktop_fact_tracker_reports_only_new_non_temp_files(tmp_path):
 def test_parse_click_ax_command():
     cmd = parse_action_line('click_ax "Save"')
     assert cmd is not None and cmd.verb == "click_ax" and cmd.args["text"] == "Save"
+    noisy = parse_action_line('click_ax "Create" in PowerPoint')
+    assert noisy is not None and noisy.verb == "click_ax" and noisy.args["text"] == "Create"
 
 
 @pytest.fixture

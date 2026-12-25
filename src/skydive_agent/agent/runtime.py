@@ -2282,9 +2282,14 @@ class SkyDiveRuntime:
                     # Slow-model tool loop: supports BOTH interval history recall (actions + screenshots)
                     # AND controlled local bash execution (`run_bash ...`), strictly Append-Only for 100% KV hit.
                     tool_rounds = 0
+                    recall_rounds = 0
                     max_tool_rounds = max(1, int(self.cfg.agent.slow_max_tool_rounds))
                     while decision.should_continue and tool_rounds < max_tool_rounds:
                         recall_req = parse_recall_directive(decision.next_action_plan)
+                        if recall_req is not None and recall_rounds >= 2:
+                            # 防止小模型陷入连续 recall_history 死循环，强制切回基于当前最新截图行动
+                            decision.next_action_plan = "Inspect the latest screenshot directly and execute the next concrete UI action."
+                            break
                         bash_cmd = (
                             parse_bash_directive(decision.next_action_plan)
                             if (recall_req is None and self.cfg.agent.allow_slow_bash)
@@ -2293,6 +2298,8 @@ class SkyDiveRuntime:
                         if recall_req is None and bash_cmd is None:
                             break
                         tool_rounds += 1
+                        if recall_req is not None:
+                            recall_rounds += 1
                         if recall_req is not None:
                             await self._emit("history.recalling", step=step, request=decision.next_action_plan[:80])
                             recalled = self.history.recall_window(

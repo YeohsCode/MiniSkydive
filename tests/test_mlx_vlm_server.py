@@ -19,10 +19,11 @@ class _FakeVLMBackend:
         self.max_model_len = 32768
         self.calls: list[dict] = []
 
-    def stream_chat(self, *, messages, images, max_tokens, temperature, enable_thinking, session_id):
+    def stream_chat(self, *, messages, images, image_keys, max_tokens, temperature, enable_thinking, session_id):
         self.calls.append({
             "messages": messages,
             "num_images": len(images),
+            "image_keys": list(image_keys),
             "enable_thinking": enable_thinking,
             "session_id": session_id,
         })
@@ -33,6 +34,10 @@ class _FakeVLMBackend:
             yield "click 240 175\n", None
             yield 'type "hello"\n', None
             yield "", {"prompt_tokens": 480, "completion_tokens": 12, "total_tokens": 492}
+
+    def ingest_video_frame(self, *, image, image_key, session_id, frame_seq=0):
+        self.calls.append({"video_frame_seq": frame_seq, "image_key": image_key, "session_id": session_id})
+        return {"ok": True, "added_tokens": 256, "cached_tokens": 736}
 
 
 def _sample_data_url() -> str:
@@ -72,6 +77,13 @@ def test_mlx_vlm_server_streaming_dedup_and_reflection():
             assert llm.last_usage["prompt_tokens"] == 480
             assert backend.calls[-1]["num_images"] == 1
             assert backend.calls[-1]["enable_thinking"] is False
+
+            # 验证实时视频流帧预灌入端点 /v1/stream/frame
+            sf_resp = await http.post(
+                "/v1/stream/frame",
+                json={"session_id": "test_mlx_s1", "frame_seq": 7, "image_url": img_url},
+            )
+            assert sf_resp.status_code == 200 and sf_resp.json()["ok"] is True
 
             # 第二次请求复用同一张图时，应命中 cache:// 去重并在服务端正确还原 PIL Image
             ref = await llm.reflect_low_thinking(msgs)

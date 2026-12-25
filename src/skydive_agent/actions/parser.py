@@ -259,7 +259,14 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
         except (ValueError, OverflowError):
             return None
     if first_verb in _STRING_VERBS and len(parts) == 2:
-        text = _unquote(parts[1])
+        raw_arg = parts[1].strip()
+        # 对 click_ax / open_app / open_url 容错：若小模型在闭合引号后多拼了自然语言（如 `click_ax "Create" in PowerPoint`），仅取首对引号内文本
+        if first_verb in ("click_ax", "open_app", "open_url") and raw_arg[:1] in ('"', "'"):
+            q = raw_arg[0]
+            end_q = raw_arg.find(q, 1)
+            if end_q > 1:
+                raw_arg = raw_arg[: end_q + 1]
+        text = _unquote(raw_arg)
         if text:
             if first_verb in ("say", "reply", "answer", "popup", "speak"):
                 norm_verb = "say"
