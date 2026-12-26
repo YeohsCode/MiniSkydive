@@ -1,0 +1,278 @@
+"""One ModelBest 5.5 FC session. Only committed calls can reach the guest."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import io
+import ipaddress
+import json
+import re
+import socket
+import stat
+import sys
+import time
+from pathlib import Path
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+
+HOST = "api.modelbest.cn"
+MODEL = "MiniCPM-o-5.5"
+ENDPOINT = f"wss://{HOST}/v1/realtime?model={MODEL}&mode=omni"
+SILENCE = base64.b64encode(bytes(16000 * 4)).decode("ascii")
+KEY_FILE = Path(__file__).resolve().parents[2] / ".env.dev"
+
+
+def private_key(path=KEY_FILE):
+    if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise ValueError("Use a private .env.dev (0600)")
+    keys = [s.partition("=")[2].strip() for s in path.read_text().splitlines()
+            if s.startswith("MODELBEST_API_KEY=")]
+    if len(keys) != 1 or not re.fullmatch(r"[A-Za-z0-9._/+=-]+", keys[0]):
+        raise ValueError("Expected one MODELBEST_API_KEY in .env.dev")
+    return keys[0]
+
+
+class FixedEndpoint(connect):
+    def process_redirect(self, exc):
+        # Never forward the bearer credential or guest feed to a redirect.
+        return exc
+
+
+async def bound_socket(interface, ipv4):
+    """Optional per-connection macOS route. TLS still verifies api.modelbest.cn."""
+    if sys.platform != "darwin" or not ipaddress.IPv4Address(ipv4).is_global:
+        raise ValueError("Expected the public IPv4 address of the API on macOS")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_BOUND_IF", 25),
+                        socket.if_nametoindex(interface))
+        sock.setblocking(False)
+        await asyncio.wait_for(asyncio.get_running_loop().sock_connect(sock, (ipv4, 443)), 10)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def initialize(system):
+    tool = dict(name="desktop_step", description="Execute one MiniSkydive action in the displayed macOS guest.",
+                parameters={"type": "object", "properties": {"action": {"type": "string",
+                            "description": "Exactly one command line in the stated syntax."}},
+                            "required": ["action"], "additionalProperties": False})
+    finish = dict(name="finish_task",
+                  description="Required to end the task. Check the new screen first. Report blocked if unable to proceed.",
+                  parameters={"type": "object", "properties": {
+                      "status": {"type": "string", "enum": ["completed", "blocked"]}},
+                      "required": ["status"], "additionalProperties": False})
+    return {"type": "session.init", "payload": {
+        "fc_duplex": True, "generate_audio": False, "max_slice_nums": 4,
+        "system": {"segments": [{"kind": "text", "text": system}],
+                   "tools": [{"type": "function", "function": f} for f in (tool, finish)]}}}
+
+
+def video_unit(input_id, image):
+    if image.size != (1280, 800) or image.mode != "RGB":
+        raise ValueError("Unexpected guest video format")
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=85)
+    return {"type": "input.append", "input": {"input_id": input_id,
+            "audio_base64": SILENCE, "video_frames": [base64.b64encode(buf.getvalue()).decode("ascii")]}}
+
+
+def action_of(msg):
+    call = msg.get("call")
+    if msg.get("error") or not isinstance(call, dict):
+        return None
+    args = call.get("arguments")
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    if not isinstance(args, dict):
+        return None
+    if call.get("name") == "finish_task" and set(args) == {"status"} and isinstance(args["status"], str):
+        return {"completed": "done", "blocked": "escalate"}.get(args["status"])
+    if call.get("name") != "desktop_step" or set(args) != {"action"}:
+        return None
+    line = args["action"]
+    if not isinstance(line, str) or not 0 < len(line) <= 2048 or len(line.strip().splitlines()) != 1:
+        return None
+    return line.strip()
+
+
+async def send(ws, message):
+    await asyncio.wait_for(ws.send(json.dumps(message, ensure_ascii=False)), 5)
+
+
+@contextlib.asynccontextmanager
+async def session(system, log, *, approved, interface=None, ipv4=None):
+    if not approved or bool(interface) != bool(ipv4):
+        raise ValueError("Explicit ModelBest consent required. Supply both route parameters or neither.")
+    auth = {"Authorization": "Bearer " + private_key()}
+    start = time.monotonic()
+    async with contextlib.AsyncExitStack() as stack:
+        route = {}
+        if interface:
+            sock = stack.enter_context(await bound_socket(interface, ipv4))
+            route = dict(sock=sock, server_hostname=HOST)
+        try:
+            ws = await stack.enter_async_context(FixedEndpoint(
+                ENDPOINT, additional_headers=auth, proxy=None, open_timeout=20, close_timeout=4, **route))
+        except InvalidStatus as exc:
+            raise RuntimeError(f"ModelBest HTTP {exc.response.status_code}") from None
+        try:
+            await send(ws, initialize(system))
+            async with asyncio.timeout(40):
+                while True:
+                    reply = json.loads(await ws.recv())
+                    if reply.get("type") != "session.queue_done":
+                        break
+            config = reply.get("session_config", {})
+            if (reply.get("type") != "session.created" or reply.get("mode") != "full_duplex"
+                    or config.get("input_mode") != "omni" or config.get("generate_audio") is not False
+                    or config.get("fc_duplex") is False or config.get("model", MODEL) != MODEL
+                    or config.get("unit_policy", {}).get("unit_sec", 1) != 1):
+                raise RuntimeError("Server did not accept the requested duplex session")
+            log("engine", model=MODEL, family=reply.get("model_family"), mode=reply["mode"],
+                startup=time.monotonic()-start, slices_requested=4, slices_ack=config.get("max_slice_nums"))
+            yield ws
+        finally:
+            with contextlib.suppress(Exception):
+                await send(ws, {"type": "session.close"})
+
+
+class Calls:
+    """Associate cross-unit calls with their start frame, then wait for commit."""
+    def __init__(self, log):
+        self.log, self.frames, self.opened, self.seen = log, {}, {}, set()
+        self.active = self.completed = self.required = None
+        self.index = -1
+        self.task_seen = False
+        self.idle = self.reminders = 0
+        self.terminal = None
+        self.speaking = False
+
+    def accept(self, e):
+        typ = e["type"]
+        if typ in ("response.warning", "error", "session.error", "session.closed"):
+            self.log("server_stop", kind=typ, code=e.get("code"), reason=e.get("reason"))
+            raise RuntimeError("FC session stopped before a safe commit")
+        if typ == "response.unit.metrics":
+            self.log("metrics", unit=e.get("unit_index"), cache=e.get("kv_cache_length"),
+                     wall_ms=e.get("wall_clock_ms"), prefill_ms=e.get("prefill_submit_ms"))
+        if typ in ("response.spoken.end", "response.non_spoken.end"):
+            self.log("slot", unit=self.index, reason=e.get("reason"),
+                     spoken_chars=len(e.get("full_text") or "") if typ == "response.spoken.end" else 0)
+            if typ == "response.spoken.end":
+                self.speaking = e.get("reason") == "slot_eos"
+                # Speech is never an input command. Accept a terminal status
+                # only as a complete turn after the model consumed the result.
+                if (e.get("reason") == "turn_eos" and self.task_seen and self.active
+                        and e.get("unit_index") == self.index and self.required is None
+                        and not self.opened and not self.completed):
+                    text = (e.get("full_text") or "").strip().upper().rstrip("。.!！")
+                    self.terminal = {"DONE": "done", "BLOCKED": "escalate"}.get(text)
+            else:
+                self.idle = (self.idle + 1 if self.task_seen and not self.speaking
+                             and not self.required and not self.opened
+                             and not self.completed and e.get("reason") == "no_action" else 0)
+        if typ == "response.unit.started":
+            if self.active or e["unit_index"] != self.index + 1 or e["input_id"] not in self.frames:
+                raise RuntimeError("Unmatched unit")
+            self.index = e["unit_index"]
+            self.active = self.frames.pop(e["input_id"])
+            goals = e.get("standalone_events") or []
+            results = e.get("tool_events") or []
+            self.task_seen |= any(q.get("event_id") == "task" for q in goals)
+            ack = self.required and any(q.get("tool_call_id") == self.required and
+                                        q.get("type") == "tool_result" for q in results)
+            if ack:
+                self.required = None
+            self.log("unit", unit=self.index, frame=self.active.frame, goal=self.task_seen,
+                     result_ack=bool(ack), pending=bool(self.required))
+        if typ in ("response.tool_call.begin", "response.tool_call.done", "response.unit.committed"):
+            if not self.active or e.get("unit_index") != self.index:
+                raise RuntimeError("Event outside current unit")
+        if typ == "response.tool_call.begin":
+            self.idle = 0
+            name = e["tool_call_id"]
+            if not isinstance(name, str) or not name or name in self.seen or self.opened or self.completed:
+                raise RuntimeError("Overlapping or duplicate tool call")
+            self.seen.add(name)
+            self.opened[name] = (self.active, self.task_seen and self.required is None)
+        if typ == "response.tool_call.done":
+            name = e["tool_call_id"]
+            if name not in self.opened:
+                raise RuntimeError("Unexpected tool completion")
+            view, eligible = self.opened.pop(name)
+            self.completed = (name, action_of(e) if eligible else None, view)
+        if typ == "response.unit.committed":
+            end, self.terminal = self.terminal, None
+            view = self.active
+            completed, self.completed, self.active = self.completed, None, None
+            if completed:
+                if self.required:
+                    raise RuntimeError("New call before the last result acknowledgement")
+                self.required = completed[0]
+                return completed
+            if end and not self.opened:
+                self.log("spoken_status", status=end)
+                return None, end, view
+        return None
+
+    def reminder(self):
+        if self.active or self.opened or self.required or self.idle < 3 or not self.task_seen:
+            return None
+        if self.reminders >= 2:
+            raise RuntimeError("No further tool decision after two reminders")
+        self.reminders += 1
+        self.idle = 0
+        self.log("idle_reminder", unit=self.index)
+        return dict(type="input.standalone_event", event_id=f"check_{self.reminders}",
+                    content="任务仍在进行。请核对最新画面。已完成只回复 DONE，受阻只回复 BLOCKED，否则调用 desktop_step 继续。")
+
+
+async def drive(ws, video, task, dispatch):
+    """Uplink is paced by a one-second clock, including while the tool runs."""
+    calls = Calls(video.log)
+
+    async def upload():
+        index = 0
+        while True:
+            tick = time.monotonic()
+            if len(calls.frames) >= 5:
+                raise RuntimeError("Unconsumed input backlog")
+            if task.done() and not sent.is_set():
+                await send(ws, dict(type="input.standalone_event", event_id="task", content=task.result()))
+                sent.set()
+            view = video.current()
+            key = f"unit_{index:06}"
+            calls.frames[key] = view
+            unit = await asyncio.to_thread(video_unit, key, view.pixels)
+            await send(ws, unit)
+            video.log("uplink", seq=index, frame=view.frame, pts=view.pts_ms,
+                      age_s=(time.monotonic_ns()-view.callback_ns)/1e9)
+            index += 1
+            await asyncio.sleep(max(0, tick+1-time.monotonic()))
+
+    sent = asyncio.Event()
+    async with asyncio.TaskGroup() as group:
+        up = group.create_task(upload())
+        try:
+            while True:
+                completed = calls.accept(json.loads(await ws.recv()))
+                if completed:
+                    name, line, basis = completed
+                    content, stop = await dispatch(line, basis)
+                    if name is not None:
+                        await send(ws, dict(type="input.tool_result", tool_call_id=name, content=content))
+                    if stop:
+                        return stop
+                elif reminder := calls.reminder():
+                    await send(ws, reminder)
+        finally:
+            up.cancel()

@@ -18,6 +18,7 @@ app/build/
 runs/
 *.log
 .env
+.env.dev
 .env.local
 
 # Release archives & Android binary build caches

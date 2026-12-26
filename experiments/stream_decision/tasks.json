@@ -1,0 +1,40 @@
+[
+  {
+    "id": "dispatch",
+    "app": "TextEdit",
+    "text": "Route: Elm\nBoxes: 17\nStatus: queued",
+    "ready": "Route: Elm",
+    "instruction": "In the open TextEdit note change the status to shipped. Keep the other lines and all punctuation unchanged. Save the document and leave it visible.",
+    "saved": "Route: Elm\nBoxes: 17\nStatus: shipped",
+    "visible": ["Route: Elm", "Boxes: 17", "Status: shipped"]
+  },
+  {
+    "id": "usage",
+    "app": "Safari",
+    "url": "https://www.sqlite.org/docs.html",
+    "ready": "Common Links",
+    "instruction": "In Safari open the SQLite documentation page explaining when SQLite is an appropriate choice. Leave the top of its table of contents visible.",
+    "title": "Appropriate Uses For SQLite",
+    "visible": ["Appropriate Uses For SQLite", "Situations Where SQLite Works Well", "Choosing The Right Database Engine"]
+  },
+  {
+    "id": "depot",
+    "holdout": true,
+    "app": "TextEdit",
+    "text": "North: 29\nSouth: 13\nWest: 17",
+    "ready": "North: 29",
+    "instruction": "Add a final line giving the total across all three depots, in the same format using Total as the label. Keep all existing lines intact. Save and leave the note open.",
+    "saved": "North: 29\nSouth: 13\nWest: 17\nTotal: 59",
+    "visible": ["North: 29", "South: 13", "West: 17", "Total: 59"]
+  },
+  {
+    "id": "collection",
+    "holdout": true,
+    "app": "Safari",
+    "url": "https://docs.python.org/3/library/index.html",
+    "ready": "Python Standard Library",
+    "instruction": "Use Safari to open the Python Standard Library reference for the collections module. Leave the summary of container types visible at the top.",
+    "title": "Container datatypes",
+    "visible": ["Container datatypes", "namedtuple", "deque", "ChainMap"]
+  }
+]
