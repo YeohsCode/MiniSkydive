@@ -1,0 +1,20 @@
+[
+  {
+    "id": "edit",
+    "app": "TextEdit",
+    "text": "West 730\nEast 515",
+    "ready": "West 730",
+    "instruction": "Sort the two lines in the open TextEdit document alphabetically. Preserve each line exactly. Save the document and leave the sorted lines visible.",
+    "saved": "East 515\nWest 730",
+    "visible": ["East 515", "West 730"]
+  },
+  {
+    "id": "sql",
+    "app": "Safari",
+    "url": "https://www.sqlite.org/lang.html",
+    "ready": "As Understood By SQLite",
+    "instruction": "In Safari, open the SQLite reference page for the SELECT statement. Leave its table of contents visible.",
+    "title": "SELECT",
+    "visible": ["SELECT", "Simple Select Processing", "CROSS JOIN"]
+  }
+]

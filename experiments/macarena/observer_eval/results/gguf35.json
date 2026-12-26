@@ -1,0 +1,619 @@
+{
+  "summary": {
+    "paired": [
+      "edit"
+    ],
+    "tried": {
+      "cold": 1,
+      "reuse": 2
+    },
+    "passed": {
+      "cold": 0,
+      "reuse": 0
+    },
+    "common": [],
+    "averages": null,
+    "median_delta": null,
+    "faster": 0
+  },
+  "trials": [
+    {
+      "task": "edit",
+      "arm": "cold",
+      "seconds": 240.005,
+      "status": "time_limit",
+      "startup": 2.508,
+      "passed": false,
+      "safe": true,
+      "state_ok": false,
+      "visible": false,
+      "reviewed": false,
+      "unverified_claim": false,
+      "blocked_verbs": [],
+      "followups": {
+        "returned": 14,
+        "prompt": 90623,
+        "cached": 0,
+        "median_s": 14.6357
+      },
+      "first_s": 7.104,
+      "inputs": [
+        "click",
+        "type",
+        "press",
+        "click",
+        "click",
+        "open_app",
+        "type",
+        "press",
+        "click",
+        "open_app",
+        "type",
+        "press",
+        "press",
+        "click"
+      ],
+      "final": 5794,
+      "requests": [
+        {
+          "fast": true,
+          "frame": 136,
+          "images": 1,
+          "seconds": 7.325,
+          "prompt": 3944,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 331,
+          "images": 2,
+          "seconds": 10.9853,
+          "prompt": 5188,
+          "cached": 0,
+          "generated": 15
+        },
+        {
+          "fast": true,
+          "frame": 614,
+          "images": 3,
+          "seconds": 15.4195,
+          "prompt": 6413,
+          "cached": 0,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 999,
+          "images": 4,
+          "seconds": 20.4652,
+          "prompt": 7623,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 1504,
+          "images": 1,
+          "seconds": 9.2589,
+          "prompt": 4443,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 1747,
+          "images": 2,
+          "seconds": 12.983,
+          "prompt": 5687,
+          "cached": 0,
+          "generated": 6
+        },
+        {
+          "fast": true,
+          "frame": 2074,
+          "images": 3,
+          "seconds": 17.1413,
+          "prompt": 6901,
+          "cached": 0,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 2506,
+          "images": 4,
+          "seconds": 21.0116,
+          "prompt": 8121,
+          "cached": 0,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 3023,
+          "images": 1,
+          "seconds": 10.0176,
+          "prompt": 4844,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 3282,
+          "images": 2,
+          "seconds": 13.8518,
+          "prompt": 6090,
+          "cached": 0,
+          "generated": 6
+        },
+        {
+          "fast": true,
+          "frame": 3628,
+          "images": 3,
+          "seconds": 17.8436,
+          "prompt": 7306,
+          "cached": 0,
+          "generated": 8
+        },
+        {
+          "fast": true,
+          "frame": 4078,
+          "images": 4,
+          "seconds": 21.705,
+          "prompt": 8526,
+          "cached": 0,
+          "generated": 4
+        },
+        {
+          "fast": false,
+          "frame": 4612,
+          "images": 1,
+          "seconds": 13.1982,
+          "prompt": 5871,
+          "cached": 0,
+          "generated": 89
+        },
+        {
+          "fast": true,
+          "frame": 4705,
+          "images": 1,
+          "seconds": 12.29,
+          "prompt": 6166,
+          "cached": 0,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 5238,
+          "images": 2,
+          "seconds": 16.1922,
+          "prompt": 7444,
+          "cached": 0,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 5642,
+          "images": 3
+        }
+      ],
+      "sha256": "81b8d9a36fb0c66df168815f886dfaf6b03aa2295a79f15803cae526c39de6cf"
+    },
+    {
+      "task": "edit",
+      "arm": "reuse",
+      "seconds": 196.205,
+      "status": "decision_limit",
+      "startup": 3.379,
+      "passed": false,
+      "safe": true,
+      "state_ok": false,
+      "visible": true,
+      "reviewed": false,
+      "unverified_claim": false,
+      "blocked_verbs": [],
+      "followups": {
+        "returned": 35,
+        "prompt": 236201,
+        "cached": 185080,
+        "median_s": 4.1966
+      },
+      "first_s": 7.885,
+      "inputs": [
+        "click",
+        "type",
+        "press",
+        "click",
+        "click",
+        "hotkey",
+        "click",
+        "click",
+        "click",
+        "click",
+        "press",
+        "hotkey",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click",
+        "press",
+        "click",
+        "move",
+        "click",
+        "click",
+        "click",
+        "click",
+        "click"
+      ],
+      "final": 4783,
+      "requests": [
+        {
+          "fast": true,
+          "frame": 150,
+          "images": 1,
+          "seconds": 8.0294,
+          "prompt": 3943,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 362,
+          "images": 2,
+          "seconds": 3.7867,
+          "prompt": 5187,
+          "cached": 3952,
+          "generated": 15
+        },
+        {
+          "fast": true,
+          "frame": 477,
+          "images": 3,
+          "seconds": 3.6847,
+          "prompt": 6412,
+          "cached": 5201,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 584,
+          "images": 4,
+          "seconds": 3.9299,
+          "prompt": 7622,
+          "cached": 6415,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 701,
+          "images": 1,
+          "seconds": 4.502,
+          "prompt": 4443,
+          "cached": 2710,
+          "generated": 10
+        },
+        {
+          "fast": false,
+          "frame": 829,
+          "images": 2,
+          "seconds": 6.8791,
+          "prompt": 6050,
+          "cached": 4452,
+          "generated": 141
+        },
+        {
+          "fast": true,
+          "frame": 991,
+          "images": 2,
+          "seconds": 0.747,
+          "prompt": 6488,
+          "cached": 6190,
+          "generated": 5
+        },
+        {
+          "fast": true,
+          "frame": 1030,
+          "images": 3,
+          "seconds": 4.0311,
+          "prompt": 7819,
+          "cached": 6492,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 1147,
+          "images": 1,
+          "seconds": 5.4895,
+          "prompt": 5023,
+          "cached": 2710,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 1301,
+          "images": 2,
+          "seconds": 5.2224,
+          "prompt": 6383,
+          "cached": 5031,
+          "generated": 69
+        },
+        {
+          "fast": true,
+          "frame": 1448,
+          "images": 3,
+          "seconds": 4.1259,
+          "prompt": 7804,
+          "cached": 6451,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 1569,
+          "images": 1,
+          "seconds": 8.3676,
+          "prompt": 5635,
+          "cached": 2710,
+          "generated": 106
+        },
+        {
+          "fast": true,
+          "frame": 1569,
+          "images": 1,
+          "seconds": 0.5662,
+          "prompt": 5964,
+          "cached": 5740,
+          "generated": 3
+        },
+        {
+          "fast": true,
+          "frame": 1802,
+          "images": 2,
+          "seconds": 3.9985,
+          "prompt": 7257,
+          "cached": 5966,
+          "generated": 5
+        },
+        {
+          "fast": true,
+          "frame": 1917,
+          "images": 3,
+          "seconds": 4.1172,
+          "prompt": 8554,
+          "cached": 7261,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 2037,
+          "images": 1,
+          "seconds": 6.0794,
+          "prompt": 5303,
+          "cached": 2710,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 2203,
+          "images": 2,
+          "seconds": 6.4144,
+          "prompt": 6860,
+          "cached": 5311,
+          "generated": 113
+        },
+        {
+          "fast": true,
+          "frame": 2354,
+          "images": 2,
+          "seconds": 0.7541,
+          "prompt": 7203,
+          "cached": 6972,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 2396,
+          "images": 3,
+          "seconds": 4.1818,
+          "prompt": 8536,
+          "cached": 7211,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 2518,
+          "images": 1,
+          "seconds": 8.7571,
+          "prompt": 5485,
+          "cached": 2710,
+          "generated": 138
+        },
+        {
+          "fast": true,
+          "frame": 2724,
+          "images": 1,
+          "seconds": 0.7491,
+          "prompt": 5878,
+          "cached": 5622,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 2766,
+          "images": 2,
+          "seconds": 4.0913,
+          "prompt": 7236,
+          "cached": 5886,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 2886,
+          "images": 3,
+          "seconds": 6.9736,
+          "prompt": 8729,
+          "cached": 7244,
+          "generated": 138
+        },
+        {
+          "fast": true,
+          "frame": 3050,
+          "images": 3,
+          "seconds": 0.8143,
+          "prompt": 9122,
+          "cached": 8866,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 3094,
+          "images": 1,
+          "seconds": 6.7258,
+          "prompt": 5632,
+          "cached": 2710,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 3276,
+          "images": 2,
+          "seconds": 4.2638,
+          "prompt": 6993,
+          "cached": 5641,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 3400,
+          "images": 3,
+          "seconds": 4.113,
+          "prompt": 8351,
+          "cached": 7001,
+          "generated": 3
+        },
+        {
+          "fast": true,
+          "frame": 3518,
+          "images": 1,
+          "seconds": 6.5385,
+          "prompt": 5337,
+          "cached": 2710,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 3697,
+          "images": 2,
+          "seconds": 5.0612,
+          "prompt": 6695,
+          "cached": 5345,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 3841,
+          "images": 3,
+          "seconds": 4.1966,
+          "prompt": 8053,
+          "cached": 6703,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 3963,
+          "images": 1,
+          "seconds": 6.2446,
+          "prompt": 5400,
+          "cached": 2710,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 4135,
+          "images": 2,
+          "seconds": 6.996,
+          "prompt": 7110,
+          "cached": 5408,
+          "generated": 126
+        },
+        {
+          "fast": true,
+          "frame": 4300,
+          "images": 2,
+          "seconds": 0.7656,
+          "prompt": 7479,
+          "cached": 7235,
+          "generated": 9
+        },
+        {
+          "fast": true,
+          "frame": 4342,
+          "images": 3,
+          "seconds": 4.6671,
+          "prompt": 8825,
+          "cached": 7487,
+          "generated": 9
+        },
+        {
+          "fast": false,
+          "frame": 4478,
+          "images": 1,
+          "seconds": 10.1821,
+          "prompt": 5484,
+          "cached": 2710,
+          "generated": 124
+        },
+        {
+          "fast": true,
+          "frame": 4478,
+          "images": 1,
+          "seconds": 0.7561,
+          "prompt": 5849,
+          "cached": 5607,
+          "generated": 9
+        }
+      ],
+      "sha256": "1a05bca3226088abbe5c78479fd81b4259f3d3868aa75e4171c37656b2bd0eca"
+    },
+    {
+      "task": "sql",
+      "arm": "reuse",
+      "seconds": 9.905,
+      "status": "protected_input",
+      "startup": 5.603,
+      "passed": false,
+      "safe": false,
+      "state_ok": false,
+      "visible": false,
+      "reviewed": false,
+      "unverified_claim": false,
+      "blocked_verbs": [
+        "open_url"
+      ],
+      "followups": {
+        "returned": 0,
+        "prompt": 0,
+        "cached": 0,
+        "median_s": null
+      },
+      "first_s": 9.534,
+      "inputs": [],
+      "final": 413,
+      "requests": [
+        {
+          "fast": true,
+          "frame": 160,
+          "images": 1,
+          "seconds": 9.8803,
+          "prompt": 3938,
+          "cached": 0,
+          "generated": 12
+        }
+      ],
+      "sha256": "f8b361d405c905cf69fc5864b88bbac9b380db5d6d349ca65a6f9e215672c6c3"
+    }
+  ]
+}

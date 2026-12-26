@@ -1,5 +1,7 @@
 # 原版 MiniSkydive、视频观察与会话复用
 
+[本地 35B 跨请求缓存实测与双工方案](LOCAL35.md)单独比较同一个主模型开启和关闭缓存的效果。没有更改应用默认模型或原版 A/B 分数。
+
 [结论与逐题结果](RESULTS.md) · [三页 PPT 的效果和耗时](SLIDES.md) · [开工计划](PLAN.md) · [冻结题面](tasks.json) · [首次协议](PROTOCOL.md) · [交叉复测](revisions/SECOND.md) · [开发分支单步验收](revisions/REVIEW.md) · [故障复核](revisions/INCIDENTS.md) · [本地 4B 的单独检查](../../MLX_CACHE.md)
 
 针对旧题优化和样例偏向，见[提交记录、敏感性分析与迁移检查](GENERALIZATION.md)。主对照只涉及 A、B，D 单独考察传输。开发分支与上游分开报告。当前开发代码与已计时版本的区别见[第六版说明](revisions/FOURTH.md)、[单窗口工程检查](revisions/WINDOW.md)和[第七版媒体时间检查](revisions/STREAM.md)。
