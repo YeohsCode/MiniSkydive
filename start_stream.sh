@@ -6,6 +6,12 @@ cd "$root"
 python="${STREAM_PYTHON:-$root/.venv/bin/python}"
 export PYTHONPATH="$root/src:$root/stream_runtime"
 export HELLJUMPER_MODELS="${HELLJUMPER_MODELS:-$root/.local/models}"
+for arg in "$@"; do
+    if [[ "$arg" == "--execute" ]]; then
+        echo "个人窗口仅供只读预览。请用 ./start_app.sh --desk 打开独立桌面。" >&2
+        exit 2
+    fi
+done
 if [[ ! -x "$python" ]]; then
     echo "Create the Python 3.12 environment first. See STREAM.md." >&2
     exit 2

@@ -1,0 +1,27 @@
+[
+  {
+    "id": "order",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "Sort the names in the open note alphabetically from A to Z. Write them on one line, separated by a comma and one space. Save the file and leave it open.",
+    "initial": "Pine, Cedar, Maple",
+    "expected": "Cedar, Maple, Pine",
+    "visible": ["Cedar, Maple, Pine"],
+    "arms": ["S35", "M55"]
+  },
+  {
+    "id": "summary",
+    "bundle": "com.apple.Safari",
+    "instruction": "In Safari, open https://www.sqlite.org/about.html and leave the Executive Summary heading and its first three items visible.",
+    "title": "About SQLite",
+    "visible": ["Executive Summary", "Full-featured SQL", "Billions and billions of deployments", "Single-file database"],
+    "arms": ["M55", "S35"]
+  },
+  {
+    "id": "product",
+    "bundle": "com.apple.calculator",
+    "instruction": "In Calculator multiply 17 by 24 and leave the result on the display.",
+    "expected": "408",
+    "visible": ["408"],
+    "arms": ["S35", "M55"]
+  }
+]

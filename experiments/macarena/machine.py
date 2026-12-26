@@ -67,10 +67,10 @@ def wait_ip(vm, mac):
 
 
 @contextmanager
-def guest(folder):
+def guest(folder, *, private_desktop=False):
     from desktop_env.providers.utm.provider import UTMProvider
 
-    binary = PROJECT / ".local/macarena-bin/guest"
+    binary = PROJECT / ".local/macarena-bin" / ("desk-guest" if private_desktop else "guest")
     with (
         clone() as path,
         (folder / "boot.log").open("w", buffering=1) as log,
@@ -85,6 +85,11 @@ def guest(folder):
             for row in (folder / "boot.log").read_text().splitlines()
             if row.startswith("display ")
         ]
+        if private_desktop and f"private-surface {window}" not in (folder / "boot.log").read_text().splitlines():
+            raise RuntimeError("Missing private surface")
+        if private_desktop:
+            # SSH can announce itself before the fresh clone's login service is ready.
+            time.sleep(3)
         print("VM ready", vm.pid, window, flush=True)
         options = [
             "-o",

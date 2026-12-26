@@ -110,7 +110,11 @@ async def capture(
     capture_fps=None,
     stats=None,
     queue_capacity=3,
+    workspace_pid=None,
 ):
+    if workspace_pid is not None and (type(workspace_pid) is not int or workspace_pid <= 0
+                                      or type(window) is not int or window <= 0 or region is not None):
+        raise ValueError("Private capture requires a pinned guest process and window")
     if type(queue_capacity) is not int or queue_capacity < 1:
         raise ValueError("Invalid capture queue capacity")
     if not Q.CGPreflightScreenCaptureAccess():
@@ -122,7 +126,7 @@ async def capture(
     content = await call(
         lambda cb: (
             SC.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
-                True, True, cb
+                workspace_pid is None, True, cb
             )
         )
     )
@@ -130,6 +134,12 @@ async def capture(
         target = next((w for w in content.windows() if w.windowID() == window), None)
         if target is None:
             raise ValueError("Selected window unavailable")
+        if workspace_pid is not None:
+            owner = target.owningApplication()
+            if (owner is None or owner.processID() != workspace_pid
+                    or target.windowLayer() >= Q.CGWindowLevelForKey(Q.kCGDesktopWindowLevelKey)
+                    or tuple(target.frame().size) != (1280, 800)):
+                raise ValueError("Private surface identity mismatch")
         filt = SC.SCContentFilter.alloc().initWithDesktopIndependentWindow_(target)
         w, h = target.frame().size
     else:

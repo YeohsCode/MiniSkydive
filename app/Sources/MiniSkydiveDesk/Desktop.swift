@@ -1,0 +1,285 @@
+import AppKit
+
+final class DeskPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    var cancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { cancel?() }
+}
+
+final class Desktop: NSObject, NSWindowDelegate {
+    let panel = DeskPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 1032, height: 706),
+        styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],
+        backing: .buffered, defer: false)
+    let base = DeskBackground(frame: NSRect(x: 0, y: 0, width: 1032, height: 706))
+    let surface = Surface(frame: NSRect(x: 209, y: 68, width: 800, height: 500))
+    let prompt = NSTextField()
+    let status = NSTextField(labelWithString: "")
+    let engine = NSTextField(labelWithString: "")
+    let stop = NSButton()
+    let submit = NSButton()
+    let export = NSButton()
+    let paste = NSButton()
+    let save = NSButton()
+    let zone = ReturnZone(frame: NSRect(x: 18, y: 268, width: 168, height: 42))
+    var tiles: [AppTile] = []
+    var ready = false
+    var running = false
+    var active = ""
+    var visible = false
+    var sink: ([String: Any]) -> Void = { _ in }
+    var didUpdate: (() -> Void)?
+
+    func label(
+        _ location: NSRect, _ text: String, size: CGFloat = 13, weight: NSFont.Weight = .regular,
+        color: NSColor = dark, existing: NSTextField? = nil
+    ) {
+        let field = existing ?? NSTextField(wrappingLabelWithString: text)
+        field.stringValue = text
+        field.frame = location
+        field.font = .systemFont(ofSize: size, weight: weight)
+        field.textColor = color
+        field.isSelectable = false
+        field.lineBreakMode = .byWordWrapping
+        base.addSubview(field)
+    }
+
+    func button(
+        _ b: NSButton, _ title: String, _ symbol: String, _ action: Selector, _ rect: NSRect,
+        accent: NSColor? = nil
+    ) {
+        b.title = title
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        b.imagePosition = .imageLeading
+        b.imageHugsTitle = true
+        b.bezelStyle = .rounded
+        b.controlSize = .large
+        b.font = .systemFont(ofSize: 13, weight: .medium)
+        b.bezelColor = accent
+        b.target = self
+        b.action = action
+        b.frame = rect
+        base.addSubview(b)
+    }
+
+    override init() {
+        super.init()
+        panel.delegate = self
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.title = "MiniSkydive 独立桌面"
+        panel.isFloatingPanel = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.backgroundColor = paper
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.contentView = base
+        panel.cancel = { [weak self] in self?.interrupt() }
+        panel.center()
+        label(NSRect(x: 209, y: 21, width: 152, height: 32), "独立桌面", size: 22, weight: .semibold)
+        label(
+            NSRect(x: 323, y: 29, width: 444, height: 24), "本地工作区", size: 13, weight: .medium,
+            color: teal, existing: engine)
+        button(NSButton(), "隐藏", "eye.slash", #selector(hide), NSRect(x: 799, y: 16, width: 104, height: 40))
+        button(
+            stop, "打断", "stop.fill", #selector(interrupt), NSRect(x: 909, y: 16, width: 108, height: 40),
+            accent: .systemRed)
+        label(NSRect(x: 26, y: 70, width: 146, height: 21), "工作区应用", weight: .semibold, color: muted)
+        for (i, entry) in appNames.enumerated() {
+            let tile = AppTile(frame: NSRect(x: 18, y: 100 + i * 52, width: 168, height: 46))
+            tile.identifierString = entry.0
+            tile.title = entry.1
+            tile.icon =
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.0).map {
+                    NSWorkspace.shared.icon(forFile: $0.path)
+                } ?? NSImage(systemSymbolName: entry.2, accessibilityDescription: entry.1)
+            tile.clicked = { [weak self] in self?.add(entry.0) }
+            tile.toolTip = "打开独立实例。已加入的应用可向下拖动移出。"
+            tiles.append(tile)
+            base.addSubview(tile)
+        }
+        zone.remove = { [weak self] bundle in self?.sink(["op": "remove", "bundle": bundle]) }
+        zone.registerForDraggedTypes([appType])
+        base.addSubview(zone)
+        label(
+            NSRect(x: 26, y: 337, width: 155, height: 98),
+            "也可从访达把上述应用或纯文本文件拖到画面中。\n\n打开独立实例，原窗口保持不变。", size: 12, color: muted)
+        label(NSRect(x: 26, y: 464, width: 155, height: 20), "当前文稿", weight: .semibold, color: muted)
+        button(
+            save, "保存", "square.and.arrow.down", #selector(saveGuest),
+            NSRect(x: 14, y: 487, width: 87, height: 38))
+        button(
+            paste, "粘贴", "doc.on.clipboard", #selector(pasteGuest),
+            NSRect(x: 99, y: 487, width: 91, height: 38))
+        paste.toolTip = "使用独立桌面的剪贴板"
+        button(
+            export, "导出已保存副本", "square.and.arrow.up", #selector(exportGuest),
+            NSRect(x: 14, y: 528, width: 176, height: 40))
+        label(
+            NSRect(x: 26, y: 604, width: 152, height: 68), "临时桌面\n隐藏后继续工作，退出前请导出文稿。", size: 12, color: muted)
+        surface.receiveURL = { [weak self] in self?.drop($0) ?? false }
+        surface.registerForDraggedTypes([.fileURL])
+        surface.manual = { [weak self] line, frame in
+            guard let self else { return }
+            if running { interrupt() } else { sink(["op": "manual", "frame": frame, "command": line]) }
+        }
+        surface.toolTip = "任务运行时点画面可打断。空闲时可点击和滚动。"
+        base.addSubview(surface)
+        label(
+            NSRect(x: 212, y: 584, width: 790, height: 23), "正在准备独立桌面…", size: 13, color: muted,
+            existing: status)
+        prompt.frame = NSRect(x: 209, y: 620, width: 677, height: 42)
+        prompt.font = .systemFont(ofSize: 16)
+        prompt.placeholderString = "告诉 MiniSkydive 在当前应用里做什么"
+        prompt.bezelStyle = .roundedBezel
+        prompt.controlSize = .large
+        prompt.target = self
+        prompt.action = #selector(submitGoal)
+        base.addSubview(prompt)
+        button(
+            submit, "开始", "arrow.up", #selector(submitGoal), NSRect(x: 893, y: 617, width: 124, height: 45),
+            accent: teal)
+        panel.initialFirstResponder = prompt
+        applyControls()
+    }
+
+    func applyControls() {
+        stop.isEnabled = running
+        prompt.isEnabled = ready && !active.isEmpty
+        submit.isEnabled = prompt.isEnabled
+        submit.title = running ? "改指令" : "开始"
+        save.isEnabled = ready && !running && active == appNames.first?.0
+        paste.isEnabled = save.isEnabled
+        if !ready { export.isEnabled = false }
+        didUpdate?()
+    }
+    func show() {
+        visible = true
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        panel.orderFrontRegardless()
+        sink(["op": "visible", "show": true])
+    }
+    @objc func hide() {
+        visible = false
+        surface.image = nil
+        surface.point = nil
+        panel.orderOut(nil)
+        sink(["op": "visible", "show": false])
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hide()
+        return false
+    }
+    func windowWillMiniaturize(_ notification: Notification) { hide() }
+    @objc func interrupt() {
+        if running {
+            status.stringValue = "正在打断…"
+            sink(["op": "interrupt"])
+        }
+    }
+    @objc func submitGoal() {
+        let text = prompt.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ready, !active.isEmpty, !text.isEmpty else { return }
+        if text.utf8.count > 2048 {
+            status.stringValue = "请缩短指令"
+            return
+        }
+        sink(["op": "submit", "text": text])
+        prompt.stringValue = ""
+    }
+    @objc func exportGuest() { sink(["op": "export"]) }
+    @objc func saveGuest() { surface.manual?("press cmd+s", surface.frameID) }
+    @objc func pasteGuest() { surface.manual?("press cmd+v", surface.frameID) }
+    func add(_ bundle: String) {
+        guard ready else { return }
+        sink(["op": "add", "bundle": bundle])
+    }
+    func drop(_ url: URL) -> Bool {
+        guard ready, url.isFileURL else { return false }
+        let ext = url.pathExtension.lowercased()
+        if ext == "app", let bundle = Bundle(url: url)?.bundleIdentifier,
+            appNames.contains(where: { $0.0 == bundle })
+        {
+            add(bundle)
+            return true
+        }
+        if ["txt", "md"].contains(ext),
+            let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+            ),
+            info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 32768,
+            let bytes = try? Data(contentsOf: url), bytes.count <= 32768, !bytes.contains(0),
+            String(data: bytes, encoding: .utf8) != nil
+        {
+            sink(["op": "add", "bundle": "com.apple.TextEdit", "data": bytes.base64EncodedString()])
+            return true
+        }
+        status.stringValue = "支持左侧三种应用和 32 KB 内的 UTF-8 文本文件（.txt 或 .md）"
+        return false
+    }
+    func saveCopy(_ data: Data) {
+        guard visible else { return }
+        let dialog = NSSavePanel()
+        dialog.nameFieldStringValue = "独立桌面副本.txt"
+        dialog.beginSheetModal(for: panel) { [weak self] result in
+            guard result == .OK, let location = dialog.url else { return }
+            do {
+                try data.write(to: location, options: .withoutOverwriting)
+                self?.status.stringValue = "已导出 \(location.lastPathComponent)"
+            } catch {
+                self?.status.stringValue = "无法写入，请另选一个新文件名"
+            }
+        }
+    }
+    func receive(_ event: [String: Any]) {
+        switch event["kind"] as? String {
+        case "paused":
+            surface.image = nil
+            surface.point = nil
+            surface.frameID = -1
+            status.stringValue = "画面已停更，暂停输入"
+        case "preview":
+            guard visible, let encoded = event["image"] as? String, let data = Data(base64Encoded: encoded),
+                let image = NSImage(data: data), let id = event["frame"] as? Int
+            else { return }
+            surface.frameID = id
+            surface.image = image
+            if status.stringValue == "画面已停更，暂停输入" { status.stringValue = "已恢复实时画面" }
+        case "action":
+            if let x = event["x"] as? Int, let y = event["y"] as? Int {
+                surface.point = NSPoint(
+                    x: CGFloat(x) * surface.bounds.width / 1280, y: CGFloat(y) * surface.bounds.height / 800)
+            }
+            let names = [
+                "press": "按键", "type": "输入文字", "edit_text": "编辑文稿", "click": "点击", "double_click": "双击",
+                "scroll": "滚动", "open_url": "打开网页",
+            ]
+            status.stringValue = "独立桌面 · " + (names[event["verb"] as? String ?? ""] ?? "正在操作")
+        case "state", "error":
+            ready = event["ready"] as? Bool ?? false
+            running = event["running"] as? Bool ?? false
+            if active != (event["active"] as? String ?? "") { surface.point = nil }
+            active = event["active"] as? String ?? ""
+            let apps = event["apps"] as? [String] ?? []
+            for tile in tiles {
+                tile.selected = tile.identifierString == active
+                tile.joined = apps.contains(tile.identifierString)
+            }
+            if event["kind"] as? String == "error" { surface.image = nil }
+            engine.stringValue =
+                (event["cloud"] as? Bool == true)
+                ? "云端 5.5   ·   任务期间向 ModelBest 发送来宾画面与指令" : "本地 35B   ·   鼠标和剪贴板独立"
+            export.isEnabled = ready && !running && event["hasFile"] as? Bool == true
+            status.stringValue = event["detail"] as? String ?? ""
+            applyControls()
+        case "export":
+            if let text = event["data"] as? String, let data = Data(base64Encoded: text), data.count <= 32768
+            {
+                saveCopy(data)
+            }
+        default: break
+        }
+    }
+}

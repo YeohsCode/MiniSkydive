@@ -1,0 +1,210 @@
+"""Private desktop checks. This suite does not boot macOS or send input."""
+
+import asyncio
+import base64
+import json
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from PIL import Image
+
+from helljumper.contracts import Frame
+from skydive_desk.decision import Step, allowed_site, first_action
+from skydive_desk.device import BROWSER, CALCULATOR, EDITOR, MAX_TEXT, Device, action_code, document
+from skydive_desk.session import Desktop
+from stream_decision.controls import Protected, parse
+
+
+def encode(data):
+    return base64.b64encode(data).decode()
+
+
+def frame(seq=1, color="white", age=0):
+    return Frame(
+        seq, seq * 250, Image.new("RGB", (1280, 800), color), window=19, callback_ns=time.monotonic_ns() - age
+    )
+
+
+def fixture():
+    instance = Device(Mock(), 8, 19, Mock())
+    instance.app = EDITOR
+    instance.selected.add(EDITOR)
+    instance.file = "/Users/admin/SkydiveDesk/Note-ab2.txt"
+    instance.ready = True
+    instance.latest = frame()
+    return instance
+
+
+class Boundaries(unittest.TestCase):
+    def test_file_limits(self):
+        for contents in (b"", "山 水\n".encode(), b"z" * MAX_TEXT):
+            self.assertEqual(document(encode(contents)), encode(contents))
+        for payload in (encode(b"text\x00"), encode(b"\xff"), encode(b"9" * (MAX_TEXT + 1)), "%%", 123):
+            with self.assertRaises(ValueError):
+                document(payload)
+
+    def test_document_only(self):
+        case = {"app": "TextEdit", "id": "workspace"}
+        for cmd in ("press cmd+s", 'type "unfinished"', "hotkey cmd+v"):
+            command = parse(cmd, case)
+            with self.assertRaises(ValueError):
+                action_code(command, EDITOR)
+            script = action_code(command, EDITOR, file=fixture().file)
+            compile(script, "<virtual-machine>", "exec")
+            self.assertIn("AXTextArea", script)
+            self.assertIn("AXDocument", script)
+            self.assertIn("kern.hv_vmm_present", script)
+            self.assertIn(fixture().file, script)
+        with self.assertRaises(ValueError):
+            action_code(parse('type "example"', case), BROWSER)
+
+    def test_navigation_is_scoped(self):
+        url = "https://www.iana.org/help/example-domains"
+        self.assertEqual(allowed_site("Please visit " + url), "www.iana.org")
+        for unsafe in (
+            "https://www.iana.org.evil.invalid/",
+            "https://user@www.iana.org/",
+            "http://www.iana.org",
+            "https://127.0.0.1/",
+        ):
+            self.assertIsNone(allowed_site(unsafe))
+        cmd = parse("open_url " + url, dict(id="workspace", app="Safari", url=url))
+        for app, permission in ((BROWSER, None), (CALCULATOR, "www.iana.org"), (BROWSER, "www.w3.org")):
+            with self.assertRaises(ValueError):
+                action_code(cmd, app, permission)
+        code = action_code(cmd, BROWSER, "www.iana.org")
+        compile(code, "<virtual-machine>", "exec")
+        self.assertIn(url, code)
+
+    def test_pointer_and_shortcuts(self):
+        case = {"app": "Safari", "id": "workspace"}
+        for line in ('type "data"', "press cmd+v", "hotkey cmd+space", "click 30 0", "click 900 999"):
+            with self.assertRaises(Protected):
+                parse(line, case)
+        self.assertIsNone(parse("click 1050 600", case))
+        for command in ("click 500 500", "scroll 500 500 0 -260"):
+            code = action_code(parse(command, case), BROWSER)
+            self.assertIn("AXUIElementCopyElementAtPosition", code)
+            self.assertIn("AXUIElementGetPid", code)
+            compile(code, "<virtual-machine>", "exec")
+
+    def test_calculator_keys_are_app_specific(self):
+        for key in ("1", "shift+8", "shift+=", "-", "/", "=", "return", ".", "9"):
+            cmd = parse("press " + key, dict(id="workspace", app="Calculator"))
+            compile(action_code(cmd, CALCULATOR), "<virtual-machine>", "exec")
+            with self.assertRaises(Protected):
+                parse("press " + key, dict(id="workspace", app="Safari"))
+
+    def test_one_action_per_observation(self):
+        for content in ('type "unfinished', 'type "a" press cmd+s', "", None):
+            self.assertEqual(first_action(content), (None, 0))
+        self.assertEqual(first_action('press "cmd+a"\npress cmd+v\npress cmd+s'), ("press cmd+a", 2))
+        text = "type " + json.dumps('notes\npress cmd+a\n"a"')
+        self.assertEqual(first_action(text), (text, 0))
+
+
+@patch("skydive_desk.device.hidden_surface", return_value=True)
+class Interruptions(unittest.IsolatedAsyncioTestCase):
+    async def test_stale_video_never_drives_an_edit(self, identity):
+        device = fixture()
+        device.replace_focused = AsyncMock()
+        step = Step(device, None, 0, "A sample")
+        old = device.latest
+        device.latest = frame(2, "black")
+        message, stop = await step('edit_text field save "a"', old)
+        self.assertIn("Not executed", message)
+        self.assertIsNone(stop)
+        device.replace_focused.assert_not_awaited()
+        device.latest = frame(3, age=2_000_000_000)
+        with self.assertRaises(RuntimeError):
+            device.current()
+        identity.return_value = False
+        device.latest = frame(4)
+        with self.assertRaises(RuntimeError):
+            device.current()
+
+    async def test_claim_is_not_a_save_receipt(self, _):
+        d = fixture()
+        d.saved = AsyncMock(side_effect=[False, False, None, True])
+        step = Step(d, None, 0, "An open document")
+        for expected in (None, "modified", "uncertain", "saved"):
+            _, stop = await step("done", d.latest)
+            self.assertEqual(stop, expected)
+            if stop:
+                step = Step(d, None, 0, "A new request")
+
+    async def test_cancel_before_or_during_post(self, _):
+        d = fixture()
+        entered = threading.Event()
+        release = threading.Event()
+
+        def work(_):
+            entered.set()
+            release.wait(5)
+            return {"output": "posted"}
+
+        d.env.controller.execute_python_command.side_effect = work
+        sending = asyncio.create_task(d.call("a", 0))
+        self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+        d.generation += 1
+        sending.cancel()
+        pending = asyncio.create_task(d.call("b", 0))
+        await asyncio.sleep(0)
+        self.assertTrue(d.lock.locked())
+        self.assertFalse(pending.done())
+        release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await sending
+        with self.assertRaises(RuntimeError):
+            await pending
+        d.env.controller.execute_python_command.assert_called_once_with("a")
+
+    async def test_work_area_visibility(self, _):
+        d = fixture()
+        d.execute = AsyncMock()
+        panel = Desktop(Mock(), SimpleNamespace(modelbest=False))
+        panel.device = d
+        manual = dict(op="manual", frame=1, command="click 300 320")
+        for command in (manual, {"op": "export"}):
+            with self.assertRaises(ValueError):
+                await panel.command(command)
+        await panel.command(dict(op="visible", show=True))
+        panel.shown_id = 1
+        panel.last_shown = d.latest.pixels
+        await panel.command(manual)
+        d.latest = frame(2, "red")
+        with self.assertRaises(ValueError):
+            await panel.command(manual)
+        await panel.command(dict(op="visible", show=False))
+        self.assertIsNone(panel.last_shown)
+        self.assertIsNone(panel.shown_id)
+        d.execute.assert_awaited_once()
+
+    async def test_unauthorized_import_and_removal(self, _):
+        d = fixture()
+        for name, data in ((EDITOR, encode(b"text")), (CALCULATOR, encode(b"hi")), ("new", None)):
+            with self.assertRaises(ValueError):
+                await d.launch(name, data)
+        d.env.controller.execute_python_command.assert_not_called()
+        d.env.controller.execute_python_command.side_effect = RuntimeError("hide failed")
+        with self.assertRaises(RuntimeError):
+            await d.remove(EDITOR)
+        self.assertNotIn(EDITOR, d.selected)
+        self.assertIsNone(d.app)
+
+    async def test_model_outputs_are_not_forwarded(self, _):
+        out = Mock()
+        panel = Desktop(out, SimpleNamespace(modelbest=False))
+        panel.device = fixture()
+        panel.log("proposal", action="private")
+        panel.log("slot", full_text="private")
+        panel.log("dispatch", verb="type", frame=12, text="private")
+        self.assertNotIn("private", str(out.mock_calls))
+        out.assert_called_once_with("action", verb="type", frame=12)
+
+
+if __name__ == "__main__":
+    unittest.main()

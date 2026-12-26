@@ -69,6 +69,15 @@ panel.ignoresMouseEvents = true
 panel.title = "MiniSkydive MacArena"
 panel.isOpaque = true
 panel.backgroundColor = .black
+#if PRIVATE_DESKTOP
+// Keep the VM render surface below the wallpaper, even when the controller
+// preview is hidden. Only this private build is selected by the desk runner.
+panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+panel.isExcludedFromWindowsMenu = true
+panel.animationBehavior = .none
+panel.isRestorable = false
+#endif
 let display = VZVirtualMachineView(frame:rect)
 display.automaticallyReconfiguresDisplay = false
 display.capturesSystemKeys = false
@@ -76,6 +85,12 @@ display.virtualMachine = vm
 panel.contentView = display
 panel.center()
 panel.orderBack(nil)
+#if PRIVATE_DESKTOP
+guard panel.level.rawValue < Int(CGWindowLevelForKey(.desktopWindow)),
+      !panel.isKeyWindow, panel.ignoresMouseEvents, !display.capturesSystemKeys
+else { throw Failure(message:"Isolated surface unavailable") }
+print("private-surface",panel.windowNumber)
+#endif
 print("display",panel.windowNumber)
 let session = Session()
 vm.delegate = session
