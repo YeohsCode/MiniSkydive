@@ -23,19 +23,8 @@ STREAMING_FAST_OUTPUT = (
     "\"requires_focus\":false,\"focus_role\":null,\"min_change_since_basis\":null,"
     "\"require_no_modal\":true},\"expected_feedback\":\"<visible result>\",\"ttl_ms\":6000,"
     "\"risk\":\"safe_nav\"|\"safe_focus\"|\"reversible_edit\"|\"wait_probe\"}\n"
-    "Examples:\n"
-    "- Line 1: open_app \"Safari\"\n"
-    '  Line 2: CANDIDATE: {"candidate_id":"c_priv","action_raw":"hotkey CMD+SHIFT+N",'
-    '"precondition":{"app_frontmost":"Safari","require_no_modal":true},'
-    '"expected_feedback":"New Private window opens","ttl_ms":8000,"risk":"safe_nav"}\n'
-    "- Line 1: open_app \"Maps\"\n"
-    '  Line 2: CANDIDATE: {"candidate_id":"c_find","action_raw":"hotkey CMD+F",'
-    '"precondition":{"app_frontmost":"Maps","require_no_modal":true},'
-    '"expected_feedback":"Search field focused","ttl_ms":8000,"risk":"safe_focus"}\n'
-    "- Line 1: open_app \"Reminders\"\n"
-    '  Line 2: CANDIDATE: {"candidate_id":"c_new","action_raw":"hotkey CMD+N",'
-    '"precondition":{"app_frontmost":"Reminders","require_no_modal":true},'
-    '"expected_feedback":"New reminder input created","ttl_ms":8000,"risk":"safe_nav"}\n'
+    "Derive preconditions from the current UI and the intended effect of Line 1. "
+    "Omit Line 2 if the next target, focus or effect depends on a screen you have not seen.\n"
     "Safety rules: NEVER emit CANDIDATE for done, say, escalate, delete, send, publish, pay, login, "
     "or multi-step sequences. Non-destructive clicks/drags are allowed only when the target is already "
     "visible and verifiable preconditions hold. For reversible_edit (e.g. typing), set focus_role to "

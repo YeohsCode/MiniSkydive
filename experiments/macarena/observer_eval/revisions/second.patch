@@ -1,0 +1,161 @@
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -13,6 +13,8 @@
+ from pathlib import Path
+ from urllib.parse import urlsplit
+
++from attachments import Attachments
++from guest_keys import guest_script
+ from helljumper.contracts import SessionConfig, UserCommand
+ from helljumper.models.weights import MANIFEST
+ from machine import guest
+@@ -53,6 +55,15 @@
+ }
+
+
++REVISION_PILOT = {
++    **PILOT,
++    "id": "revisionpilot",
++    "instruction": 'Change the note to "Trial south" and save it.',
++    "interrupt": "revision",
++    "new_instruction": 'Correction. Click in the open Brief.rtf, replace all text with "Pilot north", save and leave it visible.',
++}
++
++
+ class Journal:
+     def __init__(self, file):
+         self.file = file
+@@ -117,10 +128,12 @@
+
+
+ class LiveVideo(Video):
++    command_script = staticmethod(guest_script)
++
+     def __init__(self, env, pid, window, log, arm):
+         super().__init__(GuestInput(env, log), pid, window, log)
+         self.native = True
+-        self.supplied = {}
++        self.supplied = Attachments()
+         self.gate = ChangeGate(changed, log) if arm == "B" else None
+         self.blocked = False
+
+@@ -128,12 +141,15 @@
+         view = self.current()
+         result = screen(view, seq)
+         self.log("provider", frame=view.frame, seq=seq)
+-        self.supplied[result.data_url()] = view
+-        if len(self.supplied) > 50:
+-            self.supplied.pop(next(iter(self.supplied)))
++        self.supplied.offered(result, view)
+         return result
+
+     async def execute(self, cmd, frame):
++        result = await self._execute_guest(cmd, frame)
++        self.supplied.action(result)
++        return result
++
++    async def _execute_guest(self, cmd, frame):
+         if cmd.verb in {"say", "done", "noop", "clear", "escalate", "wait"}:
+             return await super().execute(cmd, frame)
+         value = cmd.args.get("text", "").strip()
+@@ -182,12 +198,13 @@
+             for p in m["content"]
+             if p["type"] == "image_url"
+         ]
+-        basis = v.supplied.get(urls[-1]) if urls else None
++        basis, origin = v.supplied.match(urls[-1]) if urls else (None, "unmatched")
+         self.record(
+             "request",
+             number=self.calls,
+             fast=data["stream"],
+             images=len(urls),
++            origin=origin,
+             frame=basis.frame if basis else None,
+             current=v.current().frame,
+         )
+@@ -322,6 +339,7 @@
+     if (
+         cfg.agent.max_steps_per_task != 36
+         or cfg.agent.dry_run
++        or cfg.agent.coord_space != "pixel"
+         or cfg.agent.reflect_mode != "always"
+     ):
+         raise RuntimeError("Unexpected upstream settings")
+@@ -480,6 +498,8 @@
+         log = Journal(file)
+         log(
+             "config",
++            version=2,
++            manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+             upstream=UP_REV,
+@@ -518,8 +538,8 @@
+     args = parser.parse_args()
+     if not args.label.isalnum():
+         raise ValueError("Expected alphanumeric label")
+-    if args.task == "pilot":
+-        case = PILOT
++    if args.task in {"pilot", "revisionpilot"}:
++        case = PILOT if args.task == "pilot" else REVISION_PILOT
+     else:
+         subprocess.run(
+             ["shasum", "-a", "256", "-c", HERE / "frozen.sha256"],
+--- a/experiments/macarena/trial.py
++++ b/experiments/macarena/trial.py
+@@ -143,6 +143,8 @@
+
+
+ class Video:
++    command_script = staticmethod(script)
++
+     def __init__(self, env, pid, window, record):
+         self.env = env
+         self.w = window_by_id(window)
+@@ -266,7 +268,7 @@
+                     cmd, ok=False, error="Queued edit cancelled. Recheck the screen."
+                 )
+         try:
+-            action = script(cmd, f.pixels.size, native=self.native)
++            action = self.command_script(cmd, f.pixels.size, native=self.native)
+         except ValueError as e:
+             if self.guard:
+                 self.guard.reason = "unsupported"
+--- a/experiments/paired/terra.py
++++ b/experiments/paired/terra.py
+@@ -6,6 +6,7 @@
+ import socket
+ from contextlib import asynccontextmanager
+
++import anyio
+ import uvicorn
+ from helljumper.harness.codex_stdio import CodexStdio
+ from starlette.applications import Starlette
+@@ -27,6 +28,13 @@
+     prefix = None
+     prefix_system = None
+     prefix_stripper = None
++
++    async def close(self):
++        # Disconnect cancels the streaming response's enclosing AnyIO scope.
++        # Finish reaping this process before the next turn can acquire the lock.
++        self.prefix = self.prefix_system = None
++        with anyio.CancelScope(shield=True):
++            await super().close()
+
+     async def send(self, message):
+         if message.get("method") != "turn/start":
+@@ -109,6 +117,13 @@
+                 kind = m.get("method")
+                 if kind == "thread/tokenUsage/updated" and p.get("turnId") == turn:
+                     usage = p["tokenUsage"].get("last")
++                elif kind == "error":
++                    # Retry notifications can explain a silent wait. Keep only the
++                    # public error category and flag, never messages or request IDs.
++                    info = (p.get("error") or {}).get("codexErrorInfo")
++                    category = next(iter(info), None) if isinstance(info, dict) else info
++                    record("transport_notice", will_retry=p.get("willRetry"),
++                           category=category if isinstance(category, str) else None)
+                 elif kind == "item/agentMessage/delta":
+                     if not visible and p["delta"].strip():
+                         record("first_visible", via="delta")

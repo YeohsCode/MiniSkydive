@@ -6,6 +6,39 @@ import Testing
 @Suite("MiniSkydiveKit Clean-Room Tests")
 struct MiniSkydiveKitTests {
 
+    @Test("A synthetic chord releases modifiers and Unicode input starts clean")
+    func chordModifiers() throws {
+        let pair = try #require(QuartzActionExecutor.keyboardPair(123, flags: [.maskCommand, .maskShift]))
+        #expect(pair.down.flags == [.maskCommand, .maskShift])
+        #expect(pair.up.flags.isEmpty)
+        #expect(pair.up.getIntegerValueField(.eventSourceUserData) == MiniSkydiveConstants.syntheticEventTag)
+        let text = try #require(QuartzActionExecutor.keyboardPair(0))
+        #expect(text.down.flags.isEmpty && text.up.flags.isEmpty)
+    }
+
+    @Test("Quartz text chunks preserve the original Unicode sequences")
+    func textChunks() throws {
+        for symbol in ["🌍", "e\u{301}", "👩🏽‍💻", "🇭🇰", "\r\n"] {
+            let prefix = String(repeating: "甲", count: 15)
+            let text = prefix + symbol + "ab"
+            let chunks = try #require(QuartzActionExecutor.textChunks(text))
+            #expect(chunks.first == Array(prefix.utf16))
+            #expect(chunks.flatMap { $0 } == Array(text.utf16))
+            #expect(chunks.allSatisfy { (1...16).contains($0.count) })
+        }
+        #expect(QuartzActionExecutor.textChunks("") == [])
+        let unsupported = "first " + "z" + String(repeating: "\u{305}", count: 16)
+        #expect(QuartzActionExecutor.textChunks(unsupported) == nil)
+    }
+
+    @Test("Malformed chords never send a different key")
+    func ambiguousChords() {
+        for line in ["press +", "press cmd+", "press cmd++a", "press cmd+a+b", "press shift"] {
+            #expect(QuartzActionExecutor.parse(line: line) == nil)
+        }
+        #expect(QuartzActionExecutor.parse(line: "press cmd + shift + left") == .press(keys: ["cmd", "shift", "left"]))
+    }
+
     @Test("Window selection and pointer overlays share global Quartz bounds on stacked displays")
     func secondaryDisplayMapping() {
         let upper = CGRect(x: -1920, y: -429, width: 1920, height: 1080)

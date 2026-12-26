@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
@@ -74,8 +75,9 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             return .typeText(decodeJSONStringOrLiteral(rest))
 
         case "press":
-            let keys = rest.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-            guard !keys.isEmpty else { return nil }
+            let keys = rest.split(separator: "+", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard keyChord(keys) != nil else { return nil }
             return .press(keys: keys)
 
         case "wait":
@@ -139,6 +141,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         guard targetDisplay == displayId, frontDisplay == nil || frontDisplay == displayId else {
             return CommandOutcome(cmdId: command.cmdId, ok: false, error: "target_display_changed")
         }
+        if case .typeText(let text) = action {
+            let error = await Self.typeUnicode(text)
+            return CommandOutcome(cmdId: command.cmdId, ok: error == nil, error: error)
+        }
         let bounds = CGDisplayBounds(targetDisplay)
 
         return await withCheckedContinuation { cont in
@@ -147,6 +153,89 @@ public final class QuartzActionExecutor: @unchecked Sendable {
                 cont.resume(returning: CommandOutcome(cmdId: command.cmdId, ok: err == nil, error: err))
             }
         }
+    }
+
+    private static func keyChord(_ keys: [String]) -> (CGKeyCode, CGEventFlags)? {
+        var flags: CGEventFlags = []
+        var main: CGKeyCode?
+        for key in keys {
+            switch key {
+            case "cmd", "command", "meta", "super": flags.insert(.maskCommand)
+            case "ctrl", "control": flags.insert(.maskControl)
+            case "alt", "opt", "option": flags.insert(.maskAlternate)
+            case "shift": flags.insert(.maskShift)
+            default:
+                guard main == nil, let code = keycodeMap[key] else { return nil }
+                main = code
+            }
+        }
+        guard let main else { return nil }
+        return (main, flags)
+    }
+
+    // Build both events before posting either one. A key-up with Shift or Fn
+    // still set can turn the next paste or save into a different shortcut.
+    static func keyboardPair(_ code: CGKeyCode, flags: CGEventFlags = []) -> (down: CGEvent, up: CGEvent)? {
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+            return nil
+        }
+        down.flags = flags
+        up.flags = []
+        down.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
+        up.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
+        return (down, up)
+    }
+
+    // Quartz counts UTF-16 units. A slice through a surrogate pair or a
+    // combining sequence can change what the destination receives.
+    static func textChunks(_ text: String) -> [[UniChar]]? {
+        var result = [[UniChar]]()
+        var chunk = [UniChar]()
+        for character in text {
+            let units = String(character).utf16
+            guard units.count <= 16 else { return nil }
+            if chunk.count + units.count > 16 {
+                result.append(chunk)
+                chunk.removeAll(keepingCapacity: true)
+            }
+            chunk.append(contentsOf: units)
+        }
+        if !chunk.isEmpty { result.append(chunk) }
+        return result
+    }
+
+    private static func focusedElement() -> CFTypeRef? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        var element: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &element
+        ) == .success else { return nil }
+        return element
+    }
+
+    private static func typeUnicode(_ text: String) async -> String? {
+        guard let chunks = textChunks(text) else { return "text_character_too_long" }
+        let target = chunks.count > 1 ? focusedElement() : nil
+        if chunks.count > 1 && target == nil { return "unverified_input_target" }
+        for (index, var chunk) in chunks.enumerated() {
+            if Task.isCancelled { return "cancelled" }
+            if index > 0, let target {
+                guard let current = focusedElement(), CFEqual(current, target) else {
+                    return "input_focus_changed"
+                }
+            }
+            guard let (down, up) = keyboardPair(0) else { return "keyboard_event_unavailable" }
+            down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+            up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+            if Task.isCancelled { return "cancelled" }
+            down.post(tap: .cghidEventTap)
+            try? await Task.sleep(nanoseconds: 6_000_000)
+            up.post(tap: .cghidEventTap)
+            do { try await Task.sleep(nanoseconds: 10_000_000) }
+            catch { return "cancelled" }
+        }
+        return nil
     }
 
     private func performQuartz(action: WireGUIAction, frameSize: CGSize, bounds: CGRect) -> String? {
@@ -202,53 +291,19 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             }
             return nil
 
-        case .typeText(let text):
-            let utf16 = Array(text.utf16)
-            // Post in small chunks so macOS apps receive long CJK/Unicode strings reliably
-            var offset = 0
-            while offset < utf16.count {
-                let end = min(utf16.count, offset + 16)
-                var chunk = Array(utf16[offset..<end])
-                if let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
-                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
-                    down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-                    up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-                    down.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
-                    up.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
-                    down.post(tap: .cghidEventTap)
-                    usleep(6_000)
-                    up.post(tap: .cghidEventTap)
-                }
-                offset = end
-                usleep(10_000)
-            }
-            return nil
+        case .typeText:
+            return "text_requires_cancellable_execution"
 
         case .press(let keys):
-            var flags: CGEventFlags = []
-            var mainKey: String?
-            for k in keys {
-                switch k {
-                case "cmd", "command", "meta", "super": flags.insert(.maskCommand)
-                case "ctrl", "control": flags.insert(.maskControl)
-                case "alt", "opt", "option": flags.insert(.maskAlternate)
-                case "shift": flags.insert(.maskShift)
-                default: mainKey = k
-                }
-            }
-            guard let keyName = mainKey, let code = Self.keycodeMap[keyName] else {
+            guard let (code, flags) = Self.keyChord(keys) else {
                 return "unknown_key: \(keys.joined(separator: "+"))"
             }
-            if let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) {
-                down.flags = flags
-                up.flags = flags
-                down.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
-                up.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
-                down.post(tap: .cghidEventTap)
-                usleep(20_000)
-                up.post(tap: .cghidEventTap)
+            guard let (down, up) = Self.keyboardPair(code, flags: flags) else {
+                return "keyboard_event_unavailable"
             }
+            down.post(tap: .cghidEventTap)
+            usleep(20_000)
+            up.post(tap: .cghidEventTap)
             return nil
 
         case .wait, .done:

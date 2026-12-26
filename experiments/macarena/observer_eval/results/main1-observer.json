@@ -1,0 +1,183 @@
+{
+  "series": "main1",
+  "commits": 1891,
+  "ms": {
+    "seal": {
+      "p50": 260.0,
+      "p95": 272.4
+    },
+    "arrival": {
+      "p50": 529.3,
+      "p95": 1117.3
+    },
+    "queue": {
+      "p50": 0.1,
+      "p95": 341.7
+    },
+    "encode": {
+      "p50": 54.6,
+      "p95": 77.5
+    },
+    "comparison": {
+      "p50": 2.3,
+      "p95": 296.7
+    },
+    "commit": {
+      "p50": 138.1,
+      "p95": 163.3
+    },
+    "update": {
+      "p50": 267.3,
+      "p95": 547.0
+    }
+  },
+  "at_request": {
+    "no_prior_attachment": 19,
+    "possible_before_pixel_check": 15,
+    "no_refresh_in_interval": 8,
+    "no_new_view": 6,
+    "no_attachment": 26,
+    "old_view": 1,
+    "refresh_expired": 3
+  },
+  "by_task": {
+    "N1": {
+      "windows": [
+        "no_prior_attachment",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "N2": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "no_attachment",
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "old_view",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check"
+      ],
+      "hints": []
+    },
+    "N3": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval"
+      ],
+      "hints": []
+    },
+    "N4": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment"
+      ],
+      "hints": []
+    },
+    "W1": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "W2": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_attachment"
+      ],
+      "hints": []
+    },
+    "W3": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment"
+      ],
+      "hints": []
+    },
+    "W4": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_attachment"
+      ],
+      "hints": []
+    },
+    "X1": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X2": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X3": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X4": {
+      "windows": [
+        "no_prior_attachment",
+        "no_attachment",
+        "no_prior_attachment",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    }
+  }
+}

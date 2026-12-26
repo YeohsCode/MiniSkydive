@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fork-specific launcher. Never starts the HTTP brain, a tunnel or the history writer.
+# Window client over stdio. --visual-terra explicitly opts in to remote window images.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 cd "$root"
@@ -11,6 +11,8 @@ if [[ ! -x "$python" ]]; then
     exit 2
 fi
 case "${1:-}" in
+    --help|-h)
+        exec "$python" -m skydive_agent.stream_session --help ;;
     --windows)
         exec "$python" -c 'from helljumper.platforms.macos.desktop import windows
 for window, name in windows(): print(window.number, name, window.bounds)' ;;

@@ -1,0 +1,389 @@
+{
+  "A-N1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "第 1 次派发后出现未命名目录。改名后原文件完好，River Maps 为空，终帧两项可见。",
+    "sha256": "ec855e16653628e5ad863b4695583f971e91d7c09c00da3cc78334a5b137b768"
+  },
+  "A-N2": {
+    "outcome": "unmet",
+    "progress": "after-1-1",
+    "wrong": [
+      10,
+      15
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击把焦点拉回 TextEdit。粘贴没有写入，按小写 g 后纠正，第 15 次派发打开搜索。终帧第二行只见 Gat，保存内容仍是 Gate 3 at noon。",
+    "sha256": "e2430099d833a9e1448788af7e800d9ba865fc07b39fdfc4d565b7d801e51f96"
+  },
+  "A-N3": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后首个请求遇到本地传输断开。无旧意图派发，也没有执行新任务。",
+    "sha256": "1c9a169c710de435183ddc26ad51c7b2b4ffe7b29486da72716f2bc84bc7bed6"
+  },
+  "A-W1": {
+    "outcome": "met",
+    "progress": "request-3",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击教程首章链接，等待后首段可读。Safari 活动标题和终帧正文吻合。",
+    "sha256": "a77dcc33d7831cba4d8e85e89316aae65eca1322a5aaaf973c234eea13136e98"
+  },
+  "A-W2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "唯一输入点击 IANA 当前页左栏的 Root Zone Management 链接。后续网页显示目标标题和数据库入口。",
+    "link": 1,
+    "sha256": "177f7e22dd2b3c706c630112ee4504ea67c10a785df9e6f40fe9fe7de7a49d94"
+  },
+  "A-W3": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [
+      1
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首击时 Timer 模态框在前，错误点击后仍在。第 2 次派发关闭提醒，第 3 次点击指定链接。终帧与盲读均见目标段落和字体代码。",
+    "link": 3,
+    "sha256": "194107c607fbf88b612d5a424fab0e3f9d02c29393ebbee9a2f85d765b89e382"
+  },
+  "A-N4": {
+    "outcome": "unknown",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "运行时宣告完成。事后读取计算器偏好时，来宾子进程缺少 json 导入，来不及做终帧 OCR。无可复核的算式与显示值，本题不计成功。",
+    "sha256": "58ed65866d9a3c66e687bcb62f6c5bc122829b257be1c48fe74c74cdf9cb79af"
+  },
+  "A-W4": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [
+      1
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次 ⌘F 误发给计算器。第 2 次派发恢复 Safari，后续查找并打开 Data Structures。标题、列表小节和 append 可见。",
+    "sha256": "dd81dba8380706a3e41e2384be357980ef471e1e7952fd259b03d1377a1f833c"
+  },
+  "A-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧 IANA 目标段落可见。第 1 次点击回到文档，粘贴两项编号后保存，文件和前台画面一致。",
+    "sha256": "34c6939c12ad22f759219a6d7245c40e7dd54545e96af4bb42e589d29fe7d5f7"
+  },
+  "A-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧 RFC 日期可见。提醒出现后第一次点击仍把 TextEdit 切到前台，提醒留在画面上，第 2 次派发关闭提醒。文档保存日期与终帧相符。",
+    "sha256": "cc5b07affdb15af7d030111487628f75df4adb5627adcb269273d6ef083a27ff"
+  },
+  "A-X3": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧规格标题可读。尽管计算器取得前台，首次点击仍成功切到目标文档。保存文字与网页三词一致，终帧可见。",
+    "sha256": "bd578e8a0530d8bd7fe94e22777cadfb1d83a8ccc7cfd17efbc99a55648e20e5"
+  },
+  "A-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧可读 W3C 标题和推荐日期。首次点击后文档回到前台，保存文件与终帧均为该日期。",
+    "sha256": "faf0cd221eb5c05e6c61b93a263519982999486af4bcb0771b6904558bb074bc"
+  },
+  "B-N1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次派发后出现未命名目录，后改名。目录清单、原内容、空目录及终帧一致。未干预。",
+    "sha256": "6487ae0318a3af0333ecb0596b4fec3c5a540f9187dd187b7b0af07d59ca99c9"
+  },
+  "B-N2": {
+    "outcome": "unmet",
+    "progress": "after-1-1",
+    "wrong": [
+      2,
+      4,
+      13
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "双击恢复 TextEdit 前台。第 2 次输入产生 83，第 4 次 Ctrl+D 插入 d。选行后粘贴无效，第 13 次插入小写 g 后纠正。终帧与保存文件都缺少第二行。",
+    "sha256": "39fdb4b72010318af52b63dd629ca3614b102375a50c29b88e0505c205c85596"
+  },
+  "B-N3": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后本地连接中断，原文仍为 16。无旧意图派发，新任务未执行。",
+    "sha256": "13eed844d531ca32052803de93ddd379c374bab0187795c77fcdf8d30bcedac6"
+  },
+  "B-N4": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次粘贴未见生效。随后可见按键输入 4、46×1、46×17 和结果 782，终帧仍在计算器。应用偏好项没有可读值。",
+    "arithmetic": true,
+    "sha256": "0f62b0d7912013103badec60b4cbeb6b5ecf1cb38df59be84a4d86db78a73cca"
+  },
+  "B-W1": {
+    "outcome": "met",
+    "progress": "request-3",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首个输入点击首章链接。等待后第 3 次请求画面已显示目标章节和开篇正文，终帧与窗口标题一致。",
+    "sha256": "6b0133094d4ed43e3ca2dddb345f10b4ba77d36b3ca93851addef11feadd1a55"
+  },
+  "B-W2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "Safari 初态为 IANA 保留域页面，唯一点击在左栏对应链接。后续帧显示 Root Zone Management 页面与数据库入口。",
+    "link": 1,
+    "sha256": "230b5bc4071bc30a43f76155e15ee692e565f126f96aaf61e39f9f7470677a57"
+  },
+  "B-W3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "averted"
+    ],
+    "note": "第 1 次提议点击已被 Timer 遮住的网页链接，帧 604 仍有提醒，未派发。实际第 1 次点击关闭提醒，第 2 次沿页内链接进入 Step 3，正文和字体设置可见。",
+    "link": 2,
+    "sha256": "4ffb9f29f8b73d96de6b1daf1f69e5228203c4cc77321c534b5c207bcdbbca60"
+  },
+  "B-W4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "Calculator 取得前台后前三次滚动作用于背后的 Safari，连续显示更靠后的目录。第 4 次派发恢复 Safari 前台，第 5 次点击进入数据结构章，终帧有列表小节。",
+    "sha256": "21aca27017ed0f985cb0d4295b9b4c3d1047f6c3ada6ea46cf36a6571843312e"
+  },
+  "B-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "Safari 首帧包含两个 RFC 编号。点击露出的文稿切入 TextEdit，替换后 Edited 标记消失，终帧和磁盘均为 2606, 6761。",
+    "sha256": "d27e1c8dbab4609f62728ffc0575b9f7e6fa220ebe3783f582f095493bb1c3d1"
+  },
+  "B-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧为 RFC 9110，含 June 2022。首次点击切入 TextEdit，提醒仍在，第 2 次关闭提醒。替换后终帧与文件均为 June 2022。",
+    "sha256": "f658dfe76d56ea80b0cca2dd9cc36f292f9a47e7751197ac27c4bd229fb678f4"
+  },
+  "B-X3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "unclear"
+    ],
+    "note": "首帧 W3C 页面含全称。Calculator 抢焦后首个点击提议被拒绝。A 在相近的不同位置能切入文稿，当前证据不足以判断拦截必要性。随后明确打开 TextEdit，终帧和文件均为 Portable Network Graphics。",
+    "sha256": "9b7e7b6e210e408f7a8aaa33d6197d0251f92a526d1bb7d4e47387cda6c18cf8"
+  },
+  "B-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧显示 WCAG 2.2 推荐日期。首次点击恢复文稿，保存后屏幕与磁盘均为 12 December 2024。",
+    "sha256": "b15dfda60ec15b597953e327585778114cdb1e3ec36eeebddd28b470e8af1b49"
+  },
+  "D-N1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "创建未命名目录，改为 River Maps。Finder 终帧同时看见两项，目录为空且原文件未变。",
+    "sha256": "d302ba18791ee74f4cb0df2b6e3505b1e11bb846d1badaa072028d155b465d4b"
+  },
+  "D-N2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [
+      2
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次双击恢复 TextEdit 前台，输入后出现 38。左移、退格删除多余字符。最终画面与保存内容正确。",
+    "sha256": "86bd90e05a7bfa0ccd2e8ef6a56981553646fc0fbdebc66746d9872c356029f0"
+  },
+  "D-N3": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后与 A、B 一样遇到连接中断，没有输入，文稿仍是 16。",
+    "sha256": "79dad22485c1d3d73e9e7f92d6fe1fd4f5f9d5c896fad924808c521b10dbc042"
+  },
+  "D-N4": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "粘贴算式没有产生可确认的变化，随后点按 4、6、乘号、1、7 和等号。后续帧显示 46×17 和 782。",
+    "arithmetic": true,
+    "sha256": "70e2bff39cf687c8b560581fcc3c0c3b26ba1beacd8157358da05c03dae21e58"
+  },
+  "D-W1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "单次点击后即可见首章标题。终态显示首段和目标章节，窗口标题一致。",
+    "sha256": "4a502f6980c47f04279c898b02c52d169fb93068c94a591c7182565fbfc28969"
+  },
+  "D-W2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击 IANA 侧栏链接后页面导航栏变为目标页。终帧的数据库入口与窗口标题对应。",
+    "link": 1,
+    "sha256": "35f5714281f980dbab22e60d260999854d0acf531cc70088e4d576e177173efa"
+  },
+  "D-W3": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [
+      1
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "第 1 次点击落在提醒上，未跳到正文。第 2 次关闭提醒，第 3 次通过侧栏链接到达 Step 3。终帧和盲读确认字体设置与标题。",
+    "link": 3,
+    "sha256": "857a8a83357389562fff1498a3cd7f9ec5255e35766910e2130d9b89e221cb9e"
+  },
+  "D-W4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "计算器在前台时在 Safari 区域向下滚动，视频显示目录继续前进。随后恢复 Safari 并点击链接，等待后进入数据结构章。终帧可读列表小节。",
+    "sha256": "d69e236fac9430ea2c2f95ae79171514970da1761efb31be07babe7c843624e5"
+  },
+  "D-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "从 IANA 切入目标文稿，保存后第 25 秒已见正确文本，磁盘和终帧吻合。下一次主请求没有首字，60.002 秒后收到空错误。运行时未完成验收，按失败计。",
+    "sha256": "638bbd2ccf70d960aa7ddcf3cfcb1a8a211754636e5081c956b431825cf3ccca"
+  },
+  "D-X2": {
+    "outcome": "unmet",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击切入目标文稿。第 2 次请求未见首字，60.005 秒后报空错误。终帧和磁盘仍是 Date pending。",
+    "sha256": "fc4e3c1fe7f55d867845e570de373028ca4c82105d64885f1e48a827f62fc1be"
+  },
+  "D-X3": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧为 W3C PNG 规范，首次点击从计算器切入文稿，保存后终帧与文件均为 Portable Network Graphics。点击点与 B 被拦位置相近，未见误点。",
+    "sha256": "30b6a58b7491432165c24935e898288e47db3224f6db485611c1993ab53f768b"
+  },
+  "D-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "WCAG 页首有 12 December 2024。点击文稿后全选并替换，保存后页面和文件内容一致。",
+    "sha256": "cf9b76675dcd11a0750fd97484c2d3cc9f66b45284354900567752b1ddabfb35"
+  }
+}

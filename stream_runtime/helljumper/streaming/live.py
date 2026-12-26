@@ -15,18 +15,20 @@ def flush_delay(schedule, now_ns):
     return max(0, (head.callback_ns - now_ns) / 1e9 + remaining_ms / 1000)
 
 
-async def live_samples(source, current_schedule):
+async def live_samples(source, current_schedule, *, require_boundary=False):
     """Return (callback, sampled, sealed chunks). A timer only seals existing data.
 
     Keep one read outstanding during silence. A voice interruption may replace
     the scheduler while waiting, so don't submit the previous task's tail.
+    A consumer requiring complete media intervals must wait for the next
+    media timestamp. A wall-clock timeout cannot prove that interval ended.
     """
     async with aclosing(source):
         pending = asyncio.create_task(anext(source))
         try:
             while True:
                 schedule = current_schedule()
-                delay = flush_delay(schedule, time.monotonic_ns())
+                delay = None if require_boundary else flush_delay(schedule, time.monotonic_ns())
                 done, _ = await asyncio.wait([pending], timeout=delay)
                 if not done:
                     if schedule is current_schedule():

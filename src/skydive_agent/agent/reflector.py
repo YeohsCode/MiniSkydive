@@ -1,8 +1,10 @@
-"""Post-action low-thinking JSON reflector sharing 100% of the append-only 32K KV-cache prefix."""
+"""Post-action JSON reflector sharing the session history with the fast model."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +13,7 @@ from ..context.history_store import HistoryRecallResult
 from ..context.memory import SharedKVCacheMemory32K
 from ..llm.client import DualModeLLM, LLMCallResult
 from ..types import ActionResult, ReflectionDecision, ScreenFrame, format_ts
+from .json_fields import unique_fields
 
 _JSON_OBJ = re.compile(r"\{.*\}", re.S)
 
@@ -20,12 +23,12 @@ def _extract_json_dict(raw: str) -> dict[str, Any]:
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I).strip()
     try:
-        obj = json.loads(text)
+        obj = json.loads(text, object_pairs_hook=unique_fields)
     except json.JSONDecodeError:
         m = _JSON_OBJ.search(text)
         if not m:
             raise ValueError(f"reflection did not return JSON: {raw[:200]!r}") from None
-        obj = json.loads(m.group(0))
+        obj = json.loads(m.group(0), object_pairs_hook=unique_fields)
     if not isinstance(obj, dict):
         raise ValueError("reflection JSON must be an object")
     return obj
@@ -37,7 +40,10 @@ def parse_reflection_json(raw: str) -> ReflectionDecision:
         obj["should_continue"] = obj.pop("need_continue")
     if "next_step" in obj and "next_action_plan" not in obj:
         obj["next_action_plan"] = obj.pop("next_step")
-    return ReflectionDecision.model_validate(obj)
+    decision = ReflectionDecision.model_validate(obj, strict=True)
+    if decision.task_completed and decision.should_continue:
+        raise ValueError("Conflicting reflection verdicts")
+    return decision
 
 
 @dataclass
@@ -86,6 +92,8 @@ class PostActionReflector:
         session_index: str = "",
         frame_warning: str = "",
         stage_frames: list[ScreenFrame] | None = None,
+        allow_slow_bash: bool = False,
+        decision_guard: Callable[[ReflectionDecision], ReflectionDecision] | None = None,
     ) -> ReflectionReport:
         executed = "\n".join(
             f"- [{format_ts(r.finished_at)}] {r.command.raw} -> {'ok' if r.ok else 'error: ' + (r.error or 'unknown')}"
@@ -103,19 +111,17 @@ class PostActionReflector:
             frame_note = f"{frame_note}\n{frame_warning.strip()}"
         if stage_frames:
             frame_note += "\nPreceding stage frames in order: " + ", ".join(str(frame.seq) for frame in stage_frames) + ". Check each result. The final image is the current screen."
-        if session_index:
+        bounds_note = session_index
+        if not bounds_note and history_bounds is not None:
+            bounds_note = f"Archived history time range: {history_bounds[0]} .. {history_bounds[1]}"
+        if bounds_note:
             bounds_note = (
-                f"\n{session_index}\n"
-                "(Tools available via next_action_plan: `recall_history HH:MM:SS HH:MM:SS` | `recall_history last 5m` | "
-                "`recall_history turns A-B` | `recall_history seq A-B` | `run_bash <cmd>`.)"
+                f"\n{bounds_note}\n"
+                "Only request recall_history if the goal needs past information missing from this context. "
+                "For current desktop work use the latest screen and recent actions."
             )
-        elif history_bounds is not None:
-            bounds_note = (
-                f"\nArchived history time range: {history_bounds[0]} .. {history_bounds[1]} "
-                "(Tools: `recall_history HH:MM:SS HH:MM:SS`, `recall_history last 5m`, `recall_history turns A-B`, `run_bash <cmd>`.)"
-            )
-        else:
-            bounds_note = ""
+        if allow_slow_bash:
+            bounds_note += "\nFor requested local inspection only, you can use `run_bash <cmd>`."
         loop_block = f"\nWARNING: {loop_note}\n" if loop_note else "\n"
         reflect_prompt = (
             f"[MODE: LOW_THINK_REFLECT]\n"
@@ -127,11 +133,11 @@ class PostActionReflector:
             f"{bounds_note}"
             f"{loop_block}"
             "Critically verify from the screenshot whether the ENTIRE goal (including visual quality and completeness) is truly achieved. "
-            "If you need earlier interactions/screenshots or local shell info, invoke `recall_history ...` or `run_bash ...` in next_action_plan. "
-            "Otherwise write a clear ordered milestone plan in next_action_plan (with exact pixel coordinates for the immediate next step). "
+            "If work remains, give a concrete next_action_plan grounded in the latest screen. "
             "Return strict JSON with exact keys: task_completed, should_continue, next_action_plan."
         )
         return await self._run_reflect_turn(
+            decision_guard=decision_guard,
             prompt=reflect_prompt,
             memory=memory,
             frame=stage_frames[0] if stage_frames else post_action_frame,
@@ -148,21 +154,38 @@ class PostActionReflector:
         recalled: HistoryRecallResult,
         history_path: str,
         recall_index: int = 1,
+        current_frame: ScreenFrame | None = None,
+        decision_guard: Callable[[ReflectionDecision], ReflectionDecision] | None = None,
     ) -> ReflectionReport:
         """Feed recalled past actions AND screenshots from a requested interval back to the slow model."""
+        frames = list(recalled.frames)
+        screen_note = "Recalled images are historical. Do not use them as evidence of the current UI."
+        if current_frame is not None:
+            # A follow-up FAST_ACTION may reuse this turn without any new
+            # attachment if the UI stays still. Keep the live basis last.
+            if not frames or frames[-1].jpeg_bytes != current_frame.jpeg_bytes:
+                frames.append(current_frame)
+            else:
+                frames[-1] = current_frame
+            screen_note = (
+                f"The final image is the latest observed screen, seq={current_frame.seq} "
+                f"at {current_frame.ts_str}. All preceding recalled images are historical. "
+                "Ground desktop actions and verification in the final image."
+            )
         recall_prompt = (
             f"[MODE: LOW_THINK_REFLECT]\n"
             f"Timestamp: {format_ts()}\n"
             f"Goal: {goal}\n"
             f"[RECALLED HISTORY FROM {history_path}]\n"
             f"{recalled.format_text()}\n"
-            "Use the recalled operations and attached historical screenshots above to decide the actual task status, "
-            "run another `recall_history ...` / `run_bash ...` if needed, or emit a concrete next_action_plan. "
+            f"{screen_note}\n"
+            "Use the requested history to answer the user or provide the next step. "
             "Keep reasoning concise and emit strict JSON immediately with exact keys: task_completed, should_continue, next_action_plan."
         )
-        primary = recalled.frames[0] if recalled.frames else None
-        extras = recalled.frames[1:] if len(recalled.frames) > 1 else None
+        primary = frames[0] if frames else None
+        extras = frames[1:] or None
         return await self._run_reflect_turn(
+            decision_guard=decision_guard,
             prompt=recall_prompt,
             memory=memory,
             frame=primary,
@@ -178,6 +201,7 @@ class PostActionReflector:
         memory: SharedKVCacheMemory32K,
         bash_result: BashExecResult,
         tool_index: int = 1,
+        decision_guard: Callable[[ReflectionDecision], ReflectionDecision] | None = None,
     ) -> ReflectionReport:
         """Feed slow-model bash stdout/stderr/exit_code back into the shared append-only memory."""
         bash_prompt = (
@@ -191,6 +215,7 @@ class PostActionReflector:
             "Return strict JSON with exact keys: task_completed, should_continue, next_action_plan."
         )
         return await self._run_reflect_turn(
+            decision_guard=decision_guard,
             prompt=bash_prompt,
             memory=memory,
             frame=None,
@@ -244,8 +269,9 @@ class PostActionReflector:
         frame: ScreenFrame | None,
         extra_frames: list[ScreenFrame] | None,
         tag_prefix: str,
+        decision_guard: Callable[[ReflectionDecision], ReflectionDecision] | None = None,
     ) -> ReflectionReport:
-        # Append directly onto the shared multi-turn memory -> 100% prefix hit with the preceding call!
+        # Image pruning and history rollover may shorten the reusable prefix.
         evicted = memory.append_user(
             prompt,
             frame=frame,
@@ -257,13 +283,13 @@ class PostActionReflector:
         messages = memory.messages()
         try:
             res: LLMCallResult = await self.llm.reflect_low_thinking(messages)
-        except BaseException:
-            # Preserve strict alternation, JSON protocol consistency, and 100% KV-cache prefix alignment on cancel
+        except BaseException as exc:
+            # Preserve alternation without assigning a transport failure to the user.
             interrupted_json = json.dumps(
                 {
                     "task_completed": False,
                     "should_continue": False,
-                    "next_action_plan": "interrupted by user",
+                    "next_action_plan": "interrupted by user" if isinstance(exc, asyncio.CancelledError) else "review failed",
                 }
             )
             memory.append_assistant(interrupted_json, tag=f"{tag_prefix}_interrupted")
@@ -286,13 +312,17 @@ class PostActionReflector:
                     next_action_plan=f"invalid reflection JSON: {exc}",
                 )
 
-        # Append the reflection JSON reply verbatim so the next fast-action call reuses 100% of this KV cache!
-        reply_to_store = res.content.strip() or decision.model_dump_json()
-        memory.append_assistant(reply_to_store, tag=f"{tag_prefix}_reply")
+        # Preserve the original prefix when accepted. A rejected completion
+        # must not silently survive as a successful action in later history.
+        raw = res.content.strip() or decision.model_dump_json()
+        accepted = decision_guard(decision) if decision_guard else decision
+        memory.append_assistant(
+            raw if accepted == decision else accepted.model_dump_json(), tag=f"{tag_prefix}_reply"
+        )
 
         return ReflectionReport(
-            decision=decision,
-            raw_content=reply_to_store,
+            decision=accepted,
+            raw_content=raw,
             reasoning_content=res.reasoning_content,
             elapsed_ms=res.elapsed_ms,
             usage=res.usage,

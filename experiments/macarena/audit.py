@@ -286,6 +286,7 @@ def check(folder):
                 "candidates_cancelled": len(events["candidate_cancelled"]),
                 "candidates_expired": len(events["candidate_expired"]),
                 "candidates_fallback": len(events["candidate_fallback"]),
+                "candidates_acknowledged": len(events["candidate_acknowledged"]),
                 "candidates_verified": len(events["candidate_verified"]),
             }
             if mode in ("route7", "route8", "route9", "route10", "route11", "route12")

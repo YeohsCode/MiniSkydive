@@ -29,6 +29,7 @@ from skydive_agent.agent.speculative import (
     RealStateSnapshot,
     StreamingScheduler,
     build_candidate,
+    checked_probe,
     is_high_risk_action,
     split_action_and_candidate,
 )
@@ -451,6 +452,71 @@ def test_split_action_ignores_invalid_json_candidate() -> None:
     action, cand = split_action_and_candidate('open_app "Notes"\nCANDIDATE: {not-json')
     assert action == 'open_app "Notes"'
     assert cand is None
+
+
+def test_ambiguous_metadata_never_replaces_or_supplies_an_action() -> None:
+    action = 'move 17 20'
+    for extra in (
+        '{"id":1,"id":2}', '{"precondition":{"require_no_modal":true,"require_no_modal":false}}',
+        '{}\nCANDIDATE: {}', 'invalid\nCANDIDATE: {"risk":"safe_nav"}',
+    ):
+        text = action + '\nCANDIDATE: ' + extra
+        assert split_action_and_candidate(text) == (action, None)
+        for size in (1, 7, 64):
+            flt = CandidateStreamFilter()
+            emitted = ''.join(flt.feed(text[i:i+size]) for i in range(0, len(text), size))
+            tail, payload, visible = flt.flush()
+            assert (emitted + tail).strip() == visible == action
+            assert payload is None
+
+
+def test_incomplete_or_failed_probe_cannot_be_read_as_a_clear_screen() -> None:
+    state = {"app_frontmost": "Any application", "modal_visible": False}
+
+    def broken():
+        raise TimeoutError("offline")
+
+    assert "error" in checked_probe(broken)
+    for result in (None, {}, {"app_frontmost": "Any"}, state | {"modal_visible": 0},
+                   state | {"focus_role": []}, state | {"error": ""}):
+        assert "error" in checked_probe(lambda: result)
+    assert checked_probe(lambda: state) == state
+
+
+def test_candidate_cannot_opt_out_of_controls_or_supply_invalid_evidence() -> None:
+    def build(condition, **edits):
+        raw = {
+            "candidate_id": "id", "action_raw": "press down", "precondition": condition,
+            "expected_feedback": "selection changes", "ttl_ms": 4000, "risk": "safe_nav",
+        }
+        return build_candidate(raw | edits, task_id="t", intent_version=1, depends_on="p",
+                               basis_frame=1, now_ns=1000)
+
+    pre = {"app_frontmost": "Any Application"}
+    assert build(pre)
+    for invalid in (
+        {}, {"app_frontmost": ["Any Application"]}, {"app_frontmost": "  "},
+        {"focus_role": "AXTextArea"}, pre | {"require_no_modal": False},
+        pre | {"requires_focus": "false"}, pre | {"window_title_contains": ""},
+        pre | {"min_change_since_basis": -1}, pre | {"max_recent_change": float("nan")},
+        pre | {"min_change_since_basis": True}, pre | {"check_title": "X"},
+    ):
+        assert build(invalid) is None
+    for invalid in (
+        {"candidate_id": None}, {"expected_feedback": ""}, {"ttl_ms": 500.5},
+        {"action_raw": "click 8 9\rpress enter"}, {"action_raw": 'type "test"'},
+        {"risk": "reversible_edit"},
+    ):
+        assert build(pre, **invalid) is None
+    assert build(pre | {"focus_role": "AXTextField"}, action_raw='type "draft"', risk="reversible_edit")
+
+    log = []
+    scheduler = StreamingScheduler(task_id="t", log=lambda kind, **kw: log.append(kind))
+    first = build(pre)
+    assert scheduler.register(first)
+    first.state = CandidateState.DISPATCHED
+    assert scheduler.register(build(pre, candidate_id="new"))
+    assert "cancel_after_dispatch" not in log
 
 
 def test_debug_trace_writes_jsonl_and_emits_events_only_when_enabled(tmp_path: Path) -> None:

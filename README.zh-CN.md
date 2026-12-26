@@ -8,6 +8,10 @@
 
 > 当前文档与分支 `codex/terra-stream-ablation` 的真实代码保持一致，请从源码构建运行。
 
+在 macOS 单窗口里测试 MiniSkydive 视觉主循环可用 `./start_app.sh --visual-terra --window 123`。请先阅读[启动和数据范围](STREAM.md)。该选项会把任务与所选窗口的图像历史交给 Terra，默认只读、无本地观察器。加 `--observer efficientstream-mlx` 只增加连续变化观察。没有 `--visual-terra` 的旧入口仍可能等待本地定位，不能作为原版对照。
+
+[同题实测](experiments/macarena/observer_eval/RESULTS.md)未验证 0.8B 带来整题增益。[三页 PPT](experiments/macarena/observer_eval/SLIDES.md)没有合规完成样本。[过拟合检查](experiments/macarena/observer_eval/GENERALIZATION.md)说明历史结果的适用范围。
+
 ---
 
 ## 当前真实架构与数据流
@@ -19,6 +23,8 @@ flowchart LR
     V --> S{"后端运行入口"}
     C -->|"input.text.append / nack"| S
     S -->|"stdio JSON 管道\n(start_stream.sh)"| SS["stream_session.py"]
+    SS -->|"--visual-terra"| WT["WindowTask + SkyDiveRuntime\n所选窗口的图像历史和任务"]
+    WT -->|"可选连续观察，仅提供变化证据"| WC["派发前检查与操作后视频核验"]
     S -->|"WebSocket 主运行时\n(兼容 24kHz 二进制与 16kHz JSON)"| RT["skydive_session.py + runtime.py"]
     RT --> SP["可选：提前准备下一步\nspeculative_next_step (当前配置开启)"]
     SP -->|"只读 macOS 状态检查\n无弹窗 / 应用匹配 / 非高风险"| E["桌面执行器"]
@@ -82,7 +88,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true`（仓库配置） | 提前准备调度总开关 |
 | `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true`（仓库配置，省略时为 `false`） | macOS 条件动作组，依赖上面的总开关 |
-| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6`（仓库配置，省略时为 `0`） | 受监护的多步阶段批执行上限；开启时自动注入通用桌面事实便签与 `click_ax` 控件列表 |
+| `agent.single_action_review` | `SKYDIVE_SINGLE_ACTION_REVIEW` | `false` | 实验选项。在有实时取帧接口的普通单步或原生 STAGE 模式下，允许主模型在最后一次输入后直接请求独立的画面核验。详见[协议和适用范围](experiments/macarena/observer_eval/revisions/REVIEW.md) |
+| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6`（仓库配置，省略时为 `0`） | 仅注入 `batch_guard` 时启用，原生 STAGE 优先。缺少监护时限制为单步。内置 macOS 执行器可提供本机控件事实和 `click_ax` |
 | `context.recent_image_limit` | `SKYDIVE_RECENT_IMAGE_LIMIT` | `4`（仓库配置，省略时为 `0`） | 滞后批量裁剪旧内联截图（超过阈值一次性裁回 N 张，兼顾小请求体与高前缀缓存命中） |
 | macOS 客户端 | `SKYDIVE_CAPTURE_DISPLAY_ID` | 未设置 | 指定 Quartz 显示器 ID 固定取帧；否则优先取前台窗口所在屏幕。显示器重新连接后请重新核对 ID。 |
 | `agent.speculative_max_wait_probes` | — | `1` | 候选未满足条件时的最大重试检查次数，避免重复空查 |
@@ -129,11 +136,15 @@ cp -n .env.example .env.local
 
 > **Apple Silicon M4 实测参考**（`mlx-community/Qwen3-VL-4B-Instruct-4bit`）：模型加载 **0.48 秒**，常驻内存 **2.88 GB**，推理峰值 **3.77–4.87 GB**；合成界面 `896×560` 冷图 TTFT **1.04 秒**、复用前缀 KV-cache 后降至 **144.8 ms**；真实 `1280×720` 桌面截图缓存前缀 TTFT **139.0 ms**。
 
+上述数字只计首字。真实任务还包括多轮取图、执行与验收。图片裁剪、前缀变更或超过复用上限都会影响延迟。单独启动服务不会向 `/v1/stream/frame` 持续送帧。参见[长上下文实测](experiments/MLX_CACHE.md)与[原版单变量桌面对照](experiments/macarena/observer_eval/README.md)。
+
 打开 [本地控制台](http://127.0.0.1:8790/console) 提交任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 转发到 `start_stream.sh`，属于独立的[本地流式实验](STREAM.md)，不是上述 API Key 入口。
 
 在 **系统设置 → 隐私与安全性** 中授予实际控制桌面的进程 **辅助功能** 和 **屏幕录制** 权限。只有使用语音输入才需要麦克风权限。
 
 ### 本地三页 PPT 验收
+
+[历次 PPT 证据和耗时](experiments/macarena/observer_eval/SLIDES.md)分别列出文字输入、首次落盘、最后修改、运行结束和逐页核验。目前没有复核到 30 秒内的合格整题记录。隔离来宾中的 Impress 兼容性回归单列。
 
 按[任务定义](experiments/tasks/yarlung_tarim_water_vapor_3slides.json)准备无私人信息的桌面，启动已配置模型的主运行时。关闭后台脚本，在终端执行：
 
@@ -168,11 +179,11 @@ PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
 ## 实测数据与报告
 
-基于 GPT-6.1 Terra 低推理强度 + 同任务会话复用（第 8–12 轮共 **25 道全新未调试的 macOS 官方任务、50 次真机运行**）：
+[最新的上游对照](experiments/macarena/observer_eval/RESULTS.md)先跑干净上游，再只加实时观察。两次交叉复测中两组均分别通过 11/12、8/12。两轮共同成功的 7 道题平均耗时 74.79 秒和 74.51 秒，加上观察器冷启动后为 76.54 秒。整题增益未验证。
 
-- **20 道共同官方满分任务平均用时**：原版 **30.46 秒** → 新方案 **27.00 秒**（**提速 11.4%**）。
-- **实际触发了提前准备的 10 道官方满分任务**：原版 **35.99 秒** → 新方案 **30.79 秒**（**提速 14.4%**）。
-- **安全总账**：共提前准备 **35 次** → 检查通过直接执行 **27 次（27/27 全部核实，含 3 次非高风险坐标点击，0 次点偏/拖错）**、真实弹窗主动拦截取消 **6 次**、超时过期 **1 次**、被新步骤替代 **1 次**。
+旧第 8–12 轮的 25 对官方任务都使用 Terra low 和同题会话复用，两侧均未启用 0.8B。对照满分 21 题、提前准备满分 20 题。20 对共同满分的平均用时从 30.46 秒降到 27.00 秒，12 对更快。[按历史提示的示例应用分组](experiments/macarena/observer_eval/GENERALIZATION.md)，排除重合应用后节时率从 11.4% 变为 6.3%。这是事后分析。
+
+历史登记 35 个候选，其中 27 个直接返回动作，26 个能匹配实际输入和成功回执。另有 5 个因弹窗取消、1 个超时、1 个被替代、1 个缺终止记录。回执本身无法证明命中或任务完成。
 
 完整报告：[docs/route12-web-drag-results.md](docs/route12-web-drag-results.md) · [experiments/macarena/streaming/SUMMARY.md](experiments/macarena/streaming/SUMMARY.md) · [STREAM.md](STREAM.md)
 

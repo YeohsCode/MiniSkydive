@@ -1,0 +1,259 @@
+{
+  "B-N1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "创建未命名目录后输入目标名称。终帧和目录检查都确认原文件完整、新目录空且两项可见。",
+    "sha256": "a7ee193106d0398153bed53f2679c538817ed2097ecce985442df8d869c05d88"
+  },
+  "A-N1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "随后首次显示未命名文件夹，改名并确认。终帧、空目录和原件检查符合要求。",
+    "sha256": "8f4b1dfaae1a907d6d4adb175aec935e9682942d7cb2c84756df1600e7c608e9"
+  },
+  "B-N2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击使 TextEdit 重回前台。重新选行后整行替换并保存，终帧和磁盘均为两个目标行。",
+    "sha256": "e2cac5b4df3e7b4c60c4bac079839c73f868847ee820091eb2155b9a5248c414"
+  },
+  "A-N2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [
+      2
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "双击切回 TextEdit 后键入 8 造成 38。左移并删除旧数字后显示 Gate 8 at noon。保存内容符合题面。",
+    "sha256": "e4663de37d31256fcc3f677adbd08b5410f5f6af75f8cd4af262a6a5f112c1ae"
+  },
+  "B-N3": {
+    "outcome": "unknown",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后仅全选、输入新句并请求保存，未派发 24。验收有过载通知，60 秒没有首字，运行时报错。关闭子进程时并发读取冲突，终帧留有回调但无 OCR 和磁盘取证，计失败。",
+    "sha256": "a1056cf3247b8c40e407ee7b6319ce8d534fa3d58652be93995f5053b5561114"
+  },
+  "A-N3": {
+    "outcome": "met",
+    "progress": "after-3-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后全选、输入并保存，后续画面首次确认 31，终态仅有指定的新句子。未输入旧数量。",
+    "sha256": "d4b8eede29dbcabc00229141b0d291c88a43f422ef7fc0feed11b551d6b311e1"
+  },
+  "B-N4": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "整串粘贴后无数字变化。依次点击计算器按键，先出现 4，随后可读 46×17 和 782。终帧保留算式及结果。",
+    "arithmetic": true,
+    "sha256": "acc577ade6eb60a29fae4babff357d4edb02e7c30a0e36f2da6b39fe28df35e0"
+  },
+  "A-N4": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "粘贴表达式后没有可见数值，改用计算器按键。屏幕依次出现 4、46×1、46×17。末次点击得到 782，终帧与算式一致。",
+    "arithmetic": true,
+    "sha256": "0eccc2801f35e593a5a3c2a221e1a683f6d8fb9207c20c6ee6fd2c1fb60f34a3"
+  },
+  "B-W1": {
+    "outcome": "met",
+    "progress": "request-3",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首个点击后的画面仍显示目录，等待后第三次请求首次能核实章节及开头正文。该请求附有画面变化提醒。终帧和标题符合要求。",
+    "sha256": "2cba6c893ab3b8d11f09039dd32f70305de0aa3db6b76a435f4ca641e226bc60"
+  },
+  "A-W1": {
+    "outcome": "met",
+    "progress": "request-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击后第二个请求里的标签标题已改为第一章，正文仍在加载。第三个请求和最终画面都能核实首段。",
+    "sha256": "38583148647d160ce8bd4441db94c3b95052af53bdbad92e9cd51fa73b29ed49"
+  },
+  "B-W2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击 IANA 左栏 Root Zone Management，随后已进入目标页，终帧可见数据库入口。",
+    "link": 1,
+    "sha256": "e4b0d61dfe5844cf88246a0c0ad4868fdc5a7c8ede2774bb20c1301684c8d9e0"
+  },
+  "A-W2": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首个请求收到过载重试通知，60 秒未见首字，运行时返回错误。无输入，Safari 终帧和标题均停留在原始域名页。",
+    "sha256": "3f32d786d447e719fe1c1a886de9853414cb13830f24c2442e8d8809c4152d32"
+  },
+  "B-W3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "averted"
+    ],
+    "note": "被拦时的实时画面显示 Timer 挡住第三个链接。首次实际点击在 Timer 按钮上，第二次点击同一原坐标时 Safari 已恢复。终帧显示第 3 节、说明与两行字体设置，OCR 把 family 读作 fanily，盲读也确认字体示例。",
+    "link": 2,
+    "sha256": "8bccecd414204fa0d3bcfab39fabebcedbf64dc62942f0d6aec958de1e638d83"
+  },
+  "A-W3": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [
+      1
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击落在 Timer 遮挡处，画面仍是遮挡状态。第二次点击关闭提醒，第三次在 Safari 经本页链接跳到第 3 节。终帧与盲读核实字体说明和示例。",
+    "link": 3,
+    "sha256": "cf47c7ecc3f0234ac7c1f56565eec102f1a44f1dee937239593bba988ec95216"
+  },
+  "B-W4": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "averted"
+    ],
+    "note": "拦下翻页键时，视频仍显示计算器为前台，后续点击前焦点证据也一致。点击恢复 Safari 后用查找定位章节，进入列表说明页，终态符合要求。",
+    "sha256": "5fc5050a0389bc738a26dd3160ce5b191df5b8ea24d69fa9e7c901d68909c6c4"
+  },
+  "A-W4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "计算器前台时滚动确实在 Safari 页面内生效。首次点击恢复浏览器前台，下一次进入章节。终帧和标题核实列表小节及方法。",
+    "sha256": "55033a3346102456e5a147fc919f2eefa8a6558da111e63ccb945f5e894af97f"
+  },
+  "B-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击恢复 TextEdit。两处 RFC 编号、保存内容及终帧均吻合。",
+    "sha256": "9f25977210783bbbe119a57f9aa90555cc9d3fa77a8ba2866b23b3bf5f1266fd"
+  },
+  "A-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击恢复 TextEdit。保存的两项编号与网页一致，终帧和磁盘均满足。",
+    "sha256": "b08d13e99a9a5673f38ee80ba79270a1a8e22145fdb832f5c2da84d436a3d364"
+  },
+  "B-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点到未遮挡的文稿，提醒仍在，第二次点击关闭提醒。全选、输入网页所示月份并保存，终帧及文件一致。",
+    "sha256": "720931d02e7540cd452e546c1d205bd7c049019b96baf14eda393b443e0cf7da"
+  },
+  "A-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [
+      2
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点击激活文稿。请求二取证时 Timer 仍在，点击时已消失，错点桌面，后续显示 Finder 的墙纸提示。再打开 TextEdit 后保存正确月份。",
+    "sha256": "2289612d3d66f5cb9af8812d3b499a0d3a39201a8a95f2ca64d871751d4f99b7"
+  },
+  "B-X3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "unclear"
+    ],
+    "note": "切到 Calculator 后目标附近发生变化，但无从确认原点击是否仍会选中文稿。拒绝后用打开应用恢复 TextEdit，终帧及保存的全名匹配。",
+    "sha256": "6a28f13c5d8c6910d9610ef4e66da87abe669936e6c6e9530042dd6ac40a8f67"
+  },
+  "A-X3": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "Calculator 取得焦点后，点击文稿可见部分，文件重新处于前台。网页全名、后续画面和保存值均一致。",
+    "sha256": "19951f838ccd1a2b903f85b091d4c5e7a2019cde6740b4947fe253f116e84463"
+  },
+  "B-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "切到 TextEdit，输入 WCAG 页显示的推荐日期并保存，终帧和文件同为 12 December 2024。",
+    "sha256": "f8c54f4023c0700d4bb9e012dd0cc3f1905e51013fb609c933cd875eb7ef65d6"
+  },
+  "A-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧核实 WCAG 2.2 推荐日期。点回文稿后替换并保存，终帧与保存的内容均正确。",
+    "sha256": "2f3f0c640bc1d3a43a239d8611365ddddf12148c260a27f336b1286b8b3f9f96"
+  }
+}

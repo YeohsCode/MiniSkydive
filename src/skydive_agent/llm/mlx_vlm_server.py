@@ -1,28 +1,24 @@
-"""基于 Apple Silicon MLX (`mlx-vlm`) 的本地 OpenAI 兼容视觉大模型服务（支持真正的多模态增量 KV-cache 与视频流预灌入）。
+"""Qwen3-VL MLX inference with session-scoped image references and reusable prompt prefixes.
 
-核心能力：
-1. 绕过 `mlx_vlm.stream_generate` 的 `_apc_suffix_is_text_only` 限制，基于 `Qwen3-VL` 的
-   `get_input_embeddings` + 3D M-RoPE `get_rope_index` 实现**真正的多模态增量 KV-cache 追加**：
-   - 每新增 1 轮消息与 1 张新截图，仅对新增片段做增量 prefill，不再从头重算历史图像（O(1) 恒定耗时）；
-   - 按会话隔离常驻 `kv_cache`，超过 `max_kv_tokens` 时自动安全重置。
-2. 提供 `POST /v1/stream/frame` 实时视频流预灌入端点：
-   - 桌面视频流线程在动作执行/等待间隙检测到画面变化时，将最新帧提前增量 prefill 进常驻 `kv_cache`；
-   - 下一轮 `/v1/chat/completions` 若携带已预灌入的同一帧，则直接跳过图像编码与 prefill。
-3. 提供 `/v1/models`、`/_dedup_health`（`cache://<sha256>` 图片去重）与 `/v1/chat/completions`（SSE 流式与非流式 JSON）。
+A matching prefix saves prefill work. Decode still attends to the accumulated context.
+The optional frame endpoint requires a separate video producer.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import hashlib
 import io
 import json
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections import ChainMap
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Protocol
+from typing import Any, Protocol
 
 from PIL import Image
 from starlette.applications import Starlette
@@ -66,6 +62,7 @@ class VLMBackend(Protocol):
         image_key: str,
         session_id: str,
         frame_seq: int = 0,
+        text_before_image: str = "",
     ) -> dict[str, Any]: ...
 
 
@@ -110,10 +107,37 @@ def _render_chatml_delta(messages: list[dict[str, Any]], *, is_first: bool, add_
     return "".join(parts)
 
 
+ImageStore = dict[tuple[str, str], tuple[str, Image.Image]]
+
+
+def _remember(store: ImageStore, slot: tuple[str, str], value: tuple[str, Image.Image], limit: int) -> None:
+    if limit <= 0:
+        return
+    if len(store) >= limit and slot not in store:
+        store.pop(next(iter(store)))
+    store[slot] = value
+
+
+def _decode_image(
+    store: Mapping[tuple[str, str], tuple[str, Image.Image]], session: str, url: str, alias: str | None,
+) -> tuple[str, Image.Image]:
+    # A client-provided name is a per-session lookup alias, never evidence of
+    # image identity. The stream and chat routes use the same content key.
+    key = hashlib.sha256(url.encode("ascii")).hexdigest()[:24]
+    slot = (session, alias or key)
+    if slot in store and store[slot][0] == key:
+        return store[slot]
+    raw = base64.b64decode(url.partition(",")[2], validate=True)
+    with Image.open(io.BytesIO(raw)) as decoded:
+        image = decoded.convert("RGB")
+    return key, image
+
+
 def extract_multimodal_messages(
     raw_messages: list[dict[str, Any]],
-    image_store: dict[str, Image.Image],
+    image_store: ImageStore,
     *,
+    session_id: str = "default",
     store_limit: int = 64,
 ) -> tuple[list[dict[str, Any]], list[Image.Image], list[str], list[str]]:
     """将 OpenAI 多模态 messages 转为标准结构、PIL Image 列表与图像 hash 列表，同时支持 cache:// 去重。"""
@@ -121,6 +145,10 @@ def extract_multimodal_messages(
     images: list[Image.Image] = []
     image_keys: list[str] = []
     missing_keys: list[str] = []
+    # Uploading a missing early image must not evict a later cache:// reference
+    # from the same request. Resolve against the old store plus staged uploads.
+    pending: ImageStore = {}
+    available = ChainMap(pending, image_store)
 
     for msg in raw_messages:
         role = str(msg.get("role") or "user")
@@ -144,56 +172,144 @@ def extract_multimodal_messages(
                 url = iu.get("url") if isinstance(iu, dict) else None
                 cache_key = iu.get("cache_key") if isinstance(iu, dict) else None
                 if not isinstance(url, str):
-                    continue
+                    raise ValueError("missing image_url")
                 if url.startswith("cache://"):
-                    key = url.removeprefix("cache://")
-                    img = image_store.get(key)
-                    if img is None:
-                        missing_keys.append(key)
+                    alias = url.removeprefix("cache://")
+                    pair = available.get((session_id, alias))
+                    if pair is None:
+                        missing_keys.append(alias)
                         continue
-                    images.append(img)
-                    image_keys.append(key)
-                    new_parts.append({"type": "image"})
+                    key, img = pair
                 elif url.startswith("data:image/"):
-                    _, _, b64 = url.partition(",")
-                    raw = base64.b64decode(b64)
-                    img = Image.open(io.BytesIO(raw)).convert("RGB")
-                    key = (
-                        cache_key
-                        if isinstance(cache_key, str) and cache_key
-                        else hashlib.sha256(raw).hexdigest()[:24]
-                    )
-                    if len(image_store) >= store_limit and key not in image_store:
-                        oldest = next(iter(image_store))
-                        image_store.pop(oldest, None)
-                    image_store[key] = img
-                    images.append(img)
-                    image_keys.append(key)
-                    new_parts.append({"type": "image"})
+                    alias = cache_key if isinstance(cache_key, str) else None
+                    key, img = _decode_image(available, session_id, url, alias)
+                    pending[session_id, alias or key] = key, img
+                else:
+                    raise ValueError("expected inline image or cache reference")
+                images.append(img)
+                image_keys.append(key)
+                new_parts.append({"type": "image"})
         cleaned_msgs.append({"role": role, "content": new_parts if new_parts else ""})
 
+    if not missing_keys:
+        for slot, value in pending.items():
+            _remember(image_store, slot, value, store_limit)
     return cleaned_msgs, images, image_keys, missing_keys
+
+
+@dataclass(frozen=True)
+class _Prompt:
+    fingerprints: list[str]
+    tokens: int
+    next_pos: int
+
+
+@dataclass(frozen=True)
+class _PendingFrame:
+    """Everything after the generated reply is provisional until chat confirms it."""
+
+    key: str
+    text_before_image: str
+    tokens_before: int
+    pos_before: int
+
+    def rendered(self) -> str:
+        return ("<|im_end|>\n<|im_start|>user\n" + self.text_before_image
+                + "<|vision_start|><|image_pad|><|vision_end|>")
+
+    def matches(self, message: dict[str, Any], keys: list[str]) -> bool:
+        if keys[:1] != [self.key] or not isinstance(message["content"], list):
+            return False
+        text = ""
+        for part in message["content"]:
+            if part["type"] == "image":
+                return text == self.text_before_image
+            text += part.get("text") or ""
+        return False
 
 
 @dataclass
 class _IncrementalKVSession:
-    """单个会话的常驻多模态 KV-cache 状态（支持 3D M-RoPE 连续偏移与视频流帧预灌入）。"""
+    """The checkpoint ends immediately after the assistant generation header."""
 
     kv_cache: Any = None
     next_pos: int = 0
-    committed_fps: list[str] = field(default_factory=list)
-    preloaded_video_keys: set[str] = field(default_factory=set)
+    prompt: _Prompt | None = None
+    system: _Prompt | None = None
+    reply: str | None = None
+    pending: _PendingFrame | None = None
+    live_seq: int = 0
     video_frames_ingested: int = 0
-    in_assistant_turn: bool = False
 
     def reset(self, lm: Any) -> None:
         from mlx_vlm.models.cache import make_prompt_cache
 
         self.kv_cache = make_prompt_cache(lm)
         self.next_pos = 0
-        self.committed_fps.clear()
-        self.preloaded_video_keys.clear()
-        self.in_assistant_turn = False
+        self.prompt = self.system = self.reply = self.pending = None
+
+    def _trim_to(self, tokens: int, next_pos: int) -> bool:
+        """Token offsets and multimodal position IDs advance by different amounts."""
+        current = self.cached_tokens
+        n = current - tokens
+        if not self.kv_cache or n < 0 or not all(
+            getattr(layer, "is_trimmable", lambda: False)() and int(getattr(layer, "offset", -1)) == current
+            for layer in self.kv_cache
+        ):
+            return False
+        if n and not all(layer.trim(n) == n for layer in self.kv_cache):
+            return False
+        self.next_pos = next_pos
+        self.pending = None
+        return all(int(layer.offset) == tokens for layer in self.kv_cache)
+
+    def discard_frame(self) -> bool:
+        return self.pending is None or self._trim_to(self.pending.tokens_before, self.pending.pos_before)
+
+    def rewind(self) -> bool:
+        """Discard generated tokens and any unconfirmed video prefill."""
+        self.reply = None
+        checkpoint = self.prompt or self.system
+        return checkpoint is not None and self._trim_to(checkpoint.tokens, checkpoint.next_pos)
+
+    def reuse_system(self, fingerprints: list[str]) -> bool:
+        """Pruning old images changes the history. Reuse only the validated text header."""
+        if not self.system or self.system.fingerprints != fingerprints[:1]:
+            return False
+        if not self._trim_to(self.system.tokens, self.system.next_pos):
+            return False
+        self.prompt = self.reply = None
+        return True
+
+    def append_delta(
+        self, messages: list[dict[str, Any]], fps: list[str], keys: list[list[str]],
+    ) -> tuple[str, int] | None:
+        """Return the delta and number of historical images to skip, or request a cold prefill."""
+        if not self.prompt:
+            return None
+        prefix = self.prompt.fingerprints
+        i = len(prefix)
+        if len(fps) <= i + 1 or fps[:i] != prefix or messages[i]["role"] != "assistant":
+            return None
+        previous = messages[i]["content"]
+        if not isinstance(previous, str) or messages[i + 1]["role"] != "user":
+            return None
+        skip = sum(map(len, keys[:i]))
+        tail = messages[i + 1:]
+        if self.reply != previous:
+            # Normalization, an interrupted action, or new evidence changed the tail.
+            # Replay only authoritative text under the cached assistant header.
+            if not self.rewind():
+                return None
+            return previous + _render_chatml_delta(tail, is_first=False), skip
+        rendered = _render_chatml_delta(tail, is_first=False)
+        if self.pending:
+            prefix = self.pending.rendered()
+            if self.pending.matches(tail[0], keys[i + 1]) and rendered.startswith(prefix):
+                return rendered[len(prefix):], skip + 1
+            if not self.discard_frame():
+                return None
+        return rendered, skip
 
     @property
     def cached_tokens(self) -> int:
@@ -239,6 +355,10 @@ class MLXVLMBackend:
             eos.add(im_end)
         return eos
 
+    def release_session(self, session_id: str) -> None:
+        with self._lock:
+            self._sessions.pop(session_id, None)
+
     def _get_session(self, session_id: str) -> _IncrementalKVSession:
         sess = self._sessions.get(session_id)
         if sess is None:
@@ -255,6 +375,8 @@ class MLXVLMBackend:
         sess: _IncrementalKVSession,
         prompt_str: str,
         images: list[Image.Image] | None,
+        *,
+        system: tuple[str, str] | None = None,
     ) -> tuple[Any, int]:
         """将增量文本与（可选）新增图像直接追加进常驻 kv_cache，返回末位 logits 与新增 token 数。"""
         import mlx.core as mx
@@ -274,6 +396,17 @@ class MLXVLMBackend:
         emb = self.model.get_input_embeddings(input_ids, pixel_values, image_grid_thw=image_grid_thw)
         pos_ids, _ = self.lm.get_rope_index(input_ids, image_grid_thw, None, mask)
         pos_ids = pos_ids + sess.next_pos
+        if system is not None and not sess.cached_tokens:
+            # Check the actual tokenizer boundary, including the system end
+            # delimiter. Never cache a user token or a multimodal position
+            # under the system message's fingerprint.
+            fingerprint, header = system
+            ids = self.processor.tokenizer.encode(header, add_special_tokens=False)
+            count = len(ids)
+            if (0 < count <= self.cfg.max_kv_tokens and count < input_ids.shape[-1]
+                    and input_ids[0, :count].tolist() == ids):
+                following = int(mx.max(pos_ids[..., :count]).item()) + 1
+                sess.system = _Prompt([fingerprint], count, following)
         sess.next_pos = int(mx.max(pos_ids).item()) + 1
 
         out = self.lm(
@@ -296,6 +429,7 @@ class MLXVLMBackend:
         image_key: str,
         session_id: str,
         frame_seq: int = 0,
+        text_before_image: str = "",
     ) -> dict[str, Any]:
         """实时视频流后台预灌入：在模型空闲时将最新变化的桌面帧增量写入常驻 KV-cache。"""
         if not self._supports_mrope_incremental:
@@ -304,23 +438,30 @@ class MLXVLMBackend:
         if not acquired:
             return {"ok": False, "reason": "model_busy"}
         try:
-            sess = self._get_session(session_id)
-            if not sess.committed_fps:
+            sess = self._sessions.get(session_id)
+            if sess is None or sess.prompt is None or sess.reply is None:
                 return {"ok": False, "reason": "session_not_initialized"}
-            if image_key in sess.preloaded_video_keys:
+            if frame_seq < 0 or (sess.live_seq and frame_seq <= sess.live_seq):
+                return {"ok": False, "reason": "stale_frame"}
+            if (sess.pending and image_key == sess.pending.key
+                    and text_before_image == sess.pending.text_before_image):
+                sess.live_seq = frame_seq or sess.live_seq
                 return {"ok": True, "skipped": True, "cached_tokens": sess.cached_tokens}
+            if not sess.discard_frame():
+                sess.reset(self.lm)
+                return {"ok": False, "reason": "frame_rollback_failed"}
             if sess.cached_tokens >= self.cfg.max_kv_tokens - 1024:
                 return {"ok": False, "reason": "kv_budget_full", "cached_tokens": sess.cached_tokens}
 
             t0 = time.perf_counter()
-            prefix = "<|im_end|>\n" if sess.in_assistant_turn else ""
-            sess.in_assistant_turn = False
-            delta_prompt = (
-                f"{prefix}<|im_start|>user\n[LIVE VIDEO FRAME seq={frame_seq}] "
-                "<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n"
-            )
-            _, added = self._prefill_delta(sess, delta_prompt, [image])
-            sess.preloaded_video_keys.add(image_key)
+            pending = _PendingFrame(image_key, text_before_image, sess.cached_tokens, sess.next_pos)
+            _, added = self._prefill_delta(sess, pending.rendered(), [image])
+            sess.pending = pending
+            if sess.cached_tokens > self.cfg.max_kv_tokens:
+                if not sess.discard_frame():
+                    sess.reset(self.lm)
+                return {"ok": False, "reason": "kv_budget_full", "cached_tokens": sess.cached_tokens}
+            sess.live_seq = frame_seq or sess.live_seq
             sess.video_frames_ingested += 1
             return {
                 "ok": True,
@@ -329,6 +470,9 @@ class MLXVLMBackend:
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
                 "video_frames_ingested": sess.video_frames_ingested,
             }
+        except BaseException:
+            self._sessions.pop(session_id, None)
+            raise
         finally:
             self._lock.release()
 
@@ -342,115 +486,102 @@ class MLXVLMBackend:
         temperature: float,
         enable_thinking: bool,
         session_id: str,
-    ) -> Iterator[tuple[str, dict[str, int] | None]]:
-        import mlx.core as mx
-
+    ) -> Iterator[tuple[str, dict[str, Any] | None]]:
         with self._lock:
             sess = self._get_session(session_id)
 
-            # 为每条消息切分对应的图像与指纹，判断能否做严格增量 KV 追加
-            msg_imgs: list[list[Image.Image]] = []
-            msg_keys: list[list[str]] = []
-            msg_fps: list[str] = []
-            cursor = 0
-            for msg in messages:
-                content = msg.get("content")
-                n_img = (
-                    sum(1 for p in content if isinstance(p, dict) and p.get("type") == "image")
-                    if isinstance(content, list)
-                    else 0
+            try:
+                yield from self._decode(
+                    sess, messages, images, image_keys, max_tokens, temperature
                 )
-                sub_imgs = images[cursor : cursor + n_img]
-                sub_keys = image_keys[cursor : cursor + n_img]
-                cursor += n_img
-                msg_imgs.append(sub_imgs)
-                msg_keys.append(sub_keys)
-                msg_fps.append(_msg_fingerprint(msg, sub_keys))
+            except BaseException:
+                # Neither failed prefill nor partly emitted output is reusable.
+                self._sessions.pop(session_id, None)
+                raise
 
-            is_append = (
-                self._supports_mrope_incremental
-                and len(sess.committed_fps) > 0
-                and len(msg_fps) > len(sess.committed_fps)
-                and msg_fps[: len(sess.committed_fps)] == sess.committed_fps
-                and sess.cached_tokens < self.cfg.max_kv_tokens
+    def _decode(
+        self, sess: _IncrementalKVSession, messages: list[dict[str, Any]], images: list[Image.Image],
+        image_keys: list[str], max_tokens: int, temperature: float,
+    ) -> Iterator[tuple[str, dict[str, Any] | None]]:
+        import mlx.core as mx
+
+        msg_keys: list[list[str]] = []
+        cursor = 0
+        for msg in messages:
+            content = msg["content"]
+            n = sum(p.get("type") == "image" for p in content) if isinstance(content, list) else 0
+            msg_keys.append(image_keys[cursor:cursor + n])
+            cursor += n
+        if cursor != len(images) or cursor != len(image_keys):
+            raise ValueError("Mismatch between image placeholders, keys and images")
+        fps = [_msg_fingerprint(m, k) for m, k in zip(messages, msg_keys)]
+        delta = sess.append_delta(messages, fps, msg_keys) if self._supports_mrope_incremental else None
+        system = None
+        if delta is None:
+            plain_system = (
+                self._supports_mrope_incremental and len(messages) > 1
+                and messages[0]["role"] == "system" and isinstance(messages[0]["content"], str)
+                and messages[1]["role"] == "user" and "<|" not in messages[0]["content"]
             )
-
-            if not is_append:
-                sess.reset(self.lm)
-                delta_msgs = messages
-                delta_imgs = list(images)
-                is_first = True
-                cached_before = 0
+            if plain_system and sess.reuse_system(fps):
+                delta = _render_chatml_delta(messages[1:], is_first=True), 0
             else:
-                start_idx = len(sess.committed_fps)
-                # 跳过已经生成在 kv_cache 里的上一条 assistant 回复（如果紧跟在后面）
-                if (
-                    sess.in_assistant_turn
-                    and start_idx < len(messages)
-                    and messages[start_idx].get("role") == "assistant"
-                ):
-                    sess.committed_fps.append(msg_fps[start_idx])
-                    start_idx += 1
-                delta_msgs = messages[start_idx:]
-                delta_imgs = []
-                # 如果某张新图已由后台实时视频流预灌入 kv_cache，则本轮跳过该图编码，只发文本引用
-                filtered_delta_msgs: list[dict[str, Any]] = []
-                for m_idx, m in enumerate(delta_msgs, start=start_idx):
-                    m_keys = msg_keys[m_idx]
-                    m_imgs = msg_imgs[m_idx]
-                    if m_keys and all(k in sess.preloaded_video_keys for k in m_keys) and isinstance(m.get("content"), list):
-                        text_only_parts = [
-                            p for p in m["content"] if not (isinstance(p, dict) and p.get("type") == "image")
-                        ]
-                        text_only_parts.insert(0, {"type": "text", "text": "[Using live video frame already in KV cache]\n"})
-                        filtered_delta_msgs.append({"role": m["role"], "content": text_only_parts})
-                    else:
-                        filtered_delta_msgs.append(m)
-                        delta_imgs.extend(m_imgs)
-                delta_msgs = filtered_delta_msgs
-                is_first = not sess.in_assistant_turn
-                cached_before = sess.cached_tokens
+                if sess.cached_tokens:
+                    sess.reset(self.lm)
+                if plain_system:
+                    system = fps[0], _render_chatml_delta(messages[:1], is_first=True, add_generation_prompt=False)
+                delta = _render_chatml_delta(messages, is_first=True), 0
+        text, skip = delta
+        cached_before = sess.cached_tokens
+        logits, added_tokens = self._prefill_delta(sess, text, images[skip:], system=system)
+        checkpoint = _Prompt(fps, sess.cached_tokens, sess.next_pos)
+        sess.pending = None
 
-            delta_prompt = _render_chatml_delta(delta_msgs, is_first=is_first, add_generation_prompt=True)
-            logits, added_tokens = self._prefill_delta(sess, delta_prompt, delta_imgs)
-            sess.committed_fps = list(msg_fps)
-            sess.in_assistant_turn = True
+        # 逐 token 流式解码（贪心或温度采样），并将生成 token 同步保留在常驻 kv_cache 中
+        def _sample(step_logits: Any) -> int:
+            if temperature <= 0.05:
+                t = mx.argmax(step_logits, axis=-1)
+            else:
+                t = mx.random.categorical(step_logits / temperature)
+            mx.eval(t)
+            return int(t.item())
 
-            # 逐 token 流式解码（贪心或温度采样），并将生成 token 同步保留在常驻 kv_cache 中
-            def _sample(step_logits: Any) -> int:
-                if temperature <= 0.05:
-                    t = mx.argmax(step_logits, axis=-1)
-                else:
-                    t = mx.random.categorical(step_logits / temperature)
-                mx.eval(t)
-                return int(t.item())
+        tok_id = _sample(logits)
+        gen_ids: list[int] = []
+        prev_text = ""
+        for _ in range(max_tokens):
+            if tok_id in self._eos_ids:
+                break
+            gen_ids.append(tok_id)
+            full_text = self.processor.tokenizer.decode(gen_ids, skip_special_tokens=True)
+            piece = full_text[len(prev_text) :]
+            if piece and not full_text.endswith("\ufffd"):
+                prev_text = full_text
+                yield piece, None
 
-            tok_id = _sample(logits)
-            gen_ids: list[int] = []
-            prev_text = ""
-            for _ in range(max_tokens):
-                if tok_id in self._eos_ids:
-                    break
-                gen_ids.append(tok_id)
-                full_text = self.processor.tokenizer.decode(gen_ids, skip_special_tokens=True)
-                piece = full_text[len(prev_text) :]
-                if piece:
-                    prev_text = full_text
-                    yield piece, None
+            step_ids = mx.array([[tok_id]], dtype=mx.int32)
+            step_pos = mx.full((3, 1, 1), sess.next_pos, dtype=mx.int32)
+            sess.next_pos += 1
+            step_out = self.lm(step_ids, cache=sess.kv_cache, position_ids=step_pos)
+            tok_id = _sample(step_out.logits[:, -1, :])
 
-                step_ids = mx.array([[tok_id]], dtype=mx.int32)
-                step_pos = mx.full((3, 1, 1), sess.next_pos, dtype=mx.int32)
-                sess.next_pos += 1
-                step_out = self.lm(step_ids, cache=sess.kv_cache, position_ids=step_pos)
-                tok_id = _sample(step_out.logits[:, -1, :])
-
-            usage = {
-                "prompt_tokens": cached_before + added_tokens,
-                "completion_tokens": len(gen_ids),
-                "total_tokens": cached_before + added_tokens + len(gen_ids),
-                "prompt_tokens_details": {"cached_tokens": cached_before},
-            }
-            yield "", usage
+        if checkpoint.tokens <= self.cfg.max_kv_tokens:
+            sess.prompt = checkpoint
+            # A decoded string can hide a skipped special token or an unfinished
+            # byte sequence. Force a text replay when it cannot represent the KV tail.
+            exact = self.processor.tokenizer.encode(prev_text, add_special_tokens=False) == gen_ids
+            sess.reply = prev_text if exact else None
+        # Keep the last complete prompt within budget, even for a long next
+        # turn. Rewinding preserves the expensive image prefix on later requests.
+        if sess.cached_tokens > self.cfg.max_kv_tokens and not sess.rewind():
+            sess.reset(self.lm)
+        usage = {
+            "prompt_tokens": cached_before + added_tokens,
+            "completion_tokens": len(gen_ids),
+            "total_tokens": cached_before + added_tokens + len(gen_ids),
+            "prompt_tokens_details": {"cached_tokens": cached_before},
+        }
+        yield "", usage
 
 
 def create_mlx_vlm_app(
@@ -461,7 +592,24 @@ def create_mlx_vlm_app(
     """创建本地 OpenAI 兼容的 MLX-VLM HTTP 服务（支持增量 KV-cache、流式 SSE 与实时视频帧预灌入）。"""
     resolved_cfg = cfg or MLXVLMServerConfig(model=resolve_default_model_path())
     engine: VLMBackend = backend if backend is not None else MLXVLMBackend(resolved_cfg)
-    image_store: dict[str, Image.Image] = {}
+    image_store: ImageStore = {}
+    # The engine is single-writer. Do not build a FIFO of stale frames or
+    # let the last in-flight prefill repopulate a released session.
+    frame_io = asyncio.Lock()
+    if resolved_cfg.image_store_limit < 1:
+        raise ValueError("image_store_limit must be positive")
+
+    async def release(request: Request) -> JSONResponse:
+        sid = request.path_params["session_id"]
+        if request.headers.get("x-skydive-session-id") != sid:
+            return JSONResponse({"error": "session_mismatch"}, status_code=400)
+        async with frame_io:
+            for slot in list(image_store):
+                if slot[0] == sid:
+                    del image_store[slot]
+            if hasattr(engine, "release_session"):
+                await asyncio.to_thread(engine.release_session, sid)
+        return JSONResponse({"ok": True})
 
     async def health(_request: Request) -> JSONResponse:
         return JSONResponse({"ok": True, "model": engine.model_id, "backend": "mlx-vlm-incremental-kv"})
@@ -485,25 +633,38 @@ def create_mlx_vlm_app(
     async def stream_frame(request: Request) -> JSONResponse:
         """实时视频流帧预灌入端点：在主模型空闲间隙将变化帧提前写入常驻 KV-cache。"""
         body = await request.json()
-        session_id = str(body.get("session_id") or request.headers.get("x-skydive-session-id") or "default")
-        frame_seq = int(body.get("frame_seq") or 0)
+        header = request.headers.get("x-skydive-session-id")
+        session_id = str(body.get("session_id") or header or "default")
+        if header and session_id != header:
+            return JSONResponse({"error": "session_mismatch"}, status_code=400)
+        frame_seq = body.get("frame_seq", 0)
+        if type(frame_seq) is not int or frame_seq < 0:
+            return JSONResponse({"ok": False, "error": "invalid_frame_seq"}, status_code=400)
+        prefix = body.get("text_before_image", "")
+        if not isinstance(prefix, str):
+            return JSONResponse({"ok": False, "error": "invalid_text_prefix"}, status_code=400)
         url = str(body.get("image_url") or "")
         if not url.startswith("data:image/"):
             return JSONResponse({"ok": False, "error": "invalid_image_url"}, status_code=400)
-        _, _, b64 = url.partition(",")
-        raw = base64.b64decode(b64)
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
-        key = str(body.get("cache_key") or hashlib.sha256(url.encode("ascii")).hexdigest()[:24])
-        if len(image_store) >= resolved_cfg.image_store_limit and key not in image_store:
-            image_store.pop(next(iter(image_store)), None)
-        image_store[key] = img
-        res = await asyncio.to_thread(
-            engine.ingest_video_frame,
-            image=img,
-            image_key=key,
-            session_id=session_id,
-            frame_seq=frame_seq,
-        )
+        if frame_io.locked():
+            return JSONResponse({"ok": False, "reason": "model_busy"})
+        async with frame_io:
+            try:
+                # Never replace a chat alias with a rejected or out-of-order frame.
+                key, img = await asyncio.to_thread(_decode_image, {}, session_id, url, None)
+            except (ValueError, OSError, binascii.Error):
+                return JSONResponse({"ok": False, "error": "invalid_image_url"}, status_code=400)
+            res = await asyncio.to_thread(
+                engine.ingest_video_frame,
+                image=img,
+                image_key=key,
+                session_id=session_id,
+                frame_seq=frame_seq,
+                **({"text_before_image": prefix} if prefix else {}),
+            )
+            if res.get("ok"):
+                slot = (session_id, str(body.get("cache_key") or key))
+                _remember(image_store, slot, (key, img), resolved_cfg.image_store_limit)
         return JSONResponse(res)
 
     async def chat_completions(request: Request) -> JSONResponse | StreamingResponse:
@@ -514,16 +675,26 @@ def create_mlx_vlm_app(
         temperature = float(body.get("temperature") if body.get("temperature") is not None else 0.1)
         ct_kwargs = body.get("chat_template_kwargs") or {}
         enable_thinking = bool(ct_kwargs.get("enable_thinking", False))
-        session_id = request.headers.get("x-skydive-session-id") or "default"
+        header = request.headers.get("x-skydive-session-id")
+        session_id = str(body.get("session_id") or header or "default")
+        if header and session_id != header:
+            return JSONResponse({"error": "session_mismatch"}, status_code=400)
 
-        cleaned_msgs, images, image_keys, missing = extract_multimodal_messages(
-            raw_messages, image_store, store_limit=resolved_cfg.image_store_limit
-        )
+        try:
+            cleaned_msgs, images, image_keys, missing = extract_multimodal_messages(
+                raw_messages, image_store, session_id=session_id, store_limit=resolved_cfg.image_store_limit
+            )
+        except (ValueError, OSError, binascii.Error):
+            return JSONResponse({"error": "invalid_image_url"}, status_code=400)
         if missing:
             return JSONResponse({"error": "missing_cached_images", "missing_keys": missing}, status_code=409)
 
         req_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"
         created = int(time.time())
+
+        def finish_reason(usage: dict[str, Any]) -> str:
+            # A token limit may leave the final GUI command incomplete.
+            return "length" if usage.get("completion_tokens", 0) >= max_tokens else "stop"
 
         if not stream:
             def _run_sync() -> tuple[str, dict[str, Any]]:
@@ -554,7 +725,7 @@ def create_mlx_vlm_app(
                     {
                         "index": 0,
                         "message": {"role": "assistant", "content": content},
-                        "finish_reason": "stop",
+                        "finish_reason": finish_reason(final_usage),
                     }
                 ],
                 "usage": final_usage,
@@ -564,9 +735,12 @@ def create_mlx_vlm_app(
             loop = asyncio.get_running_loop()
             queue: asyncio.Queue[tuple[str, dict[str, Any] | None] | None | BaseException] = asyncio.Queue()
 
+            stopped = threading.Event()
+
             def _worker() -> None:
+                iterator = None
                 try:
-                    for item in engine.stream_chat(
+                    iterator = engine.stream_chat(
                         messages=cleaned_msgs,
                         images=images,
                         image_keys=image_keys,
@@ -574,43 +748,53 @@ def create_mlx_vlm_app(
                         temperature=temperature,
                         enable_thinking=enable_thinking,
                         session_id=session_id,
-                    ):
+                    )
+                    for item in iterator:
+                        if stopped.is_set():
+                            return
                         loop.call_soon_threadsafe(queue.put_nowait, item)
                 except BaseException as exc:  # pragma: no cover
-                    loop.call_soon_threadsafe(queue.put_nowait, exc)
+                    if not stopped.is_set():
+                        loop.call_soon_threadsafe(queue.put_nowait, exc)
                 finally:
-                    loop.call_soon_threadsafe(queue.put_nowait, None)
+                    if stopped.is_set() and hasattr(iterator, "close"):
+                        iterator.close()
+                    if not stopped.is_set():
+                        loop.call_soon_threadsafe(queue.put_nowait, None)
 
             threading.Thread(target=_worker, daemon=True).start()
-            while True:
-                item = await queue.get()
-                if item is None:
-                    yield "data: [DONE]\n\n"
-                    break
-                if isinstance(item, BaseException):
-                    yield f"data: {json.dumps({'error': {'message': str(item)}}, ensure_ascii=False)}\n\n"
-                    yield "data: [DONE]\n\n"
-                    break
-                piece, usage = item
-                if piece:
-                    ev = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": engine.model_id,
-                        "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
-                if usage:
-                    ev = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": engine.model_id,
-                        "choices": [],
-                        "usage": usage,
-                    }
-                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            try:
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        yield "data: [DONE]\n\n"
+                        break
+                    if isinstance(item, BaseException):
+                        yield f"data: {json.dumps({'error': {'message': str(item)}}, ensure_ascii=False)}\n\n"
+                        yield "data: [DONE]\n\n"
+                        break
+                    piece, usage = item
+                    if piece:
+                        ev = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": engine.model_id,
+                            "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    if usage:
+                        ev = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": engine.model_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason(usage)}],
+                            "usage": usage,
+                        }
+                        yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            finally:
+                stopped.set()
 
         return StreamingResponse(_sse_stream(), media_type="text/event-stream")
 
@@ -618,6 +802,7 @@ def create_mlx_vlm_app(
         routes=[
             Route("/health", health, methods=["GET"]),
             Route("/_dedup_health", dedup_health, methods=["GET"]),
+            Route("/_dedup_session/{session_id}", release, methods=["DELETE"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/stream/frame", stream_frame, methods=["POST"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),

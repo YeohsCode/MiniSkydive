@@ -1,4 +1,6 @@
 import asyncio
+import io
+import json
 import sys
 import time
 from pathlib import Path
@@ -161,3 +163,198 @@ def test_pinned_session_initializes_before_runtime_is_available(tmp_path, monkey
     session = skydive_session.SkydiveAppSession(Mock(), base)
     assert "replace_text X Y" in session.runtime.memory.system_prompt
     assert session.window_target.display == 2
+
+
+def test_missing_app_and_device_frame_never_supply_preview_for_real_input():
+    session = Mock()
+    cfg = AppConfig()
+    cfg.agent.dry_run = False
+    session.runtime.cfg = cfg
+    session.latest_app_frame = None
+    session._resolved_target.return_value = "android"
+    session._capture_local_target.side_effect = RuntimeError("no device")
+    assert skydive_session.SkydiveAppSession._provide_latest_frame(session, 10) is None
+    cfg.agent.dry_run = True
+    assert skydive_session.SkydiveAppSession._provide_latest_frame(session, 11).seq == 11
+
+
+def test_ax_click_cannot_be_acknowledged_by_an_unsupported_wire(desktop):
+    session, executor = desktop
+    result = asyncio.run(executor.execute(parse_action_line('click_ax "Create"'), session.latest_app_frame))
+    assert not result.ok and result.error == "unsupported_wire_action:click_ax"
+    session.request_cmd.assert_not_awaited()
+
+
+@pytest.fixture
+def ax_tree(monkeypatch):
+    from collections import UserList
+
+    from skydive_agent.actions import desktop_facts as facts
+
+    nodes = {"window": {"AXRole": "AXWindow", "AXChildren": UserList()}}
+    front = ["window"]
+    press = Mock(return_value=0)
+    monkeypatch.setattr(facts.sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "ApplicationServices", SimpleNamespace(AXUIElementPerformAction=press))
+    monkeypatch.setattr(facts, "_ax_attr", lambda el, key: nodes[el].get(key))
+    monkeypatch.setattr(facts, "_ax_roots_for_frontmost", lambda: list(front))
+
+    def add(name, enabled=1):
+        key = len(nodes)
+        nodes[key] = {"AXTitle": name, "AXRole": "AXButton", "AXEnabled": enabled}
+        nodes["window"]["AXChildren"].append(key)
+
+    return facts, add, press
+
+
+def test_ax_click_requires_unique_enabled_exact_label(ax_tree):
+    facts, add, press = ax_tree
+    add("Don't Save")
+    add("Save As")
+    add("Save", 0)
+    assert not facts.click_ax_control("Save")[0]
+    add("Save")
+    assert facts.visible_ax_controls() == ["Don't Save", "Save As", "Save"]
+    assert facts.click_ax_control("Save") == (True, "ax_press:Save")
+    press.assert_called_once_with(4, "AXPress")
+    add("SAVE")
+    assert not facts.click_ax_control("Save")[0]
+    assert facts.visible_ax_controls() == ["Don't Save", "Save As"]
+    press.assert_called_once()
+
+
+def test_ax_press_failure_is_never_retried_as_a_global_click(ax_tree):
+    facts, add, press = ax_tree
+    add("Create")
+    press.return_value = -25204
+    assert not facts.click_ax_control("Create")[0]
+    press.assert_called_once()
+
+
+def test_ax_refuses_incomplete_or_changed_window(ax_tree, monkeypatch):
+    facts, add, press = ax_tree
+    add("Create")
+    with monkeypatch.context() as m:
+        m.setattr(facts, "_ax_roots_for_frontmost", Mock(side_effect=[["window"], ["new window"]]))
+        assert facts.click_ax_control("Create") == (False, "ax_target_changed")
+    for index in range(355):
+        add(str(index))
+    assert facts.click_ax_control("Create") == (False, "ax_scan_incomplete")
+    assert not facts.visible_ax_controls()
+    press.assert_not_called()
+
+
+def test_quartz_chords_release_modifiers_before_next_input(monkeypatch):
+    from skydive_agent.actions.executor import MacOSExecutor
+
+    events = []
+    fake = SimpleNamespace(
+        CGEventCreateKeyboardEvent=lambda _, key, down: SimpleNamespace(key=key, down=down, flags="inherited"),
+        CGEventSetFlags=lambda event, flags: setattr(event, "flags", flags),
+        CGEventPost=lambda _, event: events.append((event.key, event.down, event.flags)),
+        CGEventSetIntegerValueField=Mock(), CGEventKeyboardSetUnicodeString=Mock(),
+        kCGEventFlagMaskCommand=1, kCGEventFlagMaskControl=2, kCGEventFlagMaskAlternate=4,
+        kCGEventFlagMaskShift=8, kCGEventSourceUserData=0, kCGHIDEventTap=0,
+    )
+    monkeypatch.setitem(sys.modules, "Quartz", fake)
+    executor = MacOSExecutor()
+    for chord in (["cmd"], ["a", "b"], ["cmd", "left", "enter"]):
+        with pytest.raises(ValueError, match="exactly one"):
+            executor._press_keys_sync(chord)
+    with monkeypatch.context() as m:
+        m.setattr(fake, "CGEventCreateKeyboardEvent", Mock(side_effect=[object(), None]))
+        with pytest.raises(RuntimeError, match="key pair"):
+            executor._press_keys_sync(["cmd", "left"])
+    assert not events
+    executor._press_keys_sync(["cmd", "shift", "left"])
+    executor._type_text_sync("X")
+    executor._press_keys_sync(["enter"])
+    assert events == [(123, True, 9), (123, False, 0), (0, True, 0), (0, False, 0),
+                      (36, True, 0), (36, False, 0)]
+
+
+def test_malformed_chord_cannot_turn_into_a_different_shortcut():
+    for text in ("press +", "hotkey cmd++left", "press cmd+", "press enter please", "press +x"):
+        assert parse_action_line(text) is None
+    assert parse_action_line("hotkey cmd + shift + left").args["keys"] == ["cmd", "shift", "left"]
+
+
+def test_video_peek_never_captures_an_unconfirmed_display(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKYDIVE_DESKTOP_TRIAL", "1")
+    monkeypatch.setenv("SKYDIVE_CAPTURE_DISPLAY_ID", "2")
+    monkeypatch.setattr(skydive_session.sys, "platform", "darwin")
+    cfg = AppConfig()
+    cfg.context.runs_dir = tmp_path
+    cfg.agent.device_target = "macos"
+    cfg.vad.backend = "energy"
+    base = SimpleNamespace(cfg=cfg, llm=object(), asr=object())
+    session = skydive_session.SkydiveAppSession(Mock(), base)
+    session._capture_local_target = Mock(side_effect=AssertionError("captured a different desktop"))
+    session.live_on = True
+    session.display_id = 2
+    assert session._peek_video_frame() is None
+    assert session._provide_latest_frame(1) is None
+    session.latest_app_frame = ScreenFrame(b"frame", 1280, 720, seq=8)
+    session._confirmed_display_seq = 7
+    assert session._peek_video_frame() is None
+    assert session._provide_latest_frame(2) is None
+    session._confirmed_display_seq = 8
+    assert session._peek_video_frame() is session.latest_app_frame
+    assert session._provide_latest_frame(3).jpeg_bytes == b"frame"
+    session.display_id = 1
+    assert session._peek_video_frame() is None
+    assert session._provide_latest_frame(4) is None
+    session.display_id = 2
+    session.live_on = False
+    assert session._peek_video_frame() is None
+    session._capture_local_target.assert_not_called()
+
+
+def test_pending_late_and_wrong_display_frames_cannot_feed_the_runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKYDIVE_DESKTOP_TRIAL", "1")
+    monkeypatch.setenv("SKYDIVE_CAPTURE_DISPLAY_ID", "2")
+    monkeypatch.setattr(skydive_session.sys, "platform", "darwin")
+    cfg = AppConfig()
+    cfg.context.runs_dir = tmp_path
+    cfg.agent.device_target = "macos"
+    cfg.vad.backend = "energy"
+    session = skydive_session.SkydiveAppSession(Mock(), SimpleNamespace(cfg=cfg, llm=object(), asr=object()))
+    session.live_on = True
+    session._maybe_trigger_screen_watch = AsyncMock()
+    jpeg = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(jpeg, "JPEG")
+
+    async def image(number):
+        packet = skydive_session.MEDIA_HEADER.pack(1, time.time(), number)
+        await session.handle_binary(packet + jpeg.getvalue())
+        assert not session._frame_ready.is_set()
+        assert session.latest_app_frame is None and session._peek_video_frame() is None
+
+    async def result(seq, **data):
+        future = asyncio.get_running_loop().create_future()
+        session._fresh_frame_futures["q"] = future
+        data.update(seq=seq, request_id="q", ok=True)
+        await session.handle_json(json.dumps(dict(type="media.frame.result", data=data)))
+        return future.result()
+
+    async def run():
+        await image(1)
+        assert await result(1) is None
+        await image(2)
+        assert await result(2, display=1) is None
+        await image(3)
+        await image(4)
+        assert await result(3, display=2) is None
+        assert session.latest_app_frame is None
+        await session.handle_json(json.dumps(dict(type="media.frame.meta", data=dict(display=2))))
+        session._maybe_trigger_screen_watch.assert_not_awaited()
+        assert session.latest_app_frame is None
+        await session.handle_json(json.dumps(dict(type="media.frame.meta", data=dict(seq=4, display=2))))
+        session._maybe_trigger_screen_watch.assert_awaited_once()
+        assert session._frame_ready.is_set() and session.latest_app_frame.seq == 4
+        assert await result(4, display=2) is session._peek_video_frame()
+        await image(5)
+        assert await result(5, display=2) is session.latest_app_frame
+        assert session._peek_video_frame().seq == 5
+
+    asyncio.run(run())

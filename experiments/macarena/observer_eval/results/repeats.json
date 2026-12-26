@@ -1,0 +1,114 @@
+{
+  "main1": {
+    "episodes": 36,
+    "repeated": [
+      {
+        "series": "main1",
+        "run": "A-N2",
+        "sequences": [
+          {
+            "verb": "type",
+            "consecutive": 2,
+            "zero_change": 0,
+            "across_review": false
+          }
+        ]
+      },
+      {
+        "series": "main1",
+        "run": "B-N2",
+        "sequences": [
+          {
+            "verb": "type",
+            "consecutive": 2,
+            "zero_change": 1,
+            "across_review": false
+          }
+        ]
+      },
+      {
+        "series": "main1",
+        "run": "B-W4",
+        "sequences": [
+          {
+            "verb": "click",
+            "consecutive": 2,
+            "zero_change": 0,
+            "across_review": false
+          }
+        ]
+      }
+    ]
+  },
+  "cross2": {
+    "episodes": 24,
+    "repeated": []
+  },
+  "cross3": {
+    "episodes": 24,
+    "repeated": [
+      {
+        "series": "cross3",
+        "run": "A-W4",
+        "sequences": [
+          {
+            "verb": "click",
+            "consecutive": 2,
+            "zero_change": 0,
+            "across_review": false
+          }
+        ]
+      }
+    ]
+  },
+  "offline-partial": {
+    "episodes": 4,
+    "repeated": [
+      {
+        "series": "offline-partial",
+        "run": "L-N1",
+        "sequences": [
+          {
+            "verb": "click",
+            "consecutive": 7,
+            "zero_change": 7,
+            "across_review": true
+          }
+        ]
+      },
+      {
+        "series": "offline-partial",
+        "run": "R-N1",
+        "sequences": [
+          {
+            "verb": "click",
+            "consecutive": 21,
+            "zero_change": 20,
+            "across_review": true
+          }
+        ]
+      }
+    ]
+  },
+  "legacy_local_slides": [
+    {
+      "run": "local_qwen3vl4b_ppt_20261225_082146",
+      "failed_ax": 5,
+      "sequences": [],
+      "sha256": "4257eb9b662125543166c3ef492a9d6dd024db762454836fe1db1fc8a0b65a63"
+    },
+    {
+      "run": "local_qwen3vl4b_streamkv_ppt_20261225_082923",
+      "failed_ax": 7,
+      "sequences": [
+        {
+          "same_failed_target": 6,
+          "reason": "ax_control_not_found",
+          "first": 13.837,
+          "last": 55.857
+        }
+      ],
+      "sha256": "cd9b891389847b62f6d0ec141e68bbe781462423fe7525888790b92f756a7859"
+    }
+  ]
+}

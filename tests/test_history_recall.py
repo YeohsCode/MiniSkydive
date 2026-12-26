@@ -206,6 +206,58 @@ def test_slow_model_end_to_end_recall_and_bash_preserves_kv_prefix(tmp_path: Pat
     assert "exit_code=0" in str(bash_user_msg["content"])
 
 
+def test_recall_keeps_live_basis_last_and_skips_repeated_result(tmp_path: Path) -> None:
+    cfg = AppConfig()
+    cfg.agent.dry_run = True
+    cfg.agent.auto_capture_screen = False
+    cfg.agent.reflect_mode = "always"
+    cfg.agent.fast_burst_max_steps = 1
+    cfg.agent.slow_max_tool_rounds = 4
+    cfg.agent.allow_slow_bash = False
+    old = ScreenFrame(_jpeg((12, 220, 37)), 320, 180, seq=73, ts=datetime.now().timestamp() - 60)
+    live = _jpeg((143, 87, 198))
+    store = HistoryStore(tmp_path, session_id="recall-basis")
+    store.save_frame(old, label="archive")
+
+    class Reader(_RecallAndBashSlowLLM):
+        async def stream_fast_action(self, messages):
+            self.fast_calls += 1
+            if self.fast_calls > 1:
+                self.next_messages = list(messages)
+                yield 'done "checked"\n'
+            else:
+                yield 'press tab\n'
+
+        async def reflect_low_thinking(self, messages):
+            self.reflect_calls.append(list(messages))
+            finished = self.fast_calls > 1
+            return LLMCallResult(content=json.dumps({
+                "task_completed": finished, "should_continue": not finished,
+                "next_action_plan": "" if finished else "recall_history seq 73-73",
+            }))
+
+    def urls(messages):
+        return [p["image_url"]["url"] for m in messages if isinstance(m["content"], list)
+                for p in m["content"] if p["type"] == "image_url"]
+
+    reader = Reader()
+    def frame(seq):
+        return ScreenFrame(live, 320, 180, seq=seq)
+
+    rt = SkyDiveRuntime(cfg, llm=reader, asr=MockASR(), history=store,
+                        frame_provider=frame, fresh_frame_provider=frame)
+    events = []
+    rt.on_event(lambda event: events.append(event.type))
+    result = asyncio.run(rt.submit_text("Compare the current selection with the earlier one", wait=True))
+    assert result["status"] == "completed"
+    assert events.count("history.recalled") == events.count("history.recall_skipped") == 1
+    assert len(reader.reflect_calls) == 3
+    assert "run_bash" not in str(reader.reflect_calls[0][-1])
+    current = frame(1).data_url()
+    assert urls(reader.reflect_calls[1][-1:]) == [old.data_url(), current]
+    assert urls(reader.next_messages)[-1] == current
+
+
 def test_fast_escalate_hands_project_inspection_directly_to_slow_bash(tmp_path: Path) -> None:
     """When fast model emits `escalate` (no GUI clicks), `reflect_mode=smart` MUST invoke slow bash."""
     (tmp_path / "demo_file.py").write_text("class DemoWidget:\n    pass\n", encoding="utf-8")

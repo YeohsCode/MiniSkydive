@@ -7,6 +7,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
@@ -15,6 +16,7 @@ from PIL import Image
 
 from ..types import ActionCommand, ActionResult, ScreenFrame
 from .esc_monitor import SYNTHETIC_EVENT_TAG
+from .unicode_input import type_unicode
 
 # Common Chinese/English macOS application aliases -> macOS .app bundle names
 APP_ALIASES: dict[str, str] = {
@@ -233,6 +235,8 @@ class CallbackExecutor:
 class MacOSExecutor:
     """Real macOS Quartz + NSWorkspace computer-use executor."""
 
+    supports_ax_click = sys.platform == "darwin"
+
     def __init__(self, *, app_open_wait_ms: int = 120, coord_space: str = "pixel") -> None:
         self.app_open_wait_ms = app_open_wait_ms
         self.coord_space = coord_space
@@ -273,7 +277,10 @@ class MacOSExecutor:
                     "Enable your Terminal/Python in System Settings -> Privacy & Security -> Accessibility."
                 )
 
-            await asyncio.to_thread(self._exec_quartz_sync, verb, cmd.args, frame)
+            if verb == "type":
+                await self._type_text(str(cmd.args.get("text", "")))
+            else:
+                await asyncio.to_thread(self._exec_quartz_sync, verb, cmd.args, frame)
             return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0, simulated=False)
         except Exception as exc:
             return ActionResult(
@@ -489,13 +496,6 @@ class MacOSExecutor:
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
             return
 
-        if verb == "type":
-            text = str(args.get("text", ""))
-            if not text:
-                return
-            self._type_text_sync(text)
-            return
-
         if verb == "click_ax":
             from .desktop_facts import click_ax_control
 
@@ -514,40 +514,20 @@ class MacOSExecutor:
 
         raise ValueError(f"unsupported action verb: {verb!r}")
 
-    def _type_text_sync(self, text: str) -> None:
-        import Quartz
+    async def _type_text(self, text: str) -> None:
+        # Cancelling an asyncio task does not stop its worker thread. Prevent a
+        # later chunk from reaching a different field after an interruption.
+        stop = threading.Event()
+        worker = asyncio.create_task(asyncio.to_thread(self._type_text_sync, text, stop.is_set))
+        try:
+            await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            stop.set()
+            await asyncio.gather(worker, return_exceptions=True)
+            raise
 
-        # For non-ASCII (Chinese/emoji) or multi-line text, clipboard paste + restore is universally reliable
-        if (not text.isascii()) or ("\n" in text) or len(text) > 48:
-            old_clip: bytes | None = None
-            try:
-                old_clip = subprocess.check_output(["pbpaste"], timeout=1.5)
-            except Exception:
-                old_clip = None
-            try:
-                subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, timeout=2.0)
-                time.sleep(0.03)
-                self._press_keys_sync(["cmd", "v"])
-                time.sleep(0.08)
-            finally:
-                if old_clip is not None:
-                    try:
-                        subprocess.run(["pbcopy"], input=old_clip, check=False, timeout=1.5)
-                    except Exception:
-                        pass
-            return
-
-        # Fast direct Unicode injection for short ASCII strings
-        for ch in text:
-            down = Quartz.CGEventCreateKeyboardEvent(None, 0, True)
-            Quartz.CGEventSetIntegerValueField(down, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
-            Quartz.CGEventKeyboardSetUnicodeString(down, len(ch), ch)
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
-            up = Quartz.CGEventCreateKeyboardEvent(None, 0, False)
-            Quartz.CGEventSetIntegerValueField(up, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
-            Quartz.CGEventKeyboardSetUnicodeString(up, len(ch), ch)
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
-            time.sleep(0.008)
+    def _type_text_sync(self, text: str, cancelled: Callable[[], bool] | None = None) -> None:
+        type_unicode(text, SYNTHETIC_EVENT_TAG, cancelled=cancelled)
 
     def _press_keys_sync(self, keys: list[str]) -> None:
         import Quartz
@@ -567,24 +547,28 @@ class MacOSExecutor:
             else:
                 main_keys.append(k)
 
-        if not main_keys:
-            return
-        key = main_keys[-1]
+        if len(main_keys) != 1:
+            raise ValueError("A macOS key chord requires exactly one non-modifier key")
+        key = main_keys[0]
         keycode = MAC_KEYCODES.get(key)
         if keycode is None:
             raise ValueError(f"unsupported macOS key name: {key!r}")
 
         down = Quartz.CGEventCreateKeyboardEvent(None, keycode, True)
-        Quartz.CGEventSetIntegerValueField(down, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
-        if flags:
-            Quartz.CGEventSetFlags(down, flags)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
-        time.sleep(0.02)
         up = Quartz.CGEventCreateKeyboardEvent(None, keycode, False)
+        if down is None or up is None:
+            raise RuntimeError("Could not create a macOS key pair")
+        Quartz.CGEventSetIntegerValueField(down, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
+        Quartz.CGEventSetFlags(down, flags)
         Quartz.CGEventSetIntegerValueField(up, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
-        if flags:
-            Quartz.CGEventSetFlags(up, flags)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+        # A synthetic chord ends here. Carrying Shift/Fn into the key-up
+        # changes the meaning of the next paste, shortcut or pointer event.
+        Quartz.CGEventSetFlags(up, 0)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+        try:
+            time.sleep(0.02)
+        finally:
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
 
 
 def _catmull_rom_smooth(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:

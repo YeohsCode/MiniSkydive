@@ -38,6 +38,28 @@ def _ensure_loopback_no_proxy() -> None:
             os.environ[key] = ",".join(items)
 
 
+def _review_message(data: dict[str, Any], *, allow_reasoning_limit: bool = False) -> dict[str, Any]:
+    """Never accept a truncated or filtered completion as an action verdict."""
+    if not isinstance(data, dict) or data.get("error") is not None:
+        raise RuntimeError("Reflection LLM response error")
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError("Missing reflection LLM choice")
+    choice = choices[0]
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise RuntimeError("Missing reflection LLM message")
+    reason = choice.get("finish_reason")
+    # A reasoning-only length stop can still use the existing JSON rescue
+    # request. Any partial verdict, including syntactically valid JSON, cannot.
+    if reason == "length" and allow_reasoning_limit and not (message.get("content") or "").strip():
+        if message.get("reasoning_content") or message.get("reasoning"):
+            return message
+    if reason not in (None, "stop", "end_turn"):
+        raise RuntimeError("Incomplete reflection LLM output")
+    return message
+
+
 @dataclass
 class LLMCallResult:
     content: str
@@ -268,17 +290,21 @@ class UnifiedDualModeLLM:
                         body = (await resp.aread()).decode("utf-8", errors="replace")[:300]
                         raise RuntimeError(f"Fast action LLM HTTP {resp.status_code}: {body}")
                     self._uploaded_img_keys.update(newly_sent)
+                    complete = False
                     async for line in resp.aiter_lines():
                         if not line or not line.startswith("data:"):
                             continue
                         data_str = line[5:].strip()
+                        if not data_str:
+                            continue
                         if data_str == "[DONE]":
+                            complete = True
                             break
                         try:
                             ev = json.loads(data_str)
-                        except json.JSONDecodeError:
-                            continue
-                        if ev.get("error") is not None:
+                        except json.JSONDecodeError as exc:
+                            raise RuntimeError("Malformed fast action LLM stream") from exc
+                        if not isinstance(ev, dict) or ev.get("error") is not None:
                             # Normal stream completion would flush a potentially truncated action.
                             raise RuntimeError("Fast action LLM stream error")
                         if isinstance(ev.get("usage"), dict):
@@ -286,6 +312,11 @@ class UnifiedDualModeLLM:
                         choices = ev.get("choices") or []
                         if not choices:
                             continue
+                        reason = choices[0].get("finish_reason")
+                        if reason:
+                            if reason not in {"stop", "end_turn"}:
+                                raise RuntimeError("Incomplete fast action LLM output")
+                            complete = True
                         delta = choices[0].get("delta") or {}
                         content = delta.get("content")
                         if content:
@@ -293,6 +324,10 @@ class UnifiedDualModeLLM:
                                 self.last_ttft_ms = (time.perf_counter() - t0) * 1000.0
                             yielded_any = True
                             yield content
+                    # A clean TCP close can still truncate the final command. Let
+                    # the runtime discard its line buffer instead of dispatching it.
+                    if not complete:
+                        raise RuntimeError("Incomplete fast action LLM stream")
                     break
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.ReadTimeout) as exc:
                 if not yielded_any and self._activate_fallback(type(exc).__name__):
@@ -342,12 +377,11 @@ class UnifiedDualModeLLM:
         if resp.status_code >= 400:
             raise RuntimeError(f"Reflection LLM HTTP {resp.status_code}: {resp.text[:300]}")
         data = resp.json()
+        msg = _review_message(data, allow_reasoning_limit=True)
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
         self.last_usage = usage
-        choices = data.get("choices") or []
-        msg = choices[0].get("message") if choices else {}
-        content = (msg.get("content") or "").strip() if isinstance(msg, dict) else ""
-        reasoning = (msg.get("reasoning_content") or msg.get("reasoning") or "").strip() if isinstance(msg, dict) else ""
+        content = (msg.get("content") or "").strip()
+        reasoning = (msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
         if not content:
             # Reasoning hit reflect_max_tokens inside <think>; rescue strict JSON immediately with thinking disabled.
             rescue_msgs = list(wire_msgs) + [
@@ -366,10 +400,9 @@ class UnifiedDualModeLLM:
             rescue_payload["max_tokens"] = 512
             rescue_payload["response_format"] = {"type": "json_object"}
             r2 = await self._client.post(self._endpoint(), headers=self._headers(), json=rescue_payload)
-            if r2.status_code < 400:
-                c2 = r2.json().get("choices") or []
-                m2 = c2[0].get("message") if c2 else {}
-                content = (m2.get("content") or "").strip() if isinstance(m2, dict) else ""
+            if r2.status_code >= 400:
+                raise RuntimeError(f"Reflection rescue HTTP {r2.status_code}")
+            content = (_review_message(r2.json()).get("content") or "").strip()
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return LLMCallResult(
             content=content,

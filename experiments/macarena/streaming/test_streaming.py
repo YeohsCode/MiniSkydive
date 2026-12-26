@@ -102,6 +102,38 @@ class StreamingProtocolTest(unittest.TestCase):
         self.assertTrue(self.sched.mark_verified("c1", 1_900_000_000))
         self.assertEqual(cand.state, CandidateState.VERIFIED)
 
+    def test_candidate_may_not_disable_the_modal_check(self):
+        self._register(precondition={"app_frontmost": "Safari", "require_no_modal": False})
+        self.sched.record_parent_result("a1", ok=True, done_frame=12, now_ns=1_300_000_000)
+        state = RealStateSnapshot(
+            frame=15, observed_ns=1_600_000_000, intent_version=1, modal_visible=True,
+            app_frontmost="Safari", window_title="Start Page", focus_role="AXTextField",
+        )
+        result = self.sched.try_dispatch(state, self._dispatch_cb, state.observed_ns)
+        self.assertEqual(result.reason, "modal_intercepted")
+        self.assertEqual(self.dispatched, [])
+
+    def test_replacement_is_not_a_cancel_after_dispatch(self):
+        first = self._register()
+        self.sched.record_parent_result("a1", ok=True, done_frame=12, now_ns=1_300_000_000)
+        state = RealStateSnapshot(
+            frame=15, observed_ns=1_600_000_000, intent_version=1,
+            app_frontmost="Safari", window_title="Start Page", focus_role="AXTextField",
+        )
+        result = self.sched.try_dispatch(state, self._dispatch_cb, state.observed_ns)
+        self.assertEqual(result.decision, "dispatch")
+        second = self._register(candidate_id="c2", now_ns=1_700_000_000)
+        self.assertIs(self.sched.current, second)
+        self.assertEqual(first.state, CandidateState.DISPATCHED)
+        self.assertNotIn("candidate_cancel_after_dispatch", [kind for kind, _ in self.events])
+
+    def test_interrupt_after_dispatch_records_the_unretractable_input(self):
+        first = self._register()
+        first.state = CandidateState.DISPATCHED
+        self.sched.bump_intent("user_correction", 1_800_000_000)
+        self.assertEqual(first.state, CandidateState.DISPATCHED)
+        self.assertIn("candidate_cancel_after_dispatch", [kind for kind, _ in self.events])
+
     def test_user_interrupt_cancels_and_ignores_late_activation(self):
         cand = self._register()
         self.sched.bump_intent("user_correction", 1_200_000_000)

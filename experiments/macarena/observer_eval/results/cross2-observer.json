@@ -1,0 +1,180 @@
+{
+  "series": "cross2",
+  "commits": 1903,
+  "ms": {
+    "seal": {
+      "p50": 260.7,
+      "p95": 275.9
+    },
+    "arrival": {
+      "p50": 543.9,
+      "p95": 1176.9
+    },
+    "queue": {
+      "p50": 0.2,
+      "p95": 404.5
+    },
+    "encode": {
+      "p50": 54.1,
+      "p95": 75.9
+    },
+    "comparison": {
+      "p50": 2.8,
+      "p95": 286.6
+    },
+    "commit": {
+      "p50": 137.1,
+      "p95": 157.9
+    },
+    "update": {
+      "p50": 281.2,
+      "p95": 524.3
+    }
+  },
+  "at_request": {
+    "no_prior_attachment": 12,
+    "possible_before_pixel_check": 19,
+    "no_refresh_in_interval": 18,
+    "no_new_view": 12,
+    "refresh_expired": 14
+  },
+  "by_task": {
+    "N1": {
+      "windows": [
+        "no_prior_attachment",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "N2": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "N3": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "refresh_expired",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "N4": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "refresh_expired",
+        "no_refresh_in_interval",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "W1": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": [
+        3
+      ]
+    },
+    "W2": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "W3": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "no_refresh_in_interval",
+        "no_refresh_in_interval",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "W4": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "refresh_expired",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "refresh_expired",
+        "refresh_expired",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X1": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X2": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X3": {
+      "windows": [
+        "no_prior_attachment",
+        "refresh_expired",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "refresh_expired",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    },
+    "X4": {
+      "windows": [
+        "no_prior_attachment",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_refresh_in_interval",
+        "possible_before_pixel_check",
+        "no_new_view"
+      ],
+      "hints": []
+    }
+  }
+}

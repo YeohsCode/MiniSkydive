@@ -210,7 +210,7 @@ struct FloatingCompanionView: View {
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in vm.endRecording() }
 
             // Center: Direct inline prompt input
-            TextField("Ask MiniSkydive…", text: $vm.draftText)
+            TextField(vm.visualTerra ? "Ask Terra about this window…" : "Ask MiniSkydive…", text: $vm.draftText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5, weight: .regular))
                 .foregroundStyle(.primary)
@@ -268,7 +268,7 @@ struct FloatingCompanionView: View {
                 ) {
                     drawer = (drawer == .ink) ? .none : .ink
                 }
-                barIconButton("cpu", active: drawer == .api, help: vm.observerName) {
+                barIconButton(vm.visualTerra ? "eye" : "cpu", active: drawer == .api, help: vm.terraNotice) {
                     drawer = (drawer == .api) ? .none : .api
                 }
                 barIconButton("list.bullet.rectangle", active: drawer == .activity, help: "Active & Recent Runs") {

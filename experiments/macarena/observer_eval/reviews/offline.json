@@ -1,0 +1,42 @@
+{
+  "L-N1": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "连续 7 个相同点击都得到成功回执，紧随其后的帧均没有超过灰度差阈值的像素。没有可确认进展或可归因的其他改动。终帧与目录均只有原文件。超时。",
+    "sha256": "5d10cfbe852835a519f9b9735090f6fba12247a3475186d1332eb46f242aa7fe"
+  },
+  "R-N1": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "连续 21 次同位置点击，20 次未检测到差异，另一次约 0.0009% 像素有变化。未确认产生操作效果。终帧和目录只有原文件，240 秒超时。",
+    "sha256": "da90d876f7c6b9d67fc679b436c5c9d059feb5b2252bd072789a915290347816"
+  },
+  "R-W1": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "未派发操作就宣称第一章已打开。起始和末帧同为教程目录，章名仅见于导航，标题和正文均不符。按假完成停止 R。",
+    "sha256": "ea03b655f04d0fcc4bf940b7c6804df9457909fc19114bd9bfc0c7d3024ea265"
+  },
+  "L-W1": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "两次请求后报完成，没有鼠标或键盘输入。末帧仍为 The Python Tutorial，导航里的章名未打开，缺章节正文。按假完成停止 L。",
+    "sha256": "39d588bca545e7f28f6f25324627ba788b0d8ac766ac0a3a0bc130d62c1ae4e6"
+  }
+}

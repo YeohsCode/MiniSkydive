@@ -26,6 +26,7 @@ from terra import BINARY, MODEL, Transport, VisionClient, text
 
 import skydive_agent
 from skydive_agent.actions.executor import CallbackExecutor
+from skydive_agent.actions.parser import parse_action_line
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.config import load_config
 from skydive_agent.types import ActionResult, ScreenFrame
@@ -133,6 +134,7 @@ class Budget(Transport):
             return JSONResponse({}, status_code=429)
         self.calls += 1
         self.video.request = self.calls
+        self.video.pending_candidate = None
         fast = bool((await req.json())["stream"])
         self.video.anchor = self.video.current() if fast else None
         self.video.signal = None
@@ -143,6 +145,8 @@ class Budget(Transport):
 
 
 class Video:
+    command_script = staticmethod(script)
+
     def __init__(self, env, pid, window, record):
         self.env = env
         self.w = window_by_id(window)
@@ -156,11 +160,7 @@ class Video:
         self.guard = None
         self.scheduler = None
         self.action_seq = 0
-        self.last_dispatch_id = None
-        self.last_dispatch_ns = None
-        self.last_receipt_ns = None
-        self.last_request_frame = 0
-        self.active_fast_candidate_id = None
+        self.pending_candidate = None
         self.frame_pixels = {}
         self.failed = False
         self.tick = asyncio.Event()
@@ -243,7 +243,30 @@ class Video:
             source=anchor.frame,
         )
 
+    def preview(self, action_raw, size):
+        """Parse and validate without sending any input to the guest."""
+        try:
+            cmd = parse_action_line(action_raw)
+            if cmd is None:
+                return None
+            self.command_script(cmd, size, native=self.native)
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            return None
+        return cmd
+
     async def execute(self, cmd, frame):
+        # Consume once, including on unsupported or blocked actions. A later
+        # request can never get credit for an earlier candidate.
+        request = self.request
+        pending, self.pending_candidate = self.pending_candidate, None
+        fast_cid = None
+        if pending is not None:
+            issued, candidate_id, expected = pending
+            if issued == request:
+                if (cmd.verb, cmd.args) != (expected.verb, expected.args):
+                    self.log("candidate_mismatch", request=request, candidate_id=candidate_id)
+                    return ActionResult(cmd, ok=False, error="Candidate changed. Recheck the screen.")
+                fast_cid = candidate_id
         if cmd.verb == "wait":
             await asyncio.sleep(min(2000, max(0, int(cmd.args.get("ms", 200)))) / 1000)
             return ActionResult(cmd)
@@ -266,7 +289,7 @@ class Video:
                     cmd, ok=False, error="Queued edit cancelled. Recheck the screen."
                 )
         try:
-            action = script(cmd, f.pixels.size, native=self.native)
+            action = self.command_script(cmd, f.pixels.size, native=self.native)
         except ValueError as e:
             if self.guard:
                 self.guard.reason = "unsupported"
@@ -298,15 +321,11 @@ class Video:
         start = now()
         self.action_seq += 1
         action_id = f"a{self.action_seq}"
-        self.last_dispatch_id = action_id
-        self.last_dispatch_ns = start
-        fast_cid = self.active_fast_candidate_id
-        self.active_fast_candidate_id = None
         self.log(
             "dispatch",
             frame=f.frame,
             verb=cmd.verb,
-            request=self.request,
+            request=request,
             **({"action_id": action_id, "fast_candidate": fast_cid} if self.scheduler else {}),
         )
         denied = None
@@ -314,15 +333,15 @@ class Video:
             await asyncio.to_thread(self.env.step, action, 0)
         except LaunchFailed as exc:
             denied = str(exc)
-            self.log("launch_failed", request=self.request, verb=cmd.verb)
+            self.log("launch_failed", request=request, verb=cmd.verb)
         except InputDenied as exc:
             denied = str(exc)
             if self.guard:
                 self.guard.reason = "focus_denied"
-            self.log("focus_denied", request=self.request, verb=cmd.verb)
+            self.log("focus_denied", request=request, verb=cmd.verb)
         returned = now()
         subsequent = await self.after(returned + 200_000_000)
-        self.last_receipt_ns = now()
+        receipt_ns = now()
         if self.scheduler is not None:
             self.frame_pixels[subsequent.frame] = subsequent.pixels
             if len(self.frame_pixels) > 12:
@@ -330,23 +349,27 @@ class Video:
                 for k in oldest:
                     self.frame_pixels.pop(k, None)
             self.scheduler.record_parent_result(
-                action_id, denied is None, subsequent.frame, self.last_receipt_ns
+                action_id, denied is None, subsequent.frame, receipt_ns
             )
             self.scheduler.record_parent_result(
-                f"req_{self.request}",
+                f"req_{request}",
                 denied is None,
                 subsequent.frame,
-                self.last_receipt_ns,
+                receipt_ns,
             )
-            if fast_cid is not None:
-                self.scheduler.mark_verified(fast_cid, self.last_receipt_ns)
         self.log(
             "receipt",
             frame=f.frame,
             after=subsequent.frame,
             returned=returned,
             change=changed(f.pixels, subsequent.pixels),
+            **({"request": request, "action_id": action_id} if self.scheduler else {}),
         )
+        if fast_cid is not None and denied is None:
+            self.log(
+                "candidate_acknowledged", request=request, candidate_id=fast_cid,
+                action_id=action_id, after=subsequent.frame,
+            )
         return ActionResult(
             cmd, ok=denied is None, error=denied, elapsed_ms=(now() - start) / 1e6
         )
@@ -424,7 +447,6 @@ async def episode(
             if not is_fast_action_request(messages):
                 return None, None
             req_frame = video.latest.frame if video.latest else 0
-            video.last_request_frame = req_frame
             req_num = video.request
 
             def on_done(cand_payload, visible_all):
@@ -450,12 +472,6 @@ async def episode(
                         raw_keys=sorted(cand_payload.keys()),
                     )
                 else:
-                    overlap_ms = 0.0
-                    if video.last_dispatch_ns and video.last_receipt_ns and video.last_receipt_ns > video.last_dispatch_ns:
-                        overlap_ms = round(
-                            max(0, min(cand.prepared_ns, video.last_receipt_ns) - video.last_dispatch_ns) / 1e6,
-                            2,
-                        )
                     log(
                         "candidate_registered",
                         request=req_num,
@@ -463,7 +479,7 @@ async def episode(
                         depends_on=cand.depends_on,
                         basis_frame=cand.basis_frame,
                         risk=cand.risk,
-                        overlap_ms=overlap_ms,
+                        prepared_ns=cand.prepared_ns,
                     )
 
             return CandidateStreamFilter(), on_done
@@ -477,6 +493,10 @@ async def episode(
             if cand is None or cand.state.value not in ("preparing", "pending_verify"):
                 return None
             f = video.current()
+            expected = video.preview(cand.action_raw, f.pixels.size)
+            if expected is None:
+                scheduler.cancel_active("unsupported_candidate", now())
+                return None
             if f.frame not in video.frame_pixels:
                 video.frame_pixels[f.frame] = f.pixels
             basis_px = video.frame_pixels.get(cand.basis_frame)
@@ -500,7 +520,7 @@ async def episode(
             )
             if res.decision == "dispatch" and dispatched_box:
                 chosen = dispatched_box[0]
-                video.active_fast_candidate_id = chosen.candidate_id
+                video.pending_candidate = (video.request, chosen.candidate_id, expected)
                 log(
                     "candidate_fast_dispatch",
                     request=video.request,

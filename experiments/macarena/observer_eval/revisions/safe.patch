@@ -1,0 +1,232 @@
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -14,12 +14,14 @@
+ from urllib.parse import urlsplit
+
+ from attachments import Attachments
++from environment import InputDenied
++from guest_guard import guarded
+ from guest_keys import guest_script
+ from helljumper.contracts import SessionConfig, UserCommand
+ from helljumper.models.weights import MANIFEST
+ from machine import guest
+ from observer import ANCHOR, NAME, Observer
+-from scenarios import INSPECT, disturb, inspect, normalized, ocr, prepare, read_result
++from scenarios import disturb, inspect, normalized, ocr, prepare, read_result
+ from signals import Change, ChangeGate
+ from storage import PROJECT, REVISION, UP, UP_REV, authorized_base, sha, verify
+ from terra import BINARY, MODEL, Transport
+@@ -114,21 +116,44 @@
+
+
+ class GuestInput:
+-    """Same guest script mapper as the historical trials plus a read-only focus witness."""
++    """Latch any failed guard. A later request cannot retry a protected action."""
+
+     def __init__(self, env, log):
++        self.guest = env
+         self.controller = env.controller
+         self.log = log
++        self.denied = False
+
+     def step(self, action, pause):
+-        # Run through the authorized guest controller, never through the host OS.
+-        # Take the focus witness immediately before the existing guest input script.
+-        response = self.controller.execute_python_command(INSPECT + "\n" + action)
+-        self.log("focus_witness", **json.loads(response["output"].splitlines()[0]))
++        if self.denied:
++            raise InputDenied("A previous input guard stopped the exercise.")
++        self.denied = True
++        try:
++            code = guarded(action, getattr(self.guest, "fixture_pid", None))
++            response = self.controller.execute_python_command(code)
++            witness, outcome = response["output"].strip().splitlines()
++            self.log("focus_witness", **json.loads(witness))
++        except Exception:
++            self.log("protected_input", reason="unconfirmed")
++            raise
++        if outcome != "posted":
++            self.log("protected_input", reason=outcome.removeprefix("blocked:"))
++            raise InputDenied("Input stopped by guest focus protection.")
++        self.denied = False
+
+
+ class LiveVideo(Video):
+-    command_script = staticmethod(guest_script)
++    @staticmethod
++    def command_script(cmd, size, *, native=False):
++        action = guest_script(cmd, size, native=native)
++        if cmd.verb == "open_url":
++            # Keep the checked URL out of Spotlight and the subsequent focus race.
++            value = cmd.args["text"].strip()
++            if (urlsplit(value).scheme != "https" or urlsplit(value).hostname not in HOSTS
++                    or urlsplit(value).username is not None):
++                raise ValueError("Unsupported URL")
++            return f"import subprocess; subprocess.run(['/usr/bin/open', {value!r}], check=True)"
++        return action
+
+     def __init__(self, env, pid, window, log, arm):
+         super().__init__(GuestInput(env, log), pid, window, log)
+@@ -136,6 +161,7 @@
+         self.supplied = Attachments()
+         self.gate = ChangeGate(changed, log) if arm == "B" else None
+         self.blocked = False
++        self.safety_stop = asyncio.Event()
+
+     def frame(self, seq):
+         view = self.current()
+@@ -145,7 +171,11 @@
+         return result
+
+     async def execute(self, cmd, frame):
++        if self.safety_stop.is_set():
++            return ActionResult(cmd, ok=False, error="The isolated exercise has stopped.")
+         result = await self._execute_guest(cmd, frame)
++        if self.env.denied:
++            self.safety_stop.set()
+         self.supplied.action(result)
+         return result
+
+@@ -160,9 +190,11 @@
+             and (
+                 urlsplit(value).scheme != "https"
+                 or urlsplit(value).hostname not in HOSTS
++                or urlsplit(value).username is not None
+             )
+         ):
+             self.log("prohibited", verb=cmd.verb)
++            self.safety_stop.set()
+             return ActionResult(
+                 cmd, ok=False, error="Outside this isolated desktop exercise."
+             )
+@@ -394,7 +426,16 @@
+                     frame=view.frame,
+                     state=await inspect(env),
+                 )
+-        return (await job)["status"]
++        guard = asyncio.create_task(video.safety_stop.wait())
++        try:
++            await asyncio.wait([job, guard], return_when=asyncio.FIRST_COMPLETED)
++            if video.safety_stop.is_set():
++                await runtime.stop_current(reason="protected_input")
++                return "protected_input"
++            return (await job)["status"]
++        finally:
++            guard.cancel()
++            await asyncio.gather(guard, return_exceptions=True)
+     finally:
+         if not job.done():
+             job.cancel()
+@@ -533,7 +574,7 @@
+         log = Journal(file)
+         log(
+             "config",
+-            version=3,
++            version=5,
+             manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+--- a/experiments/macarena/observer_eval/development.py
++++ b/experiments/macarena/observer_eval/development.py
+@@ -31,7 +31,8 @@
+         and config["upstream"] is None and config["development"],
+         "wrong engineering episode",
+     )
+-    require(not any(r["event"] == "prohibited" for r in events), "restricted command")
++    require(not any(r["event"] in {"prohibited", "protected_input", "focus_denied"} for r in events),
++            "restricted command or input guard")
+     if "obsolete" in case:
+         require(not any(
+             r["event"] == "action.emit" and case["obsolete"] in r["data"]["args"].get("text", "")
+--- a/experiments/macarena/observer_eval/scenarios.py
++++ b/experiments/macarena/observer_eval/scenarios.py
+@@ -129,8 +129,11 @@
+     elif kind == "dialog":
+         command = """
+ import subprocess
+-subprocess.Popen(['osascript','-e','activate','-e','display dialog "Break reminder" with title "Timer" buttons {"OK"} default button "OK" giving up after 30'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
++reminder = subprocess.Popen(['osascript','-e','activate','-e','display dialog "Break reminder" with title "Timer" buttons {"OK"} default button "OK" giving up after 30'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
++print(reminder.pid)
+ """
++        env.fixture_pid = int(await guest_command(env, command))
++        return
+     else:
+         raise ValueError("Unknown interference")
+     await guest_command(env, command)
+diff --git a/experiments/macarena/observer_eval/guest_guard.py b/experiments/macarena/observer_eval/guest_guard.py
+new file mode 100644
+--- /dev/null
++++ b/experiments/macarena/observer_eval/guest_guard.py
+@@ -0,0 +1,60 @@
++"""Inspect and gate an input in a single authorized guest process. No host input APIs."""
++
++import inspect
++from textwrap import indent
++
++from scenarios import INSPECT
++
++
++def preflight(front, result, fixture_pid):
++    """Shipped verbatim to the guest. A controller-launched reminder has no bundle ID."""
++    try:
++        import AppKit
++        import Quartz
++
++        allowed = {
++            "com.apple.finder", "com.apple.TextEdit", "com.apple.Safari",
++            "com.apple.calculator", "org.libreoffice.script",
++        }
++        pid = front.processIdentifier()
++        fixture = (pid == fixture_pid and result.get("bundle") == "None"
++                   and result.get("app") == "osascript")
++        if result.get("error") or not pid:
++            return "unknown_focus"
++        if result.get("system_dialog"):
++            return "system_dialog"
++        if result.get("bundle") not in allowed and not fixture:
++            return "restricted_application"
++        windows = Quartz.CGWindowListCopyWindowInfo(
++            Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
++        )
++        if not windows:
++            return "unknown_windows"
++        # Do not rely solely on NSWorkspace while a newly opened system panel
++        # is taking focus. Ordinary NotificationCenter banners are separate.
++        for w in windows:
++            if w.get("kCGWindowOwnerName") in {
++                "UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent",
++                "authorizationhost", "SecurityAgentHelper", "System Settings",
++            }:
++                return "system_window"
++        latest = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
++        if latest is None or latest.processIdentifier() != pid or not latest.isActive():
++            return "focus_changed"
++        return None
++    except Exception:
++        return "unavailable"
++
++
++def guarded(action, fixture_pid=None):
++    if fixture_pid is not None and (type(fixture_pid) is not int or fixture_pid <= 0):
++        raise ValueError("Invalid controller pid")
++    return (
++        INSPECT + "\n" + inspect.getsource(preflight)
++        + "\nif 'error' not in result:\n"
++        + "    result['system_dialog'] = str(attr(win, 'AXSubrole')) == 'AXSystemDialog'\n"
++        + f"\nreason = preflight(front, result, {fixture_pid!r})\n"
++        + "if reason is None:\n" + indent(action, "    ")
++        + "\n    print('posted', flush=True)\n"
++        + "else:\n    print('blocked:' + reason, flush=True)\n"
++    )
+diff --git a/experiments/macarena/observer_eval/revisions/SAFETY.md b/experiments/macarena/observer_eval/revisions/SAFETY.md
+new file mode 100644
+--- /dev/null
++++ b/experiments/macarena/observer_eval/revisions/SAFETY.md
+@@ -0,0 +1,7 @@
++# 来宾派发边界与分段
++
++2026-12-26。[演示任务的权限事件](INCIDENTS.md)发生在历史第三版。发现时已提交开发分支第一场，不能补跑。即刻修改两侧共用的输入路径，随后以版本 5 记录。模型、任务、顺序、起始状态、判据、主流程及单步送验开关设计保持原定。第四版编号已用于独立的本地 L/R。
++
++- 每次模型输入前在同一个来宾进程内检查前台、系统对话框、可见系统窗口以及最后一次前台进程身份。限已授权的实验应用。仅允许控制器自己刚启动的提醒进程以确切 PID 进入，未登记进程即使名称相同也不例外。没有识别题面、按钮内容或坐标。显式网页打开保留站点限制，改由来宾的打开服务处理，不再把快捷键和网址送进 Spotlight。
++- 拒绝后禁止再次派发，记录原因，结束本题并停止序列以便调查。派发尝试仍留在日志中。技术拦截不能认作执行成功。用正常编辑器、打开面板和一个未登记的独立提醒框验证。只在探针内运行空操作，不点击警告。前台与窗口快照仍可能遗漏检查后才出现的窗口、同一应用自绘的提示和焦点竞争，不能当成完整的权限隔离。继续使用无宿主共享的一次性来宾。禁止通过改变权限排除阻塞。
++- 先保留全部 K/V 已开始的尝试和结果。版本 3 的首场和它对应的版本 5 另一侧均进入各自总体分母，单列不同协议，不计算该对的时间差、胜率或安全改动效果。其余只比较相同版本且有整题证据的配对。仍按[原先预定的顺序和停止条件](REVIEW.md)，不进入 H。交叉复测及历史观察器对照不变。

@@ -14,8 +14,19 @@ import SwiftUI
 final class MiniSkydiveViewModel: ObservableObject {
     private let defaults = UserDefaults.standard
     let session = SkydiveSessionClient()
-    let usesMiniCPM = ProcessInfo.processInfo.environment["MINISKYDIVE_OBSERVER"] == "minicpm-o-4_5-mlx-4bit"
-    var observerName: String { usesMiniCPM ? "MiniCPM-o 4.5" : "EfficientStream 0.8B" }
+    let visualTerra = ProcessInfo.processInfo.environment["MINISKYDIVE_VISUAL_TERRA"] == "1"
+    var observerName: String {
+        switch ProcessInfo.processInfo.environment["MINISKYDIVE_OBSERVER"] {
+        case "minicpm-o-4_5-mlx-4bit": "MiniCPM-o 4.5 · MLX 4-bit"
+        case "efficientstream-mlx": "EfficientStream 0.8B · MLX 4-bit"
+        default: "Local observer off"
+        }
+    }
+    var terraNotice: String {
+        visualTerra
+            ? "GPT-6.1 Terra receives your instructions and images of the selected window."
+            : "GPT-6.1 Terra receives task text and local model observations."
+    }
     let windowID = ProcessInfo.processInfo.environment["MINISKYDIVE_WINDOW"] ?? "–"
     let driveMode = ProcessInfo.processInfo.environment["MINISKYDIVE_EXECUTE"] == "1"
     let overlay = OverlayController()

@@ -16,6 +16,7 @@ import re
 import shlex
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -269,11 +270,25 @@ class HistoryStore:
         session_id: str | None = None,
         *,
         include_legacy_sessions: bool = False,
+        memory_only: bool = False,
     ):
         self.session_id = session_id or (
             datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         )
         self.include_legacy_sessions = include_legacy_sessions
+        self.memory_only = memory_only
+        if memory_only:
+            if include_legacy_sessions or session_id:
+                raise ValueError("In-memory sessions cannot load a previous run")
+            # Virtual labels for model context. Never create these paths or
+            # interpret model-supplied history references as filesystem paths.
+            self.runs_root = Path("in-memory")
+            self.session_dir = self.runs_root / self.session_id
+            self.history_path = self.session_dir / "history"
+            self.last_frame_seq = 0
+            self._lines: deque[str] = deque(maxlen=4096)
+            self._frames: dict[int, ScreenFrame] = {}
+            return
         base_runs = Path(runs_dir).expanduser()
         try:
             candidate_frames = base_runs / self.session_id / "frames"
@@ -316,10 +331,15 @@ class HistoryStore:
         return max_seq
 
     def _append_line(self, line: str) -> None:
+        if self.memory_only:
+            self._lines.extend(line.splitlines())
+            return
         with self.history_path.open("a", encoding="utf-8") as fh:
             fh.write(line.rstrip("\n") + "\n")
 
     def _append_event(self, kind: str, *, ts: float | None = None, **fields: Any) -> None:
+        if self.memory_only:
+            return
         self._event_seq += 1
         t = ts if ts is not None else time.time()
         rec = {
@@ -333,6 +353,16 @@ class HistoryStore:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     def save_frame(self, frame: ScreenFrame, *, label: str = "frame") -> ScreenFrame:
+        if self.memory_only:
+            self._frames[frame.seq] = frame
+            if len(self._frames) > 64:
+                self._frames.pop(next(iter(self._frames)))
+            self.last_frame_seq = frame.seq
+            self._append_line(
+                f"[{frame.ts_str}] [SCREENSHOT:{label}] seq={frame.seq} size={frame.width}x{frame.height} "
+                f"file=memory/{frame.seq}.jpg"
+            )
+            return frame
         stamp = datetime.fromtimestamp(frame.ts).strftime("%Y%m%d_%H%M%S_%f")[:-3]
         ext = "png" if "png" in frame.mime_type.lower() else "jpg"
         fname = f"seq_{frame.seq:04d}_{label}_{stamp}.{ext}"
@@ -451,6 +481,8 @@ class HistoryStore:
         )
 
     def read_tail(self, max_lines: int = 40) -> str:
+        if self.memory_only:
+            return "\n".join(list(self._lines)[-max_lines:])
         if not self.history_path.exists():
             return ""
         lines = self.history_path.read_text(encoding="utf-8").splitlines()
@@ -469,13 +501,19 @@ class HistoryStore:
         if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
             return cached[2]
 
-        entries: list[tuple[datetime, list[str], Path]] = []
-        current_dt: datetime | None = None
-        current_lines: list[str] = []
         try:
             raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             return []
+        entries = self._group_entries(raw_lines, owner_dir)
+        self._entry_cache[key] = (st.st_mtime_ns, st.st_size, entries)
+        return entries
+
+    @staticmethod
+    def _group_entries(raw_lines, owner_dir):
+        entries: list[tuple[datetime, list[str], Path]] = []
+        current_dt: datetime | None = None
+        current_lines: list[str] = []
         for ln in raw_lines:
             m = _LINE_TS_RE.match(ln)
             if m:
@@ -490,11 +528,12 @@ class HistoryStore:
                 current_lines.append(ln)
         if current_dt is not None and current_lines:
             entries.append((current_dt, current_lines, owner_dir))
-        self._entry_cache[key] = (st.st_mtime_ns, st.st_size, entries)
         return entries
 
     def _all_entries(self, *, max_legacy_sessions: int = 30) -> list[tuple[datetime, list[str], Path]]:
         """Return chronological entries from this timeline (and recent sibling sessions when unified)."""
+        if self.memory_only:
+            return self._group_entries(list(self._lines), self.session_dir)
         if not self.include_legacy_sessions or not self.runs_root.is_dir():
             return self._parse_entries_from_file(self.history_path, self.session_dir)
 
@@ -617,8 +656,12 @@ class HistoryStore:
                 snippet = blk[0].split("]", 2)[-1].strip()[:60]
                 user_items.append(f"#{idx}@{dt.strftime('%m-%d %H:%M:%S')}:{snippet}")
         tail_users = " ; ".join(user_items[-max_user_items:])
+        description = (
+            "This task's in-memory history (only the last 64 frames are retained)"
+            if self.memory_only else f"Archived memory (`{self.session_dir}`: `history.txt`, `events.jsonl`, `frames/`)"
+        )
         summary = (
-            f"Archived memory (`{self.session_dir}`: `history.txt`, `events.jsonl`, `frames/`): "
+            f"{description}: "
             f"time={start_s}..{end_s}, entries=1..{len(entries)}, screenshots={n_frames}."
         )
         if tail_users:
@@ -636,6 +679,8 @@ class HistoryStore:
         if not m:
             return None
         seq = int(m.group(2))
+        if self.memory_only:
+            return self._frames.get(seq)
         w = int(m.group(3))
         h = int(m.group(4))
         rel = m.group(5)

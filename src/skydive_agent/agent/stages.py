@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from ..actions.parser import LineActionParser
 from ..types import ActionCommand, ScreenFrame
+from .json_fields import unique_fields
 
 
 STAGE_LIMIT = 4
@@ -30,13 +31,15 @@ For non-stage work use one normal command. On a blocked stage inspect the new ev
 method; never replay successful work. Use done only in a separate response after checking the result.
 """
 STAGE_REMINDER = "GUARDED_STAGE: stream compatible visible fields or selections as STAGE lines; otherwise one normal action."
-
-
-def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise ValueError("Duplicate stage field")
-    return fields
+SINGLE_REVIEW_REMINDER = (
+    " If you expect this one GUI action to finish the entire goal, append VERIFY on its own line. "
+    "VERIFY requests independent review of the next screenshot. It is not a command or a success claim. "
+    "Omit it for intermediate actions, waits, overlays or replies. Never pair an input with done."
+)
+_REVIEWABLE_INPUTS = frozenset({
+    "click", "click_ax", "double_click", "right_click", "drag", "scroll", "press", "hotkey",
+    "type", "replace_text", "open_app", "open_url", "stroke", "circle", "ellipse", "mouse_up",
+})
 
 
 @dataclass(frozen=True)
@@ -50,7 +53,7 @@ class StageItem:
         if not line.startswith("STAGE "):
             return None
         try:
-            data = json.loads(line.removeprefix("STAGE "), object_pairs_hook=_unique_fields)
+            data = json.loads(line.removeprefix("STAGE "), object_pairs_hook=unique_fields)
         except (ValueError, RecursionError):
             return None
         if not isinstance(data, dict) or data.get("op") not in ("fill", "select"):
@@ -72,8 +75,11 @@ class StageItem:
 class StageParser(LineActionParser):
     """Do not let a malformed line silently join two unrelated sets of actions."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, allow_stages: bool = True, single_review: bool = False) -> None:
         super().__init__()
+        self.allow_stages = allow_stages
+        self.single_review = single_review
+        self._reviewable = False
         self.staged = False
         self.ordinary = False
         self.rejected = False
@@ -84,18 +90,23 @@ class StageParser(LineActionParser):
         line = line.strip()
         if not line or self.rejected:
             return []
-        if self.staged and line == "VERIFY" and not self.verify:
+        if (self.staged or self._reviewable) and line == "VERIFY" and not self.verify:
             self.verify = True
             return []
-        if line.startswith("STAGE") and not self.verify:
+        if line.startswith("STAGE") and self.allow_stages and not self.verify:
             self.staged = True
             self.count += 1
             item = StageItem.parse(line)
             if not self.ordinary and self.count <= STAGE_LIMIT and item is not None:
                 return [item.command]
-        elif not self.staged and line != "VERIFY" and not line.startswith("CANDIDATE:"):
+        elif not self.staged and not self.verify and line != "VERIFY" and not line.startswith(("CANDIDATE:", "STAGE")):
+            commands = super()._consume_line(line)
+            self._reviewable = (
+                self.single_review and not self.ordinary and len(commands) == 1
+                and commands[0].verb in _REVIEWABLE_INPUTS
+            )
             self.ordinary = True
-            return super()._consume_line(line)
+            return commands
         self.rejected = True
         return [ActionCommand("invalid_stage", {}, "invalid_stage")]
 

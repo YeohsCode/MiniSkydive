@@ -8,6 +8,10 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 
 > This README matches the current code on branch `codex/terra-stream-ablation`. Build and run from source.
 
+For the macOS single-window experiment, see [setup and data flow](STREAM.md) before running `./start_app.sh --visual-terra --window 123`. This sends the instruction and image history of the selected window to Terra. It starts in read-only mode with the local observer off. Add `--observer efficientstream-mlx` for continuous change detection. The older route without `--visual-terra` can wait for local grounding and is ineligible as an upstream baseline.
+
+The [paired desktop trials](experiments/macarena/observer_eval/RESULTS.md) have yet to establish an end-to-end benefit from the 0.8B observer. No [three-slide trial](experiments/macarena/observer_eval/SLIDES.md) met all criteria. See the [generalization audit](experiments/macarena/observer_eval/GENERALIZATION.md) for limitations of earlier timing results.
+
 ---
 
 ## Current Architecture & Data Flow
@@ -19,6 +23,8 @@ flowchart LR
     V --> S{"Backend Entry"}
     C -->|"input.text.append / nack"| S
     S -->|"stdio JSON pipe\n(start_stream.sh)"| SS["stream_session.py"]
+    SS -->|"--visual-terra"| WT["WindowTask + SkyDiveRuntime\nSelected window images and task"]
+    WT -->|"Optional continuous change evidence"| WC["Pre-dispatch checks and video review"]
     S -->|"WebSocket runtime\n(24 kHz binary + 16 kHz JSON)"| RT["skydive_session.py + runtime.py"]
     RT --> SP["Optional: Speculative Next Step\nspeculative_next_step (enabled in config.toml)"]
     SP -->|"Read-only macOS AX probe\nno modal / app match / safe risk"| E["Action Executor"]
@@ -82,7 +88,8 @@ Configure in [`config.toml`](config.toml) or via environment variables (optional
 | :--- | :--- | :--- | :--- |
 | `agent.speculative_next_step` | `SKYDIVE_SPECULATIVE_NEXT_STEP` | `true` (repository config) | Enable speculative scheduling |
 | `agent.guarded_action_stages` | `SKYDIVE_GUARDED_ACTION_STAGES` | `true` (repository config, otherwise `false`) | macOS guarded stages; requires speculative scheduling |
-| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6` (repository config, otherwise `0`) | Guarded multi-step stage batch cap; auto-enables live desktop facts & `click_ax` control discovery |
+| `agent.single_action_review` | `SKYDIVE_SINGLE_ACTION_REVIEW` | `false` | Experimental. In single-step or native STAGE mode with a fresh-frame provider, the planner can request independent visual review directly after one final input. See the [regression protocol](experiments/macarena/observer_eval/revisions/REVIEW.md). |
+| `agent.batch_actions_max` | `SKYDIVE_BATCH_ACTIONS_MAX` | `6` (repository config, otherwise `0`) | Requires an injected `batch_guard`. Native STAGE takes priority. The fallback is one input. The built-in macOS executor can expose local facts and `click_ax`. |
 | `context.recent_image_limit` | `SKYDIVE_RECENT_IMAGE_LIMIT` | `4` (repository config, otherwise `0`) | Hysteresis image pruning to bound payload size while preserving prefix KV-cache reuse |
 | macOS client | `SKYDIVE_CAPTURE_DISPLAY_ID` | unset | Pin capture to a Quartz display ID, otherwise prefer the foreground window's display. Recheck IDs after reconnecting displays. |
 | `agent.speculative_max_wait_probes` | — | `1` | Max probe retries before cancelling a stale candidate |
@@ -129,9 +136,13 @@ To run fully offline on Apple Silicon Macs (16 GB+ unified memory) without a clo
 
 > **Apple Silicon M4 benchmark** (`mlx-community/Qwen3-VL-4B-Instruct-4bit`): **0.48 s** load time, **2.88 GB** resident / **3.77–4.87 GB** peak unified memory; **1.04 s** cold image TTFT and **144.8 ms** cached-prefix TTFT on `896×560`; **139.0 ms** cached-prefix TTFT on real `1280×720` macOS desktop frames.
 
-Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [local streaming experiment](STREAM.md), not the API-key workflow above.
+These figures measure time to first token. End-to-end time includes further turns, actions and verification. Image trimming, a changed prefix or the cache limit can affect reuse. Starting the server alone supplies no live video to `/v1/stream/frame`. See the [long-context measurements](experiments/MLX_CACHE.md) and [controlled upstream desktop comparison](experiments/macarena/observer_eval/README.md).
+
+Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [window experiment](STREAM.md) using the signed-in CLI.
 
 Grant **Accessibility** and **Screen Recording** to the controlling process in *System Settings → Privacy & Security*. Microphone access is only needed for voice input.
+
+The [presentation audit](experiments/macarena/observer_eval/SLIDES.md) separates text entry, file creation, the last saved change, task termination and slide review. No verified end-to-end run met the 30-second target. The isolated Impress regression is reported separately.
 
 For the [attended presentation benchmark](experiments/tasks/yarlung_tarim_water_vapor_3slides.json), prepare a clean desktop and run `SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py` with the main runtime running. Typing `RUN` authorizes real desktop control. Review the saved slides before stopping the timer. All quality criteria must pass in strictly less than 30 seconds.
 
@@ -160,11 +171,11 @@ PYTHONPATH=src .venv/bin/python tests/test_speculative.py
 
 ## Benchmark Summary
 
-Across rounds 8–12 (GPT-6.1 Terra low effort, same-task session continuity, **25 unseen official macOS tasks / 50 runs**):
+In the [upstream comparison](experiments/macarena/observer_eval/RESULTS.md), the only treatment was continuous observation. Both arms passed 11/12 and 8/12 in the two crossover rounds. The seven tasks completed by both arms in both rounds averaged 74.79 s on upstream and 74.51 s with observation, or 76.54 s including observer startup. An end-to-end benefit remains unverified.
 
-- **20 mutually full-score tasks**: baseline **30.46 s** → streaming speculative **27.00 s** (**-11.4%**).
-- **10 mutually full-score tasks where fast dispatch triggered**: baseline **35.99 s** → streaming speculative **30.79 s** (**-14.4%**).
-- **Safety ledger**: **35** candidates registered → **27** dispatched & verified (27/27, including 3 non-destructive clicks, 0 misclicks/misdrags), **6** cancelled on real modals, **1** expired, **1** superseded.
+Historical rounds 8–12 used Terra low and same-task session continuity in both arms, with the local observer disabled. Of 25 paired tasks, 21 received full credit on the control and 20 with speculative scheduling. The 20 joint successes averaged 30.46 s and 27.00 s, with 12 faster under speculation. In a [post-hoc analysis](experiments/macarena/observer_eval/GENERALIZATION.md), excluding applications used in prompt examples reduced the observed saving from 11.4% to 6.3%.
+
+Of 35 candidates, 27 returned an action and 26 matched dispatched inputs with successful receipts. Five were cancelled on dialogs, one expired, one was superseded and one lacked a terminal record. A receipt alone cannot establish that an action had the intended effect.
 
 Detailed reports: [docs/route12-web-drag-results.md](docs/route12-web-drag-results.md) · [experiments/macarena/streaming/SUMMARY.md](experiments/macarena/streaming/SUMMARY.md) · [STREAM.md](STREAM.md)
 

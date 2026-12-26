@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Any, Callable
+
+from .json_fields import unique_fields
 
 HIGH_RISK_CLASSES = frozenset({"irreversible", "auth", "payment", "send", "publish", "delete"})
 SAFE_RISK_CLASSES = frozenset({"safe_nav", "safe_focus", "reversible_edit", "wait_probe"})
@@ -43,19 +44,8 @@ STREAMING_FAST_OUTPUT = (
     '"requires_focus":false,"focus_role":null,"min_change_since_basis":null,'
     '"require_no_modal":true},"expected_feedback":"<visible result>","ttl_ms":6000,'
     '"risk":"safe_nav"|"safe_focus"|"reversible_edit"|"wait_probe"}\n'
-    "Examples:\n"
-    '- Line 1: open_app "Google Chrome"\n'
-    '  Line 2: CANDIDATE: {"candidate_id":"c_priv","action_raw":"hotkey CMD+SHIFT+N",'
-    '"precondition":{"app_frontmost":"Google Chrome","require_no_modal":true},'
-    '"expected_feedback":"New Private window opens","ttl_ms":8000,"risk":"safe_nav"}\n'
-    '- Line 1: open_app "Maps"\n'
-    '  Line 2: CANDIDATE: {"candidate_id":"c_find","action_raw":"hotkey CMD+F",'
-    '"precondition":{"app_frontmost":"Maps","require_no_modal":true},'
-    '"expected_feedback":"Search field focused","ttl_ms":8000,"risk":"safe_focus"}\n'
-    '- Line 1: open_app "Reminders"\n'
-    '  Line 2: CANDIDATE: {"candidate_id":"c_new","action_raw":"hotkey CMD+N",'
-    '"precondition":{"app_frontmost":"Reminders","require_no_modal":true},'
-    '"expected_feedback":"New reminder input created","ttl_ms":8000,"risk":"safe_nav"}\n'
+    "Derive preconditions from the current UI and the intended effect of Line 1. "
+    "Omit Line 2 if the next target, focus or effect depends on a screen you have not seen.\n"
     "Safety rules: NEVER emit CANDIDATE for done, say, escalate, delete, send, publish, pay, login, "
     "or multi-step sequences. Non-destructive clicks/drags are allowed only when the target is already "
     "visible and verifiable preconditions hold. For reversible_edit (e.g. typing), set focus_role to "
@@ -72,53 +62,9 @@ DESKTOP_EDIT_HINT = (
     'when the entire value should be replaced. It clicks, verifies focus, selects all and types with '
     'a selection check. Never use on secrets, a document body, or an uncertain target. It does not submit. '
     'If focus or selection is unverified, inspect the new frame and use separate actions instead. '
-    'Use a unique filename with extension in Downloads for Save Image As. Open the editor and work on '
-    'independent content while downloads are pending. Check the exact new image only when inserting it; '
-    'never select a recent item by position. '
+    'Confirm the identity and readiness of the target before using it. Never select an item by recency alone. '
     'Do not ask for routine waits: local frame capture already observes transitions.'
 )
-
-_MACOS_PROBE_JXA = r"""
-try {
-  var se = Application("System Events");
-  var procs = se.applicationProcesses.whose({frontmost: true});
-  if (procs.length === 0) {
-    JSON.stringify({app: null, title: null, modal: false, focus: null});
-  } else {
-    var p = procs[0];
-    var app = null;
-    try { app = String(p.name()); } catch (e) {}
-    var title = null;
-    var modal = false;
-    var wins = [];
-    try {
-      var modalApps = {"UserNotificationCenter": 1, "CoreServicesUIAgent": 1, "SecurityAgent": 1, "osascript": 1};
-      if (app && modalApps[app]) modal = true;
-      wins = p.windows();
-      if (wins.length > 0) {
-        try { title = String(wins[0].attributes.byName("AXTitle").value()); } catch (e) {}
-      }
-      for (var i = 0; i < wins.length; i++) {
-        var w = wins[i];
-        try { if (Boolean(w.attributes.byName("AXModal").value())) modal = true; } catch (e) {}
-        try {
-          var sub = String(w.attributes.byName("AXSubrole").value());
-          if (sub === "AXDialog" || sub === "AXSystemDialog") modal = true;
-        } catch (e) {}
-        try { if (w.sheets().length > 0) modal = true; } catch (e) {}
-      }
-    } catch (e) {}
-    var focus = null;
-    try {
-      var fe = p.attributes.byName("AXFocusedUIElement").value();
-      if (fe) focus = String(fe.attributes.byName("AXRole").value());
-    } catch (e) {}
-    JSON.stringify({app: app, title: title, modal: modal, focus: focus, win_count: wins.length});
-  }
-} catch (e) {
-  JSON.stringify({error: String(e)});
-}
-""".strip()
 
 
 class CandidateState(str, Enum):
@@ -219,21 +165,21 @@ def is_high_risk_action(action_raw: str, risk: str) -> bool:
 
 def split_action_and_candidate(raw_output: str) -> tuple[str, dict[str, Any] | None]:
     action_lines: list[str] = []
-    candidate_payload: dict[str, Any] | None = None
+    candidates: list[str] = []
     for line in raw_output.splitlines():
         stripped = line.strip()
         if stripped.startswith(CANDIDATE_PREFIX):
-            body = stripped[len(CANDIDATE_PREFIX) :].strip()
-            if body:
-                try:
-                    parsed = json.loads(body)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(parsed, dict) and candidate_payload is None:
-                    candidate_payload = parsed
-            continue
-        action_lines.append(line)
-    return "\n".join(action_lines).strip(), candidate_payload
+            candidates.append(stripped[len(CANDIDATE_PREFIX):])
+        else:
+            action_lines.append(line)
+    action = "\n".join(action_lines).strip()
+    if len(candidates) != 1:
+        return action, None
+    try:
+        payload = json.loads(candidates[0], object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return action, None
+    return action, payload if isinstance(payload, dict) else None
 
 
 class CandidateStreamFilter:
@@ -281,12 +227,7 @@ class CandidateStreamFilter:
                 self._visible_parts.append(self._line_buf)
             self._line_buf = ""
             self._suppressing_line = False
-        candidate = None
-        for line in self._captured:
-            _, cand = split_action_and_candidate(line)
-            if cand is not None:
-                candidate = cand
-                break
+        _, candidate = split_action_and_candidate("\n".join(self._captured))
         return rest, candidate, "".join(self._visible_parts).strip()
 
 
@@ -301,29 +242,37 @@ def build_candidate(
     basis_ns: int | None = None,
 ) -> Candidate | None:
     required = ("candidate_id", "action_raw", "precondition", "expected_feedback", "ttl_ms", "risk")
-    if any(k not in payload for k in required):
+    if not isinstance(payload, dict) or set(payload) != set(required):
         return None
-    action_raw = str(payload["action_raw"]).strip()
-    if not action_raw or "\n" in action_raw:
+    for k in ("candidate_id", "action_raw", "expected_feedback", "risk"):
+        value = payload[k]
+        if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1 or "\x00" in value:
+            return None
+    action_raw = payload["action_raw"].strip()
+    ttl_ms = payload["ttl_ms"]
+    if type(ttl_ms) is not int or not 200 <= ttl_ms <= 10_000:
         return None
     raw_pre = payload["precondition"]
-    if not isinstance(raw_pre, dict):
+    if not isinstance(raw_pre, dict) or raw_pre.keys() - {f.name for f in fields(Precondition)}:
         return None
-    try:
-        ttl_ms = int(payload["ttl_ms"])
-    except (TypeError, ValueError):
+    # A candidate may add constraints. It cannot turn off the modal gate,
+    # use empty strings as evidence, or turn missing UI data into permission.
+    if raw_pre.get("require_no_modal", True) is not True or type(raw_pre.get("requires_focus", False)) is not bool:
         return None
-    if not 200 <= ttl_ms <= 10_000:
+    for key in ("app_frontmost", "window_title_contains", "focus_role"):
+        item = raw_pre.get(key)
+        if item is not None and (not isinstance(item, str) or not item.strip()):
+            return None
+    for key in ("min_change_since_basis", "max_recent_change"):
+        item = raw_pre.get(key)
+        if item is not None and (type(item) not in (int, float) or not 0 <= item <= 1):
+            return None
+    pre = Precondition(**raw_pre)
+    if not pre.app_frontmost:
         return None
-    pre = Precondition(
-        app_frontmost=raw_pre.get("app_frontmost"),
-        window_title_contains=raw_pre.get("window_title_contains"),
-        requires_focus=bool(raw_pre.get("requires_focus", False)),
-        focus_role=raw_pre.get("focus_role"),
-        min_change_since_basis=raw_pre.get("min_change_since_basis"),
-        max_recent_change=raw_pre.get("max_recent_change"),
-        require_no_modal=bool(raw_pre.get("require_no_modal", True)),
-    )
+    if payload["risk"].strip() == "reversible_edit" or action_raw.split()[0].lower() == "type":
+        if not pre.focus_role:
+            return None
     return Candidate(
         task_id=task_id,
         intent_version=intent_version,
@@ -371,7 +320,7 @@ def verify_candidate(
     pre = cand.precondition
     if not pre.has_checkable_evidence():
         return VerifyResult(False, "fallback_llm", "no_checkable_precondition")
-    if pre.require_no_modal and state.modal_visible:
+    if state.modal_visible:
         return VerifyResult(False, "cancel", "modal_intercepted")
     if pre.app_frontmost is not None:
         if state.app_frontmost is None:
@@ -443,6 +392,7 @@ class StreamingScheduler:
         if self.current and self.current.state not in (
             CandidateState.CANCELLED,
             CandidateState.EXPIRED,
+            CandidateState.DISPATCHED,
             CandidateState.VERIFIED,
         ):
             self.cancel_active("superseded", cand.created_ns)
@@ -532,46 +482,97 @@ class StreamingScheduler:
         return True
 
 
-def probe_macos_state(timeout_s: float = 2.0) -> dict[str, Any]:
-    """Read-only native macOS state probe via osascript JXA; degrades safely on other OSes."""
-    t0 = time.monotonic()
-    empty = {
-        "app_frontmost": None,
-        "window_title": None,
-        "modal_visible": False,
-        "focus_role": None,
-        "probe_ms": 0.0,
-    }
-    if sys.platform != "darwin":
-        return {**empty, "error": "unsupported_platform"}
+def checked_probe(probe: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """A missing or malformed precondition probe always falls back to the model."""
     try:
-        proc = subprocess.run(
-            ["osascript", "-l", "JavaScript", "-e", _MACOS_PROBE_JXA],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
-        elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
-        if proc.returncode != 0:
-            return {**empty, "probe_ms": elapsed_ms, "error": "rc_nonzero"}
-        lines = proc.stdout.strip().splitlines()
-        if not lines:
-            return {**empty, "probe_ms": elapsed_ms, "error": "empty"}
-        data = json.loads(lines[-1])
-        if "error" in data:
-            return {**empty, "probe_ms": elapsed_ms, "error": str(data["error"])[:120]}
-        return {
-            "app_frontmost": data.get("app"),
-            "window_title": data.get("title"),
-            "modal_visible": bool(data.get("modal", False)),
-            "focus_role": data.get("focus"),
-            "win_count": data.get("win_count"),
-            "probe_ms": elapsed_ms,
-        }
+        data = probe()
     except Exception as exc:
-        return {
-            **empty,
-            "probe_ms": round((time.monotonic() - t0) * 1000.0, 2),
-            "error": str(exc)[:120],
-        }
+        return {"error": type(exc).__name__}
+    if (
+        not isinstance(data, dict)
+        or "error" in data
+        or type(data.get("modal_visible")) is not bool
+        or not isinstance(data.get("app_frontmost"), str)
+        or not data["app_frontmost"].strip()
+        or any(data.get(k) is not None and not isinstance(data[k], str) for k in ("window_title", "focus_role"))
+    ):
+        return {"error": "incomplete_state"}
+    return data
+
+
+def probe_macos_state(timeout_s: float = 2.0) -> dict[str, Any]:
+    """Read the foreground application's own Accessibility tree without sending input."""
+    start = time.monotonic()
+    data: dict[str, Any] = {
+        "app_frontmost": None, "window_title": None, "modal_visible": False, "focus_role": None,
+    }
+
+    def finish(error=None):
+        if error:
+            data["error"] = error
+        data["probe_ms"] = round((time.monotonic() - start) * 1000, 2)
+        return data
+
+    if sys.platform != "darwin":
+        return finish("unsupported_platform")
+    try:
+        import ApplicationServices as ax
+        from AppKit import NSWorkspace
+
+        deadline = start + timeout_s
+
+        def read(element, name):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            if ax.AXUIElementSetMessagingTimeout(element, min(.12, remaining)):
+                raise RuntimeError("ax_timeout_unavailable")
+            code, value = ax.AXUIElementCopyAttributeValue(element, name, None)
+            if code in (ax.kAXErrorAttributeUnsupported, ax.kAXErrorNoValue):
+                return None
+            if code:
+                raise RuntimeError("ax_incomplete")
+            return value
+
+        workspace = NSWorkspace.sharedWorkspace()
+        app = workspace.frontmostApplication()
+        if app is None or not app.localizedName():
+            return finish("unknown_application")
+        pid = app.processIdentifier()
+        data["app_frontmost"] = str(app.localizedName())
+        owner = ax.AXUIElementCreateApplication(pid)
+        focused = read(owner, "AXFocusedWindow")
+        if focused is None:
+            return finish("unknown_window")
+        windows = read(owner, "AXWindows")
+        if not windows or focused not in windows:
+            return finish("window_changed")
+        data["win_count"] = len(windows)
+        title = read(focused, "AXTitle")
+        data["window_title"] = str(title) if title is not None else None
+        for window in windows:
+            role = read(window, "AXSubrole")
+            modal = read(window, "AXModal")
+            if (modal or role in ("AXDialog", "AXSystemDialog")
+                    or read(window, "AXRole") == "AXSheet" or read(window, "AXSheets")):
+                data["modal_visible"] = True
+                return finish()
+            if role != "AXStandardWindow" or modal is None:
+                return finish("unknown_window_state")
+
+        # Some open/save panels report AXStandardWindow and AXModal=false.
+        # Missing document and window controls leave the target ambiguous.
+        if not read(focused, "AXCloseButton") and not read(focused, "AXDocument"):
+            return finish("unverified_window")
+        element = read(owner, "AXFocusedUIElement")
+        if element is not None:
+            role = read(element, "AXRole")
+            data["focus_role"] = str(role) if role else None
+        if read(owner, "AXFocusedWindow") != focused or read(owner, "AXFocusedUIElement") != element:
+            return finish("focus_changed")
+        latest = workspace.frontmostApplication()
+        if latest is None or latest.processIdentifier() != pid:
+            return finish("application_changed")
+        return finish("probe_timeout" if time.monotonic() > deadline else None)
+    except Exception as exc:
+        return finish(type(exc).__name__)

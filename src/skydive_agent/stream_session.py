@@ -1,4 +1,4 @@
-"""MiniSkydive macOS sessions with a persistent local video observer."""
+"""MiniSkydive macOS window sessions with optional continuous local observation."""
 
 import argparse
 import asyncio
@@ -21,6 +21,7 @@ from helljumper.platforms.macos.input import dispatch
 from helljumper.platforms.macos.visibility import visibility
 from helljumper.streaming.backend import Backend
 from helljumper.streaming.live import live_samples
+from helljumper.streaming.scheduler import ChunkScheduler
 from skydive_agent.press_to_talk import released_audio
 
 OBSERVER = "efficientstream-mlx"
@@ -66,7 +67,8 @@ class StreamSession:
         self.turn_started = asyncio.Event()
         self.args, self.ui = args, ui
         self.window = window_by_id(args.window)
-        self.observer = Backend(
+        self.visual = bool(getattr(args, "visual_terra", False))
+        self.observer = None if args.observer == "none" else Backend(
             args.observer, bits=4, compact=args.observer == OBSERVER, bridge_ms=1500
         )
         self.finished = asyncio.Event()
@@ -160,9 +162,9 @@ class StreamSession:
         )
 
     async def frames(self):
-        schedule = self.observer.scheduler(4, 500)
+        schedule = ChunkScheduler(4, 500)
         source = capture(4, self.window.number, region=self.args.region, max_width=1280)
-        async with aclosing(live_samples(source, lambda: schedule)) as samples:
+        async with aclosing(live_samples(source, lambda: schedule, require_boundary=self.visual)) as samples:
             async for frame, selected, chunks in samples:
                 if frame is not None and not frame.idle:
                     self.last_complete = frame.callback_ns
@@ -193,16 +195,14 @@ class StreamSession:
                             "Window fully covered. Video updates unverified."
                         )
                     self.last_callback = frame.callback_ns
-                    self.control.update(
-                        Snapshot(
-                            frame.frame,
-                            frame.pts_ms,
-                            frame.pixels,
-                            changed_ns=self.last_change,
-                        )
-                    )
-                for chunk in chunks:
-                    await self.observer.append(chunk)
+                    if self.visual:
+                        self.control.push(frame)
+                    else:
+                        self.control.update(Snapshot(frame.frame, frame.pts_ms, frame.pixels,
+                                                     changed_ns=self.last_change))
+                if self.observer:
+                    for chunk in chunks:
+                        await self.observer.append(chunk)
 
     async def updates(self):
         async for e in self.observer.events():
@@ -252,8 +252,9 @@ class StreamSession:
         self.task_id += 1
         self.goal = text.strip()
         self.summary = ""
-        self.control.begin(self.goal)
-        self.control.calls = 0
+        if not self.visual:
+            self.control.begin(self.goal)
+            self.control.calls = 0
         self.update_task("active")
         self.phase("working", "Observing")
         log("task_started", task=self.task_id)
@@ -262,7 +263,15 @@ class StreamSession:
     async def plan(self):
         try:
             async with asyncio.timeout(self.args.seconds):
-                await self.control.run(self.action)
+                if self.visual:
+                    from skydive_live.window import WindowTask
+
+                    trial = WindowTask(self.control, self.args.max_calls, execute=self.args.execute,
+                                       one_click=self.args.one_click, post=self.post_window)
+                    status, message = await trial.run(self.goal)
+                else:
+                    await self.control.run(self.action)
+                    status, message = "unavailable", "No confirmed outcome"
         except EndTask as end:
             status, message = end.args
         except TimeoutError:
@@ -271,8 +280,6 @@ class StreamSession:
         except (ValueError, OSError, RuntimeError, LookupError) as exc:
             status, message = "unavailable", str(exc)
             log("task_error", error=type(exc).__name__)
-        else:
-            status, message = "unavailable", "No confirmed outcome"
         self.update_task(status)
         self.phase("idle", "Ready")
         self.send("say", text=message)
@@ -338,31 +345,49 @@ class StreamSession:
             raise EndTask("unavailable", "No remaining call to verify the action")
         if self.args.one_click and (self.posted or verb != "CLICK"):
             raise EndTask("unavailable", "Only one click is permitted")
+        return await self.post_window(snapshot, command)
+
+    async def post_window(self, snapshot, command):
+        verb = command.partition(" ")[0]
+        if not self.args.execute or self.args.one_click and (self.posted or verb != "CLICK"):
+            return "not_permitted"
+        number = snapshot.frame if self.visual else snapshot.number
         identity = self.task_id
 
+        def active():
+            return bool(identity == self.task_id and self.task and not self.task.cancelling()
+                        and not self.finished.is_set() and self.ui.returncode is None
+                        and not self.ui.stdout.at_eof() and number >= self.control.floor
+                        and time.monotonic_ns() - self.last_callback <= 1_500_000_000)
+
         async def post():
-            if (
-                identity != self.task_id
-                or self.task.cancelling()
-                or self.finished.is_set()
-                or self.ui.returncode is not None
-                or self.ui.stdout.at_eof()
-                or snapshot.number < self.control.floor
-                or time.monotonic_ns() - self.last_callback > 1_500_000_000
-            ):
+            if not active():
                 return "stale_or_cancelled"
             fraction, front = visibility(self.window)
             if fraction >= 1 or not front:
                 return "obscured_or_background"
+            if self.visual:
+                from skydive_live.window import ordinary_window
+
+                if not await asyncio.to_thread(ordinary_window, self.window.pid):
+                    return "unconfirmed_focus"
+                if not active() or not self.control.permits(snapshot):
+                    return "stale_visual_basis"
             self.emit_visual_feedback(command)
             t_exec0 = time.monotonic_ns()
-            out = await dispatch(self.window, command, background=False)
+            if self.visual and verb == "TYPE":
+                from skydive_agent.actions.unicode_input import _focused_element
+                from skydive_live.window import post_text
+
+                out = await post_text(self.window, command.partition(" ")[2], active, dispatch, _focused_element)
+            else:
+                out = await dispatch(self.window, command, background=False)
             self.trace(
                 "exec",
-                command,
+                command if self.args.record_model_text else verb,
                 "ok" if out == "input_posted" else out,
                 duration_ms=(time.monotonic_ns() - t_exec0) / 1e6,
-                detail=f"frame={snapshot.number}",
+                detail=f"frame={number}",
             )
             return out
 
@@ -470,7 +495,7 @@ class StreamSession:
                 log("connected", client=data["client"])
                 self.send(
                     "session.created",
-                    provider=self.args.observer,
+                    provider=("MiniSkydive · visual Terra · " if self.visual else "") + self.args.observer,
                     instruction=self.args.instruction,
                 )
                 self.phase("idle", "Ready")
@@ -516,28 +541,36 @@ class StreamSession:
 
     async def run(self):
         async with AsyncExitStack() as cleanup:
-            await self.observer.start(SessionConfig("miniskydive", capacity=2))
-            cleanup.push_async_callback(self.observer.close)
-            await self.observer.instruct(UserCommand(1, ANCHOR))
-            cleanup.push_async_callback(self.observer.cancel, 1)
-            self.control = terra_controller(self.observer, self.record, self.args)
-            cleanup.push_async_callback(self.control.planner.close)
+            if self.observer:
+                await self.observer.start(SessionConfig("miniskydive", capacity=2))
+                cleanup.push_async_callback(self.observer.close)
+                await self.observer.instruct(UserCommand(1, ANCHOR))
+                cleanup.push_async_callback(self.observer.cancel, 1)
+            if self.visual:
+                from skydive_live.window import MODEL, WindowVideo
+
+                self.control = WindowVideo(self.window.number, log, observe=self.observer is not None)
+                model = MODEL
+            else:
+                self.control = terra_controller(self.observer, self.record, self.args)
+                cleanup.push_async_callback(self.control.planner.close)
+                model = self.control.config.model
             log(
                 "configuration",
                 window=self.args.window,
                 region=self.args.region,
                 execute=self.args.execute,
-                checkpoint=MANIFEST[self.args.observer],
-                bits=4,
-                compact=self.observer.compact,
-                planner=self.control.config.model,
+                checkpoint=MANIFEST[self.args.observer] if self.observer else None,
+                bits=4 if self.observer else None,
+                compact=self.observer.compact if self.observer else None,
+                planner=model,
+                visual_terra=self.visual,
             )
             async with asyncio.TaskGroup() as group:
                 self.group = group
-                workers = [
-                    group.create_task(f())
-                    for f in (self.receive, self.frames, self.updates)
-                ]
+                workers = [group.create_task(self.receive()), group.create_task(self.frames())]
+                if self.observer:
+                    workers.append(group.create_task(self.updates()))
                 if self.replay:
                     workers.append(group.create_task(self.replay_voice()))
                 if self.args.once:
@@ -570,6 +603,7 @@ async def main(args, replay=None):
     }
     env.update(
         MINISKYDIVE_WINDOW=str(args.window),
+        MINISKYDIVE_VISUAL_TERRA=str(int(args.visual_terra)),
         MINISKYDIVE_OBSERVER=args.observer,
         MINISKYDIVE_EXECUTE=str(int(args.execute)),
         MINISKYDIVE_ONCE=str(int(args.once)),
@@ -593,10 +627,13 @@ async def main(args, replay=None):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    # Sending the window to a remote model requires the full opt-in flag.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--client", type=Path, required=True)
     parser.add_argument("--window", type=int, required=True)
-    parser.add_argument("--observer", choices=[OBSERVER, MINICPM], default=OBSERVER)
+    parser.add_argument("--visual-terra", action="store_true",
+                        help="Use MiniSkydive and send task text and selected window images to Terra")
+    parser.add_argument("--observer", choices=["none", OBSERVER, MINICPM])
     parser.add_argument("--instruction")
     parser.add_argument("--debug-trace", action="store_true", help="开启双工流实时调试小窗与 JSONL 性能日志")
     parser.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
@@ -619,6 +656,12 @@ def parse_args(argv=None):
     parser.add_argument("--seconds", type=int, default=120)
     parser.add_argument("--record-model-text", action="store_true")
     args = parser.parse_args(argv)
+    if args.observer is None:
+        args.observer = "none" if args.visual_terra else OBSERVER
+    if args.observer == "none" and not args.visual_terra:
+        parser.error("--observer none requires --visual-terra")
+    if args.visual_terra and args.plan_only:
+        parser.error("Use --visual-terra without --execute for a read-only preview")
     if args.one_click and not (args.once and args.execute):
         parser.error("--one-click requires --execute --once")
     if args.execute and args.region:

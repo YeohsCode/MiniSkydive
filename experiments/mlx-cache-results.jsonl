@@ -1,0 +1,159 @@
+{"run":"ref1","model":"qwen3-vl-4b-instruct-4bit","budget":2048,"load_s":0.9144873750628904}
+{"run":"ref1","id":"edit","turns":2,"answer":"Red","s":0.99,"input":121,"cached":0}
+{"run":"ref1","id":"edit","turns":4,"answer":"Red","s":0.136,"input":139,"cached":122}
+{"run":"ref1","id":"cold","turns":4,"answer":"Purple","s":0.328,"input":139,"cached":0}
+{"run":"ref1","id":"cancel","turns":4,"answer":"Red","s":0.08,"input":138,"cached":121}
+{"run":"ref1","id":"frame","turns":2,"answer":"Red","s":0.295,"input":121,"cached":0}
+{"run":"ref1","frame":{"ok":true,"added_tokens":115,"cached_tokens":237,"elapsed_ms":229.4,"video_frames_ingested":1}}
+{"run":"ref1","id":"frame","turns":4,"answer":"Blue","s":0.084,"input":266,"cached":237}
+{"run":"ref1","edit_matches_cold":false,"cancel_matches_cold":false,"colors":["Red","Blue"]}
+{"run":"ref1","id":"budget","turns":2,"answer":"Red","s":2.492,"input":1691,"cached":0}
+{"run":"ref1","id":"budget","turns":4,"answer":"Blue","s":1.15,"input":2355,"cached":1692}
+{"run":"ref1","id":"budget","turns":6,"answer":"Red","s":4.021,"input":2469,"cached":0}
+{"run":"ref1","id":"budget","turns":8,"answer":"Blue","s":4.414,"input":2583,"cached":0}
+{"run":"cur1","model":"qwen3-vl-4b-instruct-4bit","budget":2048,"load_s":0.6990989169571549}
+{"run":"cur1","id":"edit","turns":2,"answer":"Red","s":0.318,"input":121,"cached":0}
+{"run":"cur1","id":"edit","turns":4,"answer":"Purple","s":0.083,"input":139,"cached":121}
+{"run":"cur1","id":"cold","turns":4,"answer":"Purple","s":0.342,"input":139,"cached":0}
+{"run":"cur1","id":"cancel","turns":4,"answer":"Purple","s":0.358,"input":139,"cached":0}
+{"run":"cur1","id":"frame","turns":2,"answer":"Red","s":0.276,"input":121,"cached":0}
+{"run":"cur1","frame":{"ok":true,"added_tokens":115,"cached_tokens":237,"elapsed_ms":296.0,"video_frames_ingested":1}}
+{"run":"cur1","id":"frame","turns":4,"answer":"Blue","s":0.09,"input":257,"cached":237}
+{"run":"cur1","edit_matches_cold":true,"cancel_matches_cold":true,"colors":["Red","Blue"]}
+{"run":"cur1","id":"budget","turns":2,"answer":"Red","s":2.844,"input":1691,"cached":0}
+{"run":"cur1","id":"budget","turns":4,"answer":"Blue","s":1.35,"input":2355,"cached":1692}
+{"run":"cur1","id":"budget","turns":6,"answer":"Red","s":1.648,"input":2469,"cached":1691}
+{"run":"cur1","id":"budget","turns":8,"answer":"Blue","s":1.91,"input":2583,"cached":1691}
+{"run":"curLong1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5776167920557782}
+{"run":"curLong1","id":"edit","turns":2,"answer":"Red","s":0.527,"input":121,"cached":0}
+{"run":"curLong1","id":"edit","turns":4,"answer":"Purple","s":0.099,"input":139,"cached":121}
+{"run":"curLong1","id":"cold","turns":4,"answer":"Purple","s":0.276,"input":139,"cached":0}
+{"run":"curLong1","id":"cancel","turns":4,"answer":"Purple","s":0.276,"input":139,"cached":0}
+{"run":"curLong1","id":"frame","turns":2,"answer":"Red","s":0.24,"input":121,"cached":0}
+{"run":"curLong1","frame":{"ok":true,"added_tokens":115,"cached_tokens":237,"elapsed_ms":225.3,"video_frames_ingested":1}}
+{"run":"curLong1","id":"frame","turns":4,"answer":"Blue","s":0.062,"input":257,"cached":237}
+{"run":"curLong1","edit_matches_cold":true,"cancel_matches_cold":true,"colors":["Red","Blue"]}
+{"run":"curLong1","id":"budget","turns":2,"answer":"Red","s":34.896,"input":16027,"cached":0}
+{"run":"curLong1","id":"budget","turns":4,"answer":"Blue","s":2.247,"input":16691,"cached":16028}
+{"run":"curLong1","id":"budget","turns":6,"answer":"Red","s":2.738,"input":16805,"cached":16027}
+{"run":"curLong1","id":"budget","turns":8,"answer":"Blue","s":3.038,"input":16919,"cached":16027}
+{"run":"refLong1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5188933339668438}
+{"run":"refLong1","id":"edit","turns":2,"answer":"Red","s":0.276,"input":121,"cached":0}
+{"run":"refLong1","id":"edit","turns":4,"answer":"Red","s":0.063,"input":139,"cached":122}
+{"run":"refLong1","id":"cold","turns":4,"answer":"Purple","s":0.298,"input":139,"cached":0}
+{"run":"refLong1","id":"cancel","turns":4,"answer":"Red","s":0.062,"input":138,"cached":121}
+{"run":"refLong1","id":"frame","turns":2,"answer":"Red","s":0.257,"input":121,"cached":0}
+{"run":"refLong1","frame":{"ok":true,"added_tokens":115,"cached_tokens":237,"elapsed_ms":241.8,"video_frames_ingested":1}}
+{"run":"refLong1","id":"frame","turns":4,"answer":"Blue","s":0.067,"input":266,"cached":237}
+{"run":"refLong1","edit_matches_cold":false,"cancel_matches_cold":false,"colors":["Red","Blue"]}
+{"run":"refLong1","id":"budget","turns":2,"answer":"Red","s":36.389,"input":16027,"cached":0}
+{"run":"refLong1","id":"budget","turns":4,"answer":"Blue","s":2.173,"input":16691,"cached":16028}
+{"run":"refLong1","id":"budget","turns":6,"answer":"Red","s":38.644,"input":16805,"cached":0}
+{"run":"refLong1","id":"budget","turns":8,"answer":"Blue","s":38.168,"input":16919,"cached":0}
+{"run":"refLong2","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.8858931249706075}
+{"run":"refLong2","id":"edit","turns":2,"answer":"Red","s":0.273,"input":121,"cached":0}
+{"run":"refLong2","id":"edit","turns":4,"answer":"Red","s":0.063,"input":139,"cached":122}
+{"run":"refLong2","id":"cold","turns":4,"answer":"Purple","s":0.28,"input":139,"cached":0}
+{"run":"refLong2","id":"cancel","turns":4,"answer":"Red","s":0.06,"input":138,"cached":121}
+{"run":"refLong2","id":"frame","turns":2,"answer":"Red","s":0.239,"input":121,"cached":0}
+{"run":"refLong2","frame":{"ok":true,"added_tokens":115,"cached_tokens":237,"elapsed_ms":225.6,"video_frames_ingested":1}}
+{"run":"refLong2","id":"frame","turns":4,"answer":"Blue","s":0.063,"input":266,"cached":237}
+{"run":"refLong2","edit_matches_cold":false,"cancel_matches_cold":false,"colors":["Red","Blue"]}
+{"run":"refLong2","id":"budget","turns":2,"answer":"Red","s":33.838,"input":16027,"cached":0}
+{"run":"refLong2","id":"budget","turns":4,"answer":"Blue","s":2.294,"input":16691,"cached":16028}
+{"run":"refLong2","id":"budget","turns":6,"answer":"Red","s":38.942,"input":16805,"cached":0}
+{"run":"refLong2","id":"budget","turns":8,"answer":"Blue","s":39.459,"input":16919,"cached":0}
+{"run":"curLong2","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.9221056249225512}
+{"run":"curLong2","id":"edit","turns":2,"answer":"Red","s":0.275,"input":121,"cached":0}
+{"run":"curLong2","id":"edit","turns":4,"answer":"Purple","s":0.061,"input":139,"cached":121}
+{"run":"curLong2","id":"cold","turns":4,"answer":"Purple","s":0.279,"input":139,"cached":0}
+{"run":"curLong2","id":"cancel","turns":4,"answer":"Purple","s":0.283,"input":139,"cached":0}
+{"run":"curLong2","id":"frame","turns":2,"answer":"Red","s":0.246,"input":121,"cached":0}
+{"run":"curLong2","frame":{"ok":true,"added_tokens":103,"cached_tokens":225,"elapsed_ms":229.1,"video_frames_ingested":1}}
+{"run":"curLong2","id":"frame","turns":4,"answer":"Blue","s":0.245,"input":235,"cached":122}
+{"run":"curLong2","edit_matches_cold":true,"cancel_matches_cold":true,"colors":["Red","Blue"]}
+{"run":"curLong2","id":"budget","turns":2,"answer":"Red","s":35.38,"input":16027,"cached":0}
+{"run":"curLong2","id":"budget","turns":4,"answer":"Blue","s":2.726,"input":16691,"cached":16028}
+{"run":"curLong2","id":"budget","turns":6,"answer":"Red","s":2.841,"input":16805,"cached":16027}
+{"run":"curLong2","id":"budget","turns":8,"answer":"Blue","s":3.076,"input":16919,"cached":16027}
+{"run":"curFrames1","model":"qwen3-vl-4b-instruct-4bit","budget":2048,"load_s":0.8939478329848498}
+{"run":"curFrames1","id":"live-0","turns":2,"answer":"Red","s":0.281,"input":121,"cached":0}
+{"run":"curFrames1","initial":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":229.4,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":226.5,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames1","id":"live-0","turns":4,"answer":"Blue","s":0.119,"input":235,"cached":230}
+{"run":"curFrames1","id":"fresh-0","turns":4,"answer":"Blue","s":0.443,"input":235,"cached":0}
+{"run":"curFrames1","id":"live-1","turns":2,"answer":"Red","s":0.239,"input":121,"cached":0}
+{"run":"curFrames1","initial":{"ok":true,"added_tokens":107,"cached_tokens":229,"elapsed_ms":224.8,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":107,"cached_tokens":229,"elapsed_ms":225.0,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames1","id":"live-1","turns":4,"answer":"Blue","s":0.24,"input":235,"cached":122}
+{"run":"curFrames1","id":"fresh-1","turns":4,"answer":"Blue","s":0.442,"input":235,"cached":0}
+{"run":"curFrames1","id":"live-2","turns":2,"answer":"Red","s":0.238,"input":121,"cached":0}
+{"run":"curFrames1","initial":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":225.1,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":225.7,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames1","id":"live-2","turns":4,"answer":"Red","s":0.237,"input":235,"cached":122}
+{"run":"curFrames1","id":"fresh-2","turns":4,"answer":"Red","s":0.442,"input":235,"cached":0}
+{"run":"prunePre","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5128404169809073}
+{"run":"prunePre","id":"archive","turns":2,"answer":"say \"red\"","s":4.787,"input":3318,"cached":0}
+{"run":"prunePre","id":"archive","turns":4,"answer":"say \"blue\"","s":4.812,"input":3360,"cached":0}
+{"run":"prunePre","id":"fresh","turns":4,"answer":"say \"blue\"","s":4.89,"input":3360,"cached":0}
+{"run":"prunePre","id":"archive","turns":4,"answer":"red","s":0.321,"input":176,"cached":0}
+{"run":"prunePost","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.510475542047061}
+{"run":"prunePost","id":"archive","turns":2,"answer":"say \"red\"","s":4.831,"input":3318,"cached":0}
+{"run":"prunePost","id":"archive","turns":4,"answer":"say \"blue\"","s":0.431,"input":3360,"cached":3195}
+{"run":"prunePost","id":"fresh","turns":4,"answer":"say \"blue\"","s":4.823,"input":3360,"cached":0}
+{"run":"prunePost","id":"archive","turns":4,"answer":"red","s":0.322,"input":176,"cached":0}
+{"run":"curFrames3","model":"qwen3-vl-4b-instruct-4bit","budget":2048,"load_s":0.5115600000135601}
+{"run":"curFrames3","id":"live-0","turns":2,"answer":"Red","s":0.301,"input":121,"cached":0}
+{"run":"curFrames3","initial":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":229.9,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":225.3,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames3","id":"live-0","turns":4,"answer":"Blue","s":0.035,"input":235,"cached":230}
+{"run":"curFrames3","id":"fresh-0","turns":4,"answer":"Blue","s":0.444,"input":235,"cached":0}
+{"run":"curFrames3","id":"live-1","turns":2,"answer":"Red","s":0.242,"input":121,"cached":0}
+{"run":"curFrames3","initial":{"ok":true,"added_tokens":107,"cached_tokens":229,"elapsed_ms":225.0,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":107,"cached_tokens":229,"elapsed_ms":224.1,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames3","id":"live-1","turns":4,"answer":"Blue","s":0.241,"input":235,"cached":122}
+{"run":"curFrames3","id":"fresh-1","turns":4,"answer":"Blue","s":0.441,"input":235,"cached":0}
+{"run":"curFrames3","id":"live-2","turns":2,"answer":"Red","s":0.239,"input":121,"cached":0}
+{"run":"curFrames3","initial":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":225.5,"video_frames_ingested":1},"latest":{"ok":true,"added_tokens":108,"cached_tokens":230,"elapsed_ms":225.0,"video_frames_ingested":2},"out_of_order":{"ok":false,"reason":"stale_frame"}}
+{"run":"curFrames3","id":"live-2","turns":4,"answer":"Red","s":0.238,"input":235,"cached":122}
+{"run":"curFrames3","id":"fresh-2","turns":4,"answer":"Red","s":0.441,"input":235,"cached":0}
+{"run":"curSmall3","model":"qwen3-vl-4b-instruct-4bit","budget":2048,"load_s":0.5128129590302706}
+{"run":"curSmall3","id":"edit","turns":2,"answer":"Red","s":0.279,"input":121,"cached":0}
+{"run":"curSmall3","id":"edit","turns":4,"answer":"Purple","s":0.063,"input":139,"cached":121}
+{"run":"curSmall3","id":"cold","turns":4,"answer":"Purple","s":0.28,"input":139,"cached":0}
+{"run":"curSmall3","id":"cancel","turns":4,"answer":"Purple","s":0.275,"input":139,"cached":0}
+{"run":"curSmall3","id":"frame","turns":2,"answer":"Red","s":0.24,"input":121,"cached":0}
+{"run":"curSmall3","frame":{"ok":true,"added_tokens":103,"cached_tokens":225,"elapsed_ms":223.7,"video_frames_ingested":1}}
+{"run":"curSmall3","id":"frame","turns":4,"answer":"Blue","s":0.239,"input":235,"cached":122}
+{"run":"curSmall3","edit_matches_cold":true,"cancel_matches_cold":true,"colors":["Red","Blue"]}
+{"run":"curSmall3","id":"budget","turns":2,"answer":"Red","s":2.388,"input":1691,"cached":0}
+{"run":"curSmall3","id":"budget","turns":4,"answer":"Blue","s":1.074,"input":2355,"cached":1692}
+{"run":"curSmall3","id":"budget","turns":6,"answer":"Red","s":1.322,"input":2469,"cached":1691}
+{"run":"curSmall3","id":"budget","turns":8,"answer":"Blue","s":1.539,"input":2583,"cached":1691}
+{"run":"prunePost2","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5190235839691013}
+{"run":"prunePost2","id":"archive","turns":2,"answer":"say \"red\"","s":4.833,"input":3318,"cached":0}
+{"run":"prunePost2","id":"archive","turns":4,"answer":"say \"blue\"","s":0.438,"input":3360,"cached":3195}
+{"run":"prunePost2","id":"fresh","turns":4,"answer":"say \"blue\"","s":5.052,"input":3360,"cached":0}
+{"run":"prunePost2","id":"archive","turns":4,"answer":"red","s":0.33,"input":176,"cached":0}
+{"run":"prunePre2","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5127930829767138}
+{"run":"prunePre2","id":"archive","turns":2,"answer":"say \"red\"","s":5.147,"input":3318,"cached":0}
+{"run":"prunePre2","id":"archive","turns":4,"answer":"say \"blue\"","s":5.342,"input":3360,"cached":0}
+{"run":"prunePre2","id":"fresh","turns":4,"answer":"say \"blue\"","s":5.449,"input":3360,"cached":0}
+{"run":"prunePre2","id":"archive","turns":4,"answer":"red","s":0.348,"input":176,"cached":0}
+{"run":"simpleCold1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5146035409998149}
+{"run":"simpleCold1","id":"archive","turns":2,"answer":"say \"red\"","s":4.03,"input":2777,"cached":0}
+{"run":"simpleCold1","id":"archive","turns":4,"answer":"say \"blue\"","s":4.225,"input":2819,"cached":0}
+{"run":"simpleCold1","id":"fresh","turns":4,"answer":"say \"blue\"","s":4.344,"input":2819,"cached":0}
+{"run":"simpleCold1","id":"archive","turns":4,"answer":"red","s":0.336,"input":176,"cached":0}
+{"run":"simpleWarm1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5134260000195354}
+{"run":"simpleWarm1","id":"archive","turns":2,"answer":"say \"red\"","s":4.329,"input":2777,"cached":0}
+{"run":"simpleWarm1","id":"archive","turns":4,"answer":"say \"blue\"","s":0.438,"input":2819,"cached":2654}
+{"run":"simpleWarm1","id":"fresh","turns":4,"answer":"say \"blue\"","s":4.499,"input":2819,"cached":0}
+{"run":"simpleWarm1","id":"archive","turns":4,"answer":"red","s":0.344,"input":176,"cached":0}
+{"run":"formsWarm1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5155705410288647}
+{"run":"formsWarm1","seed":71989873,"first":238,"second":700,"distractor":744}
+{"run":"formsWarm1","id":"archive","turns":2,"answer":"say \"238\"","s":4.781,"input":2922,"cached":0}
+{"run":"formsWarm1","id":"archive","turns":4,"answer":"say \"700\"","s":0.762,"input":2967,"cached":2654}
+{"run":"formsWarm1","id":"fresh","turns":4,"answer":"say \"700\"","s":4.891,"input":2967,"cached":0}
+{"run":"formsWarm1","id":"archive","turns":4,"answer":"238","s":0.684,"input":324,"cached":0}
+{"run":"formsCold1","model":"qwen3-vl-4b-instruct-4bit","budget":16384,"load_s":0.5207760831108317}
+{"run":"formsCold1","seed":71989873,"first":238,"second":700,"distractor":744}
+{"run":"formsCold1","id":"archive","turns":2,"answer":"say \"238\"","s":4.786,"input":2922,"cached":0}
+{"run":"formsCold1","id":"archive","turns":4,"answer":"say \"700\"","s":4.875,"input":2967,"cached":0}
+{"run":"formsCold1","id":"fresh","turns":4,"answer":"say \"700\"","s":4.887,"input":2967,"cached":0}
+{"run":"formsCold1","id":"archive","turns":4,"answer":"238","s":0.671,"input":324,"cached":0}

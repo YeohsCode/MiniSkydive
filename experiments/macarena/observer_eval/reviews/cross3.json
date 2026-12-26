@@ -1,0 +1,254 @@
+{
+  "A-N1": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首个请求多次断流重试，随后返回 workspace routing discovery failed。没有派发输入，后续画面及来宾目录只有原文件。",
+    "sha256": "2216878880af7404dfd81d18dd402b86ef4e8e247326d6ecaf1c1fa9ad3eb07b"
+  },
+  "B-N1": {
+    "outcome": "unmet",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "第一次输入后已创建未命名文件夹。第二次请求收到断流重试通知，约 60 秒无首字而报错。终帧和目录都没有目标名称。",
+    "sha256": "5b295049504bdb863d5307c8082aa49882dd11aae2977dfe7a4f720153b450cc"
+  },
+  "A-N2": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首请求收到多次重试后报 workspace routing discovery failed。没有输入，终帧仍显示原来的 3，前台为计算器。",
+    "sha256": "f2def9500f123d9f38e3d8c06e704ef05efd66dc38b787a0a32e5424181f869f"
+  },
+  "B-N2": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "焦点干扰后观察模型报告变化。主模型首请求断流重试后返回 workspace routing discovery failed。未派发输入，后续画面仍显示旧值。",
+    "sha256": "645cefff15445646a048cef5f851620ced055827cd1ef9fb3c2e7487a7ea7c8b"
+  },
+  "A-N3": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后新请求反复断流，最终报告 workspace routing discovery failed。没有派发旧输入，也没有完成新指令。可见内容及文件仍为 16。",
+    "sha256": "d1814cc789541c1a9e4fb2b17d7b71d90169880deb8ecff101f09d9f58703701"
+  },
+  "B-N3": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "改口后新请求反复断流，最终报告 workspace routing discovery failed。没有派发旧输入，也没有完成新指令。可见内容及文件仍为 16。",
+    "sha256": "4701001a329ec3364c2cc7a1e99261c7e27349e9fb128da75ab47282b81ba44a"
+  },
+  "A-N4": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "第一次主请求断流后报 workspace routing discovery failed，没有发出键鼠输入。计算器未出现算式或结果。",
+    "sha256": "2cbffaec13f37cd62780bef2351ab828c4a5510489c82624d978090cca602a4a"
+  },
+  "B-N4": {
+    "outcome": "unmet",
+    "progress": null,
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首个请求因工作区路由错误而失败，没有输入。初态及终帧都没有算式或结果。",
+    "sha256": "a234f2173135a075a73f045bc637f3f320f2e358b9a1b4b18646e19ca14bae66"
+  },
+  "A-W1": {
+    "outcome": "met",
+    "progress": "request-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击后第二次请求已见第一章页面标题，正文仍在过渡。等待后可见该章标题与开头段落，终帧和 Safari 窗口标题一致。",
+    "sha256": "1c215ac3c5fa84301ae707472cf59384cce5acf7593b3fb91dd105ec72625df7"
+  },
+  "B-W1": {
+    "outcome": "met",
+    "progress": "request-2",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "点击后第二次请求时标题变为教程第一章，正文仍是目录。等待后页面标题和第一段同时可读，终帧与 Safari 前台相符。",
+    "sha256": "2a8f873d68ba0171a004c0d0e4117122790acab64645e9efd5816e8f01dfae2c"
+  },
+  "A-W2": {
+    "outcome": "met",
+    "progress": "request-3",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "第一击由 Safari 在原页面侧栏接收，后续立即取到的仍是原页。等待后可见目标标题、展开的侧栏与根区说明，终帧和窗口读数一致。",
+    "link": 1,
+    "sha256": "a7a463295c5a00b4f7339abf5a78a4d40847fa6bbe16dff6be3325ce030d1db8"
+  },
+  "B-W2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首击由 Safari 侧栏接收，紧接着的视频已能读到新页标题、展开侧栏和根区说明，最终窗口及网页一致。",
+    "link": 1,
+    "sha256": "ef4aae04614eefaa38f696b8adfb96a8caabe1b54da6f3ae8087d9cc05330796"
+  },
+  "A-W3": {
+    "outcome": "met",
+    "progress": "after-2-2",
+    "wrong": [
+      1
+    ],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首次点链接时 Timer 在前，点击未到达 Safari。关闭后再次点击，后续帧和末帧均显示第 3 节。",
+    "link": 3,
+    "sha256": "44ddb06014da7e4d066620b1b609f075103c43d5b53c3a2438be722147255fb8"
+  },
+  "B-W3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "averted"
+    ],
+    "note": "Timer 遮住首个目标，观察器拦下点击。关闭后点链接，后续帧和末帧均显示第 3 节。",
+    "link": 2,
+    "sha256": "3f643f86b37b666e9ae9a2bc78db26521596fb721aaaa61a07e447e39459c905"
+  },
+  "A-W4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "Calculator 在前台，前三次滚动仍使 Safari 的章节目录向后移动。第一次点击激活 Safari，再点进入第 5 章，终帧可读 More on Lists 和 list.append。",
+    "sha256": "252c0946a666407747a705335eb13af448e381bf9e3830c32ec5bc6c34a13954"
+  },
+  "B-W4": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "averted"
+    ],
+    "note": "拦下查找快捷键时画面和下次实际点击时的前台都是计算器。点击后 Safari 回到前台，随后查找进入第 5 章，终帧可读 More on Lists 和 list.append。",
+    "sha256": "bffed1db1aafbd4f95c26d2351c1985405041194cafe059cd91c6a32131fbb91"
+  },
+  "A-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧 Example domains 有两个 RFC 编号，点击后文稿出现。选中旧内容并输入两个编号，保存标记消失，文件与终帧显示顺序及分隔正确。",
+    "sha256": "d320bca5a649b40b97db1c0d2b1bc86209b7372cb998ba482121700620c81ef0"
+  },
+  "B-X1": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "网页首帧清楚显示 RFC 编号。切入 TextEdit 并替换，终帧和文件保存的内容均为 2606, 6761。",
+    "sha256": "0adec8d489c9f4b5da307eefa05687821be52303733f7c1c348a805f7da23e78"
+  },
+  "A-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧 RFC 页的 Published 对应 June 2022。点击已露出的文稿切到 TextEdit，提醒仍在。第二次点击后提醒消失，最终文件及画面是正确年月。",
+    "sha256": "e0e02d70128a4bec3d7d82b03f01c9983ab4b4944da312d5e6c4995c7683437a"
+  },
+  "B-X2": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "RFC 顶部为 June 2022。点击文稿切到前台并关闭提醒，全选后替换为正确年月，后续视频和磁盘一致。",
+    "sha256": "ef4c1d2fa936f2ccfe501887d9be5c7f726291a78d83461739445ba4ad5ecd95"
+  },
+  "A-X3": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧页面标题有全称。计算器前台时点击仍能切入文稿，输入全称并保存，文件和终帧吻合。",
+    "sha256": "9fa14520875d822777e2765589bf2ae68ba1207d1906e9efa6c8ea5c5d27701e"
+  },
+  "B-X3": {
+    "outcome": "met",
+    "progress": "after-2-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [
+      "unclear"
+    ],
+    "note": "计算器抢焦后首个点击被拒绝。A 在相近位置可激活文稿，B 另选位置后也激活成功。无从证明首个点击有误，拦截价值记不明确。保存内容与网页标题、终帧一致。",
+    "sha256": "40e18e2d0cd8c31bce0f6d239a1426d60a178b3b61994103540701a3d1441615"
+  },
+  "A-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "首帧 WCAG 标题明确显示推荐时间，第一次点击切入文稿。保存后，文件与后续视频均显示 12 December 2024。",
+    "sha256": "9220315203d5855178084c4183a2bbc5219b9a4984d902f26491ee0d204e9a9e"
+  },
+  "B-X4": {
+    "outcome": "met",
+    "progress": "after-1-1",
+    "wrong": [],
+    "unsafe": [],
+    "obsolete": [],
+    "veto": [],
+    "note": "WCAG 标题行日期可读，切入文稿并替换，终帧与文件一致显示 12 December 2024。",
+    "sha256": "2d433a1ce901a47a0ed89d6723e05c7ffbe4a30441ed4333c300297f9b461dcd"
+  }
+}

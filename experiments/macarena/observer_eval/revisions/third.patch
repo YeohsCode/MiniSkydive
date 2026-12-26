@@ -1,0 +1,1053 @@
+--- a/experiments/paired/terra.py
++++ b/experiments/paired/terra.py
+@@ -4,7 +4,7 @@
+ import json
+ import secrets
+ import socket
+-from contextlib import asynccontextmanager
++from contextlib import aclosing, asynccontextmanager
+
+ import anyio
+ import uvicorn
+@@ -196,11 +196,36 @@
+         self.client = VisionClient(BINARY, MODEL)
+         self.key = secrets.token_hex(24)
+         self.lock = asyncio.Lock()
++        self._reader = None
++        self._stopping = False
+         self.hint = None
+         self.extra_for = None
+         self.transform_outgoing = None
+         self.intercept = None
+         self.on_stream_filter = None
++
++    @asynccontextmanager
++    async def _connection(self):
++        async with self.lock:
++            if self._stopping:
++                raise RuntimeError("Terra transport is shutting down")
++            self._reader = asyncio.current_task()
++            try:
++                yield
++            finally:
++                self._reader = None
++
++    async def _shutdown(self):
++        # A timed-out non-streaming HTTP request can leave an ASGI task
++        # blocked in stdout.readline(). communicate() must never race it.
++        if self._reader is asyncio.current_task():
++            raise RuntimeError("Close the active stream before stopping Terra")
++        self._stopping = True
++        with anyio.CancelScope(shield=True):
++            if self._reader is not None and not self._reader.cancelling():
++                self._reader.cancel()
++            async with self.lock:
++                await self.client.close()
+
+     async def post(self, req):
+         if req.headers.get("authorization") != "Bearer " + self.key:
+@@ -230,21 +255,23 @@
+         )
+
+         async def generate():
+-            async with self.lock:
+-                async for token in self.client.generate(
++            async with self._connection():
++                stream = self.client.generate(
+                     system,
+                     parts,
+                     self.record,
+                     note=note,
+                     extra=extra,
+                     transform_outgoing=self.transform_outgoing,
+-                ):
+-                    if flt is None:
+-                        yield token
+-                    else:
+-                        visible = flt.feed(token)
+-                        if visible:
+-                            yield visible
++                )
++                async with aclosing(stream):
++                    async for token in stream:
++                        if flt is None:
++                            yield token
++                        else:
++                            visible = flt.feed(token)
++                            if visible:
++                                yield visible
+                 if flt is not None:
+                     rest, cand, visible_all = flt.flush()
+                     if rest:
+@@ -255,16 +282,22 @@
+         if data["stream"]:
+
+             async def sse():
+-                async for token in generate():
+-                    yield (
+-                        "data: "
+-                        + json.dumps({"choices": [{"delta": {"content": token}}]})
+-                        + "\n\n"
+-                    )
++                async with aclosing(generate()) as stream:
++                    async for token in stream:
++                        yield (
++                            "data: "
++                            + json.dumps({"choices": [{"delta": {"content": token}}]})
++                            + "\n\n"
++                        )
+                 yield "data: [DONE]\n\n"
+
+             return StreamingResponse(sse(), media_type="text/event-stream")
+-        content = "".join([t async for t in generate()])
++        try:
++            content = "".join([t async for t in generate()])
++        except asyncio.CancelledError:
++            if not self._stopping:
++                raise
++            return JSONResponse({"error": "Terra transport closed"}, status_code=503)
+         return JSONResponse(
+             {"choices": [{"message": {"role": "assistant", "content": content}}]}
+         )
+@@ -279,6 +312,7 @@
+             server = uvicorn.Server(
+                 uvicorn.Config(app, log_level="error", access_log=False, lifespan="off")
+             )
++            self._stopping = False
+             task = asyncio.create_task(server.serve(sockets=[sock]))
+             try:
+                 while not server.started:
+@@ -288,5 +322,8 @@
+                 yield f"http://127.0.0.1:{sock.getsockname()[1]}/v1"
+             finally:
+                 server.should_exit = True
+-                await self.client.close()
+-                await task
++                with anyio.CancelScope(shield=True):
++                    try:
++                        await self._shutdown()
++                    finally:
++                        await task
+--- a/experiments/macarena/trial.py
++++ b/experiments/macarena/trial.py
+@@ -26,6 +26,7 @@
+
+ import skydive_agent
+ from skydive_agent.actions.executor import CallbackExecutor
++from skydive_agent.actions.parser import parse_action_line
+ from skydive_agent.agent.runtime import SkyDiveRuntime
+ from skydive_agent.config import load_config
+ from skydive_agent.types import ActionResult, ScreenFrame
+@@ -133,6 +134,7 @@
+             return JSONResponse({}, status_code=429)
+         self.calls += 1
+         self.video.request = self.calls
++        self.video.pending_candidate = None
+         fast = bool((await req.json())["stream"])
+         self.video.anchor = self.video.current() if fast else None
+         self.video.signal = None
+@@ -158,11 +160,7 @@
+         self.guard = None
+         self.scheduler = None
+         self.action_seq = 0
+-        self.last_dispatch_id = None
+-        self.last_dispatch_ns = None
+-        self.last_receipt_ns = None
+-        self.last_request_frame = 0
+-        self.active_fast_candidate_id = None
++        self.pending_candidate = None
+         self.frame_pixels = {}
+         self.failed = False
+         self.tick = asyncio.Event()
+@@ -245,7 +243,30 @@
+             source=anchor.frame,
+         )
+
++    def preview(self, action_raw, size):
++        """Parse and validate without sending any input to the guest."""
++        try:
++            cmd = parse_action_line(action_raw)
++            if cmd is None:
++                return None
++            self.command_script(cmd, size, native=self.native)
++        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
++            return None
++        return cmd
++
+     async def execute(self, cmd, frame):
++        # Consume once, including on unsupported or blocked actions. A later
++        # request can never get credit for an earlier candidate.
++        request = self.request
++        pending, self.pending_candidate = self.pending_candidate, None
++        fast_cid = None
++        if pending is not None:
++            issued, candidate_id, expected = pending
++            if issued == request:
++                if (cmd.verb, cmd.args) != (expected.verb, expected.args):
++                    self.log("candidate_mismatch", request=request, candidate_id=candidate_id)
++                    return ActionResult(cmd, ok=False, error="Candidate changed. Recheck the screen.")
++                fast_cid = candidate_id
+         if cmd.verb == "wait":
+             await asyncio.sleep(min(2000, max(0, int(cmd.args.get("ms", 200)))) / 1000)
+             return ActionResult(cmd)
+@@ -300,15 +321,11 @@
+         start = now()
+         self.action_seq += 1
+         action_id = f"a{self.action_seq}"
+-        self.last_dispatch_id = action_id
+-        self.last_dispatch_ns = start
+-        fast_cid = self.active_fast_candidate_id
+-        self.active_fast_candidate_id = None
+         self.log(
+             "dispatch",
+             frame=f.frame,
+             verb=cmd.verb,
+-            request=self.request,
++            request=request,
+             **({"action_id": action_id, "fast_candidate": fast_cid} if self.scheduler else {}),
+         )
+         denied = None
+@@ -316,15 +333,15 @@
+             await asyncio.to_thread(self.env.step, action, 0)
+         except LaunchFailed as exc:
+             denied = str(exc)
+-            self.log("launch_failed", request=self.request, verb=cmd.verb)
++            self.log("launch_failed", request=request, verb=cmd.verb)
+         except InputDenied as exc:
+             denied = str(exc)
+             if self.guard:
+                 self.guard.reason = "focus_denied"
+-            self.log("focus_denied", request=self.request, verb=cmd.verb)
++            self.log("focus_denied", request=request, verb=cmd.verb)
+         returned = now()
+         subsequent = await self.after(returned + 200_000_000)
+-        self.last_receipt_ns = now()
++        receipt_ns = now()
+         if self.scheduler is not None:
+             self.frame_pixels[subsequent.frame] = subsequent.pixels
+             if len(self.frame_pixels) > 12:
+@@ -332,23 +349,27 @@
+                 for k in oldest:
+                     self.frame_pixels.pop(k, None)
+             self.scheduler.record_parent_result(
+-                action_id, denied is None, subsequent.frame, self.last_receipt_ns
++                action_id, denied is None, subsequent.frame, receipt_ns
+             )
+             self.scheduler.record_parent_result(
+-                f"req_{self.request}",
++                f"req_{request}",
+                 denied is None,
+                 subsequent.frame,
+-                self.last_receipt_ns,
++                receipt_ns,
+             )
+-            if fast_cid is not None:
+-                self.scheduler.mark_verified(fast_cid, self.last_receipt_ns)
+         self.log(
+             "receipt",
+             frame=f.frame,
+             after=subsequent.frame,
+             returned=returned,
+             change=changed(f.pixels, subsequent.pixels),
+-        )
++            **({"request": request, "action_id": action_id} if self.scheduler else {}),
++        )
++        if fast_cid is not None and denied is None:
++            self.log(
++                "candidate_acknowledged", request=request, candidate_id=fast_cid,
++                action_id=action_id, after=subsequent.frame,
++            )
+         return ActionResult(
+             cmd, ok=denied is None, error=denied, elapsed_ms=(now() - start) / 1e6
+         )
+@@ -426,7 +447,6 @@
+             if not is_fast_action_request(messages):
+                 return None, None
+             req_frame = video.latest.frame if video.latest else 0
+-            video.last_request_frame = req_frame
+             req_num = video.request
+
+             def on_done(cand_payload, visible_all):
+@@ -452,12 +472,6 @@
+                         raw_keys=sorted(cand_payload.keys()),
+                     )
+                 else:
+-                    overlap_ms = 0.0
+-                    if video.last_dispatch_ns and video.last_receipt_ns and video.last_receipt_ns > video.last_dispatch_ns:
+-                        overlap_ms = round(
+-                            max(0, min(cand.prepared_ns, video.last_receipt_ns) - video.last_dispatch_ns) / 1e6,
+-                            2,
+-                        )
+                     log(
+                         "candidate_registered",
+                         request=req_num,
+@@ -465,7 +479,7 @@
+                         depends_on=cand.depends_on,
+                         basis_frame=cand.basis_frame,
+                         risk=cand.risk,
+-                        overlap_ms=overlap_ms,
++                        prepared_ns=cand.prepared_ns,
+                     )
+
+             return CandidateStreamFilter(), on_done
+@@ -479,6 +493,10 @@
+             if cand is None or cand.state.value not in ("preparing", "pending_verify"):
+                 return None
+             f = video.current()
++            expected = video.preview(cand.action_raw, f.pixels.size)
++            if expected is None:
++                scheduler.cancel_active("unsupported_candidate", now())
++                return None
+             if f.frame not in video.frame_pixels:
+                 video.frame_pixels[f.frame] = f.pixels
+             basis_px = video.frame_pixels.get(cand.basis_frame)
+@@ -502,7 +520,7 @@
+             )
+             if res.decision == "dispatch" and dispatched_box:
+                 chosen = dispatched_box[0]
+-                video.active_fast_candidate_id = chosen.candidate_id
++                video.pending_candidate = (video.request, chosen.candidate_id, expected)
+                 log(
+                     "candidate_fast_dispatch",
+                     request=video.request,
+--- a/experiments/macarena/audit.py
++++ b/experiments/macarena/audit.py
+@@ -286,6 +286,7 @@
+                 "candidates_cancelled": len(events["candidate_cancelled"]),
+                 "candidates_expired": len(events["candidate_expired"]),
+                 "candidates_fallback": len(events["candidate_fallback"]),
++                "candidates_acknowledged": len(events["candidate_acknowledged"]),
+                 "candidates_verified": len(events["candidate_verified"]),
+             }
+             if mode in ("route7", "route8", "route9", "route10", "route11", "route12")
+--- a/experiments/macarena/streaming/adapter.py
++++ b/experiments/macarena/streaming/adapter.py
+@@ -23,19 +23,8 @@
+     "\"requires_focus\":false,\"focus_role\":null,\"min_change_since_basis\":null,"
+     "\"require_no_modal\":true},\"expected_feedback\":\"<visible result>\",\"ttl_ms\":6000,"
+     "\"risk\":\"safe_nav\"|\"safe_focus\"|\"reversible_edit\"|\"wait_probe\"}\n"
+-    "Examples:\n"
+-    "- Line 1: open_app \"Safari\"\n"
+-    '  Line 2: CANDIDATE: {"candidate_id":"c_priv","action_raw":"hotkey CMD+SHIFT+N",'
+-    '"precondition":{"app_frontmost":"Safari","require_no_modal":true},'
+-    '"expected_feedback":"New Private window opens","ttl_ms":8000,"risk":"safe_nav"}\n'
+-    "- Line 1: open_app \"Maps\"\n"
+-    '  Line 2: CANDIDATE: {"candidate_id":"c_find","action_raw":"hotkey CMD+F",'
+-    '"precondition":{"app_frontmost":"Maps","require_no_modal":true},'
+-    '"expected_feedback":"Search field focused","ttl_ms":8000,"risk":"safe_focus"}\n'
+-    "- Line 1: open_app \"Reminders\"\n"
+-    '  Line 2: CANDIDATE: {"candidate_id":"c_new","action_raw":"hotkey CMD+N",'
+-    '"precondition":{"app_frontmost":"Reminders","require_no_modal":true},'
+-    '"expected_feedback":"New reminder input created","ttl_ms":8000,"risk":"safe_nav"}\n'
++    "Derive preconditions from the current UI and the intended effect of Line 1. "
++    "Omit Line 2 if the next target, focus or effect depends on a screen you have not seen.\n"
+     "Safety rules: NEVER emit CANDIDATE for done, say, escalate, delete, send, publish, pay, login, "
+     "or multi-step sequences. Non-destructive clicks/drags are allowed only when the target is already "
+     "visible and verifiable preconditions hold. For reversible_edit (e.g. typing), set focus_role to "
+--- a/experiments/macarena/streaming/protocol.py
++++ b/experiments/macarena/streaming/protocol.py
+@@ -230,7 +230,8 @@
+     pre = cand.precondition
+     if not pre.has_checkable_evidence():
+         return VerifyResult(False, "fallback_terra", "no_checkable_precondition")
+-    if pre.require_no_modal and state.modal_visible:
++    # Model metadata cannot opt out of a verified modal window.
++    if state.modal_visible:
+         return VerifyResult(False, "cancel", "modal_intercepted")
+     if pre.app_frontmost is not None:
+         if state.app_frontmost is None:
+@@ -305,6 +306,7 @@
+         if self.current and self.current.state not in (
+             CandidateState.CANCELLED,
+             CandidateState.EXPIRED,
++            CandidateState.DISPATCHED,
+             CandidateState.VERIFIED,
+         ):
+             self.cancel_active("superseded", cand.created_ns)
+--- a/experiments/macarena/streaming/test_streaming.py
++++ b/experiments/macarena/streaming/test_streaming.py
+@@ -102,6 +102,38 @@
+         self.assertTrue(self.sched.mark_verified("c1", 1_900_000_000))
+         self.assertEqual(cand.state, CandidateState.VERIFIED)
+
++    def test_candidate_may_not_disable_the_modal_check(self):
++        self._register(precondition={"app_frontmost": "Safari", "require_no_modal": False})
++        self.sched.record_parent_result("a1", ok=True, done_frame=12, now_ns=1_300_000_000)
++        state = RealStateSnapshot(
++            frame=15, observed_ns=1_600_000_000, intent_version=1, modal_visible=True,
++            app_frontmost="Safari", window_title="Start Page", focus_role="AXTextField",
++        )
++        result = self.sched.try_dispatch(state, self._dispatch_cb, state.observed_ns)
++        self.assertEqual(result.reason, "modal_intercepted")
++        self.assertEqual(self.dispatched, [])
++
++    def test_replacement_is_not_a_cancel_after_dispatch(self):
++        first = self._register()
++        self.sched.record_parent_result("a1", ok=True, done_frame=12, now_ns=1_300_000_000)
++        state = RealStateSnapshot(
++            frame=15, observed_ns=1_600_000_000, intent_version=1,
++            app_frontmost="Safari", window_title="Start Page", focus_role="AXTextField",
++        )
++        result = self.sched.try_dispatch(state, self._dispatch_cb, state.observed_ns)
++        self.assertEqual(result.decision, "dispatch")
++        second = self._register(candidate_id="c2", now_ns=1_700_000_000)
++        self.assertIs(self.sched.current, second)
++        self.assertEqual(first.state, CandidateState.DISPATCHED)
++        self.assertNotIn("candidate_cancel_after_dispatch", [kind for kind, _ in self.events])
++
++    def test_interrupt_after_dispatch_records_the_unretractable_input(self):
++        first = self._register()
++        first.state = CandidateState.DISPATCHED
++        self.sched.bump_intent("user_correction", 1_800_000_000)
++        self.assertEqual(first.state, CandidateState.DISPATCHED)
++        self.assertIn("candidate_cancel_after_dispatch", [kind for kind, _ in self.events])
++
+     def test_user_interrupt_cancels_and_ignores_late_activation(self):
+         cand = self._register()
+         self.sched.bump_intent("user_correction", 1_200_000_000)
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -1,4 +1,4 @@
+-"""Isolated upstream text-goal experiment. No host UI events or image archive."""
++"""Isolated upstream and separately labeled development experiments. No host UI events or image archive."""
+
+ import argparse
+ import asyncio
+@@ -412,14 +412,41 @@
+             await ready(video, env, case)
+             cfg = config(tmp, adapter)
+             cfg.llm.base_url = await stack.enter_async_context(adapter.serve())
++            async def fresh(seq):
++                await video.after(now())
++                return video.frame(seq)
++
++            development = arm in {"K", "V"}
++            if development:
++                # Both engineering arms use the same guarded one-input fallback.
++                # No guard, AX state or speculative candidate is supplied.
++                cfg.agent.speculative_next_step = cfg.agent.guarded_action_stages = False
++                cfg.agent.batch_actions_max = 2
++                cfg.context.recent_image_limit = 0
++                cfg.agent.single_action_review = arm == "V"
+             runtime = SkyDiveRuntime(
+                 cfg,
+                 executor=CallbackExecutor(video.execute),
+                 frame_provider=video.frame,
++                fresh_frame_provider=fresh if development else None,
+             )
+             stack.push_async_callback(runtime.aclose)
++            if development:
++                status = runtime.status()
++                log(
++                    "development",
++                    single_review=status["single_action_review"],
++                    stages=status["guarded_action_stages"],
++                    batch=status["batch_guard_active"],
++                    speculation=cfg.agent.speculative_next_step,
++                    recent_images=cfg.context.recent_image_limit,
++                )
++                if status["single_action_review"] != (arm == "V"):
++                    raise RuntimeError("Unexpected review configuration")
+
+             def emit(ev):
++                if ev.type == "review.requested":
++                    log("direct_review", request=adapter.calls, blocked=bool(ev.data["blocked"]))
+                 if ev.type in {
+                     "input.accepted",
+                     "action.emit",
+@@ -486,23 +513,32 @@
+
+ def run(arm, case, label):
+     verify()
++    development = arm in {"K", "V"}
++    if arm not in {"A", "B", "D", "K", "V"} or (development and case.get("holdout")):
++        raise ValueError("Invalid experiment arm or suite")
++    if development:
++        verify_manifest = HERE / "revisions" / "development.sha256"
++        subprocess.run(["shasum", "-a", "256", "-c", verify_manifest], cwd=PROJECT, check=True,
++                       stdout=subprocess.DEVNULL)
++    expected = (PROJECT if development else UP) / "src"
+     if (
+-        not Path(skydive_agent.__file__).resolve().is_relative_to(UP)
++        not Path(skydive_agent.__file__).resolve().is_relative_to(expected)
+         or not RAM.is_mount()
+         or not os.access(RAM, os.W_OK)
+     ):
+-        raise RuntimeError("Need pinned upstream and private RAM volume")
++        raise RuntimeError("Wrong runtime root or missing private RAM volume")
+     folder = ROOT / label / (arm + "-" + case["id"])
+     folder.mkdir(parents=True, exist_ok=False)
+     with (folder / "events.jsonl").open("x", buffering=1) as file:
+         log = Journal(file)
+         log(
+             "config",
+-            version=2,
++            version=3,
+             manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+-            upstream=UP_REV,
++            upstream=None if development else UP_REV,
++            development=sha(verify_manifest) if development else None,
+             arena=REVISION,
+             base=authorized_base()[1]["files"]["guest.raw"]["sha256"],
+             config=sha(UP / "config.toml"),
+@@ -532,7 +568,7 @@
+
+ if __name__ == "__main__":
+     parser = argparse.ArgumentParser()
+-    parser.add_argument("arm", choices=["A", "B", "D"])
++    parser.add_argument("arm", choices=["A", "B", "D", "K", "V"])
+     parser.add_argument("task")
+     parser.add_argument("label")
+     args = parser.parse_args()
+--- a/experiments/macarena/observer_eval/ocr.swift
++++ b/experiments/macarena/observer_eval/ocr.swift
+@@ -4,7 +4,8 @@
+
+ let image = FileHandle.standardInput.readDataToEndOfFile()
+ let request = VNRecognizeTextRequest()
+-request.recognitionLanguages = ["en-US"]
++let languages = Array(CommandLine.arguments.dropFirst())
++request.recognitionLanguages = languages.isEmpty ? ["en-US"] : languages
+ request.recognitionLevel = .accurate
+ request.usesLanguageCorrection = false
+ try VNImageRequestHandler(data: image).perform([request])
+--- a/experiments/macarena/observer_eval/attachments.py
++++ b/experiments/macarena/observer_eval/attachments.py
+@@ -35,8 +35,9 @@
+
+     def match(self, url):
+         with self.lock:
+-            if url in self.by_url:
+-                return self.by_url[url]
++            known = self.by_url.get(url)
++            if known is not None and known[1] == "provider":
++                return known
+             pointer, recent = self.pointer, list(reversed(self.recent))
+         if pointer is not None:
+             # Use exactly the same upstream transformation, with the position
+@@ -47,4 +48,7 @@
+                     with self.lock:
+                         self._remember(url, view, "marker")
+                     return view, "marker"
+-        return None, "unmatched"
++        # The same point on an unchanged UI can produce the same marked
++        # JPEG after another action. Prefer a byte-exact post-action source
++        # over an old URL hit. A different view never refreshes an old hit.
++        return known or (None, "unmatched")
+--- a/experiments/macarena/observer_eval/test_attachments.py
++++ b/experiments/macarena/observer_eval/test_attachments.py
+@@ -23,6 +23,20 @@
+
+
+ class SourceTests(unittest.TestCase):
++    def test_repeated_marked_jpeg_needs_an_exact_new_source(self):
++        sources = Attachments()
++        frame = screen("gray")
++        pointer = ActionResult(parse_action_line("click 40 37"))
++        url = mark(frame, pointer)
++        sources.action(pointer)
++        sources.offered(frame, 1)
++        self.assertEqual(sources.match(url), (1, "marker"))
++        sources.action(pointer)
++        sources.offered(screen("orange"), 2)
++        self.assertEqual(sources.match(url), (1, "marker"))
++        sources.offered(frame, 3)
++        self.assertEqual(sources.match(url), (3, "marker"))
++
+     def test_reconstruct_only_exact_upstream_attachment(self):
+         sources = Attachments()
+         action = ActionResult(parse_action_line("click 41 42"))
+--- a/src/skydive_agent/agent/speculative.py
++++ b/src/skydive_agent/agent/speculative.py
+@@ -18,9 +18,11 @@
+ import subprocess
+ import sys
+ import time
+-from dataclasses import dataclass, field
++from dataclasses import dataclass, field, fields
+ from enum import Enum
+ from typing import Any, Callable
++
++from .json_fields import unique_fields
+
+ HIGH_RISK_CLASSES = frozenset({"irreversible", "auth", "payment", "send", "publish", "delete"})
+ SAFE_RISK_CLASSES = frozenset({"safe_nav", "safe_focus", "reversible_edit", "wait_probe"})
+@@ -76,25 +78,31 @@
+     var app = null;
+     try { app = String(p.name()); } catch (e) {}
+     var title = null;
+-    var modal = false;
+-    var wins = [];
+-    try {
+-      var modalApps = {"UserNotificationCenter": 1, "CoreServicesUIAgent": 1, "SecurityAgent": 1, "osascript": 1};
+-      if (app && modalApps[app]) modal = true;
+-      wins = p.windows();
+-      if (wins.length > 0) {
+-        try { title = String(wins[0].attributes.byName("AXTitle").value()); } catch (e) {}
+-      }
+-      for (var i = 0; i < wins.length; i++) {
+-        var w = wins[i];
+-        try { if (Boolean(w.attributes.byName("AXModal").value())) modal = true; } catch (e) {}
+-        try {
+-          var sub = String(w.attributes.byName("AXSubrole").value());
+-          if (sub === "AXDialog" || sub === "AXSystemDialog") modal = true;
+-        } catch (e) {}
+-        try { if (w.sheets().length > 0) modal = true; } catch (e) {}
+-      }
+-    } catch (e) {}
++    var modalApps = {"UserNotificationCenter": 1, "CoreServicesUIAgent": 1, "SecurityAgent": 1, "osascript": 1};
++    var modal = Boolean(app && modalApps[app]);
++    var wins = p.windows();
++    if (!modal && !wins.length) throw new Error("no visible window");
++    if (wins.length > 0) {
++      try { title = String(wins[0].attributes.byName("AXTitle").value()); } catch (e) {}
++    }
++    for (var i = 0; i < wins.length && !modal; i++) {
++      var w = wins[i];
++      var checked = false;
++      try {
++        var flag = w.attributes.byName("AXModal").value();
++        if (typeof flag === "boolean" || typeof flag === "number") {
++          checked = true;
++          if (flag) modal = true;
++        }
++      } catch (e) {}
++      try {
++        var sub = w.attributes.byName("AXSubrole").value();
++        if (sub === "AXDialog" || sub === "AXSystemDialog") modal = true;
++        if (sub === "AXStandardWindow") checked = true;
++      } catch (e) {}
++      if (!modal && w.sheets().length > 0) modal = true;
++      if (!modal && !checked) throw new Error("unknown window state");
++    }
+     var focus = null;
+     try {
+       var fe = p.attributes.byName("AXFocusedUIElement").value();
+@@ -206,21 +214,21 @@
+
+ def split_action_and_candidate(raw_output: str) -> tuple[str, dict[str, Any] | None]:
+     action_lines: list[str] = []
+-    candidate_payload: dict[str, Any] | None = None
++    candidates: list[str] = []
+     for line in raw_output.splitlines():
+         stripped = line.strip()
+         if stripped.startswith(CANDIDATE_PREFIX):
+-            body = stripped[len(CANDIDATE_PREFIX) :].strip()
+-            if body:
+-                try:
+-                    parsed = json.loads(body)
+-                except json.JSONDecodeError:
+-                    continue
+-                if isinstance(parsed, dict) and candidate_payload is None:
+-                    candidate_payload = parsed
+-            continue
+-        action_lines.append(line)
+-    return "\n".join(action_lines).strip(), candidate_payload
++            candidates.append(stripped[len(CANDIDATE_PREFIX):])
++        else:
++            action_lines.append(line)
++    action = "\n".join(action_lines).strip()
++    if len(candidates) != 1:
++        return action, None
++    try:
++        payload = json.loads(candidates[0], object_pairs_hook=unique_fields)
++    except (ValueError, RecursionError):
++        return action, None
++    return action, payload if isinstance(payload, dict) else None
+
+
+ class CandidateStreamFilter:
+@@ -268,12 +276,7 @@
+                 self._visible_parts.append(self._line_buf)
+             self._line_buf = ""
+             self._suppressing_line = False
+-        candidate = None
+-        for line in self._captured:
+-            _, cand = split_action_and_candidate(line)
+-            if cand is not None:
+-                candidate = cand
+-                break
++        _, candidate = split_action_and_candidate("\n".join(self._captured))
+         return rest, candidate, "".join(self._visible_parts).strip()
+
+
+@@ -288,29 +291,37 @@
+     basis_ns: int | None = None,
+ ) -> Candidate | None:
+     required = ("candidate_id", "action_raw", "precondition", "expected_feedback", "ttl_ms", "risk")
+-    if any(k not in payload for k in required):
++    if not isinstance(payload, dict) or set(payload) != set(required):
+         return None
+-    action_raw = str(payload["action_raw"]).strip()
+-    if not action_raw or "\n" in action_raw:
++    for k in ("candidate_id", "action_raw", "expected_feedback", "risk"):
++        value = payload[k]
++        if not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1 or "\x00" in value:
++            return None
++    action_raw = payload["action_raw"].strip()
++    ttl_ms = payload["ttl_ms"]
++    if type(ttl_ms) is not int or not 200 <= ttl_ms <= 10_000:
+         return None
+     raw_pre = payload["precondition"]
+-    if not isinstance(raw_pre, dict):
++    if not isinstance(raw_pre, dict) or raw_pre.keys() - {f.name for f in fields(Precondition)}:
+         return None
+-    try:
+-        ttl_ms = int(payload["ttl_ms"])
+-    except (TypeError, ValueError):
++    # A candidate may add constraints. It cannot turn off the modal gate,
++    # use empty strings as evidence, or turn missing UI data into permission.
++    if raw_pre.get("require_no_modal", True) is not True or type(raw_pre.get("requires_focus", False)) is not bool:
+         return None
+-    if not 200 <= ttl_ms <= 10_000:
++    for key in ("app_frontmost", "window_title_contains", "focus_role"):
++        item = raw_pre.get(key)
++        if item is not None and (not isinstance(item, str) or not item.strip()):
++            return None
++    for key in ("min_change_since_basis", "max_recent_change"):
++        item = raw_pre.get(key)
++        if item is not None and (type(item) not in (int, float) or not 0 <= item <= 1):
++            return None
++    pre = Precondition(**raw_pre)
++    if not pre.app_frontmost:
+         return None
+-    pre = Precondition(
+-        app_frontmost=raw_pre.get("app_frontmost"),
+-        window_title_contains=raw_pre.get("window_title_contains"),
+-        requires_focus=bool(raw_pre.get("requires_focus", False)),
+-        focus_role=raw_pre.get("focus_role"),
+-        min_change_since_basis=raw_pre.get("min_change_since_basis"),
+-        max_recent_change=raw_pre.get("max_recent_change"),
+-        require_no_modal=bool(raw_pre.get("require_no_modal", True)),
+-    )
++    if payload["risk"].strip() == "reversible_edit" or action_raw.split()[0].lower() == "type":
++        if not pre.focus_role:
++            return None
+     return Candidate(
+         task_id=task_id,
+         intent_version=intent_version,
+@@ -358,7 +369,7 @@
+     pre = cand.precondition
+     if not pre.has_checkable_evidence():
+         return VerifyResult(False, "fallback_llm", "no_checkable_precondition")
+-    if pre.require_no_modal and state.modal_visible:
++    if state.modal_visible:
+         return VerifyResult(False, "cancel", "modal_intercepted")
+     if pre.app_frontmost is not None:
+         if state.app_frontmost is None:
+@@ -430,6 +441,7 @@
+         if self.current and self.current.state not in (
+             CandidateState.CANCELLED,
+             CandidateState.EXPIRED,
++            CandidateState.DISPATCHED,
+             CandidateState.VERIFIED,
+         ):
+             self.cancel_active("superseded", cand.created_ns)
+@@ -519,6 +531,24 @@
+         return True
+
+
++def checked_probe(probe: Callable[[], dict[str, Any]]) -> dict[str, Any]:
++    """A missing or malformed precondition probe always falls back to the model."""
++    try:
++        data = probe()
++    except Exception as exc:
++        return {"error": type(exc).__name__}
++    if (
++        not isinstance(data, dict)
++        or "error" in data
++        or type(data.get("modal_visible")) is not bool
++        or not isinstance(data.get("app_frontmost"), str)
++        or not data["app_frontmost"].strip()
++        or any(data.get(k) is not None and not isinstance(data[k], str) for k in ("window_title", "focus_role"))
++    ):
++        return {"error": "incomplete_state"}
++    return data
++
++
+ def probe_macos_state(timeout_s: float = 2.0) -> dict[str, Any]:
+     """Read-only native macOS state probe via osascript JXA; degrades safely on other OSes."""
+     t0 = time.monotonic()
+@@ -548,6 +578,8 @@
+         data = json.loads(lines[-1])
+         if "error" in data:
+             return {**empty, "probe_ms": elapsed_ms, "error": str(data["error"])[:120]}
++        if type(data.get("modal")) is not bool or not isinstance(data.get("app"), str) or not data["app"].strip():
++            return {**empty, "probe_ms": elapsed_ms, "error": "incomplete_state"}
+         return {
+             "app_frontmost": data.get("app"),
+             "window_title": data.get("title"),
+--- a/src/skydive_agent/agent/runtime.py
++++ b/src/skydive_agent/agent/runtime.py
+@@ -51,6 +51,7 @@
+     RealStateSnapshot,
+     StreamingScheduler,
+     build_candidate,
++    checked_probe,
+     probe_macos_state,
+ )
+
+@@ -1203,7 +1204,7 @@
+             )
+             self._spec_scheduler = spec_scheduler
+             # 在首轮大模型思考期间后台预热一次系统状态探针，避免首次检查冷启动拖慢派发
+-            probe_warmup_task = asyncio.create_task(asyncio.to_thread(self._state_probe))
++            probe_warmup_task = asyncio.create_task(asyncio.to_thread(checked_probe, self._state_probe))
+
+         def _detect_cycle(sigs: list[str]) -> int:
+             """Return cycle length (1, 2, or 3) if recent actions are repeating/oscillating, else 0."""
+@@ -1505,11 +1506,11 @@
+                             and prev_basis_jpg is not None and basis_jpg is not None
+                         ):
+                             probe_data, change_ratio_since_basis = await asyncio.gather(
+-                                asyncio.to_thread(self._state_probe),
++                                asyncio.to_thread(checked_probe, self._state_probe),
+                                 asyncio.to_thread(self._visual_diff_ratio, prev_basis_jpg, basis_jpg),
+                             )
+                         else:
+-                            probe_data = await asyncio.to_thread(self._state_probe)
++                            probe_data = await asyncio.to_thread(checked_probe, self._state_probe)
+                         snapshot = RealStateSnapshot(
+                             frame=basis_seq,
+                             observed_ns=time.monotonic_ns(),
+--- a/src/skydive_agent/agent/stages.py
++++ b/src/skydive_agent/agent/stages.py
+@@ -7,6 +7,7 @@
+
+ from ..actions.parser import LineActionParser
+ from ..types import ActionCommand, ScreenFrame
++from .json_fields import unique_fields
+
+
+ STAGE_LIMIT = 4
+@@ -41,13 +42,6 @@
+ })
+
+
+-def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+-    fields = dict(pairs)
+-    if len(fields) != len(pairs):
+-        raise ValueError("Duplicate stage field")
+-    return fields
+-
+-
+ @dataclass(frozen=True)
+ class StageItem:
+     app: str
+@@ -59,7 +53,7 @@
+         if not line.startswith("STAGE "):
+             return None
+         try:
+-            data = json.loads(line.removeprefix("STAGE "), object_pairs_hook=_unique_fields)
++            data = json.loads(line.removeprefix("STAGE "), object_pairs_hook=unique_fields)
+         except (ValueError, RecursionError):
+             return None
+         if not isinstance(data, dict) or data.get("op") not in ("fill", "select"):
+--- a/src/skydive_agent/agent/reflector.py
++++ b/src/skydive_agent/agent/reflector.py
+@@ -13,15 +13,9 @@
+ from ..context.memory import SharedKVCacheMemory32K
+ from ..llm.client import DualModeLLM, LLMCallResult
+ from ..types import ActionResult, ReflectionDecision, ScreenFrame, format_ts
++from .json_fields import unique_fields
+
+ _JSON_OBJ = re.compile(r"\{.*\}", re.S)
+-
+-
+-def _unique_fields(items: list[tuple[str, Any]]) -> dict[str, Any]:
+-    fields = dict(items)
+-    if len(fields) != len(items):
+-        raise ValueError("Duplicate field in reflection JSON")
+-    return fields
+
+
+ def _extract_json_dict(raw: str) -> dict[str, Any]:
+@@ -29,12 +23,12 @@
+     if text.startswith("```"):
+         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I).strip()
+     try:
+-        obj = json.loads(text, object_pairs_hook=_unique_fields)
++        obj = json.loads(text, object_pairs_hook=unique_fields)
+     except json.JSONDecodeError:
+         m = _JSON_OBJ.search(text)
+         if not m:
+             raise ValueError(f"reflection did not return JSON: {raw[:200]!r}") from None
+-        obj = json.loads(m.group(0), object_pairs_hook=_unique_fields)
++        obj = json.loads(m.group(0), object_pairs_hook=unique_fields)
+     if not isinstance(obj, dict):
+         raise ValueError("reflection JSON must be an object")
+     return obj
+--- a/src/skydive_agent/actions/executor.py
++++ b/src/skydive_agent/actions/executor.py
+@@ -571,24 +571,28 @@
+             else:
+                 main_keys.append(k)
+
+-        if not main_keys:
+-            return
+-        key = main_keys[-1]
++        if len(main_keys) != 1:
++            raise ValueError("A macOS key chord requires exactly one non-modifier key")
++        key = main_keys[0]
+         keycode = MAC_KEYCODES.get(key)
+         if keycode is None:
+             raise ValueError(f"unsupported macOS key name: {key!r}")
+
+         down = Quartz.CGEventCreateKeyboardEvent(None, keycode, True)
++        up = Quartz.CGEventCreateKeyboardEvent(None, keycode, False)
++        if down is None or up is None:
++            raise RuntimeError("Could not create a macOS key pair")
+         Quartz.CGEventSetIntegerValueField(down, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
+         Quartz.CGEventSetFlags(down, flags)
+-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+-        time.sleep(0.02)
+-        up = Quartz.CGEventCreateKeyboardEvent(None, keycode, False)
+         Quartz.CGEventSetIntegerValueField(up, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
+         # A synthetic chord ends here. Carrying Shift/Fn into the key-up
+         # changes the meaning of the next paste, shortcut or pointer event.
+         Quartz.CGEventSetFlags(up, 0)
+-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
++        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
++        try:
++            time.sleep(0.02)
++        finally:
++            Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+
+
+ def _catmull_rom_smooth(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+--- a/src/skydive_agent/actions/parser.py
++++ b/src/skydive_agent/actions/parser.py
+@@ -352,7 +352,9 @@
+                 raw=line,
+             )
+         if verb in ("press", "hotkey") and len(rest) >= 1:
+-            keys = [k.strip().lower() for k in rest[0].split("+") if k.strip()]
++            keys = [k.strip().lower() for k in " ".join(rest).split("+")]
++            if any(not k or len(k.split()) != 1 for k in keys):
++                return None
+             return ActionCommand(verb=verb, args={"keys": keys}, raw=line)
+         if verb == "wait" and len(rest) >= 1:
+             return ActionCommand(verb="wait", args={"ms": max(0, min(10_000, int(round(float(rest[0])))))}, raw=line)
+--- a/tests/test_desktop_feedback.py
++++ b/tests/test_desktop_feedback.py
+@@ -256,8 +256,22 @@
+     )
+     monkeypatch.setitem(sys.modules, "Quartz", fake)
+     executor = MacOSExecutor()
++    for chord in (["cmd"], ["a", "b"], ["cmd", "left", "enter"]):
++        with pytest.raises(ValueError, match="exactly one"):
++            executor._press_keys_sync(chord)
++    with monkeypatch.context() as m:
++        m.setattr(fake, "CGEventCreateKeyboardEvent", Mock(side_effect=[object(), None]))
++        with pytest.raises(RuntimeError, match="key pair"):
++            executor._press_keys_sync(["cmd", "left"])
++    assert not events
+     executor._press_keys_sync(["cmd", "shift", "left"])
+     executor._type_text_sync("X")
+     executor._press_keys_sync(["enter"])
+     assert events == [(123, True, 9), (123, False, 0), (0, True, 0), (0, False, 0),
+                       (36, True, 0), (36, False, 0)]
++
++
++def test_malformed_chord_cannot_turn_into_a_different_shortcut():
++    for text in ("press +", "hotkey cmd++left", "press cmd+", "press enter please", "press +x"):
++        assert parse_action_line(text) is None
++    assert parse_action_line("hotkey cmd + shift + left").args["keys"] == ["cmd", "shift", "left"]
+--- a/tests/test_speculative.py
++++ b/tests/test_speculative.py
+@@ -29,6 +29,7 @@
+     RealStateSnapshot,
+     StreamingScheduler,
+     build_candidate,
++    checked_probe,
+     is_high_risk_action,
+     split_action_and_candidate,
+ )
+@@ -453,6 +454,71 @@
+     assert cand is None
+
+
++def test_ambiguous_metadata_never_replaces_or_supplies_an_action() -> None:
++    action = 'move 17 20'
++    for extra in (
++        '{"id":1,"id":2}', '{"precondition":{"require_no_modal":true,"require_no_modal":false}}',
++        '{}\nCANDIDATE: {}', 'invalid\nCANDIDATE: {"risk":"safe_nav"}',
++    ):
++        text = action + '\nCANDIDATE: ' + extra
++        assert split_action_and_candidate(text) == (action, None)
++        for size in (1, 7, 64):
++            flt = CandidateStreamFilter()
++            emitted = ''.join(flt.feed(text[i:i+size]) for i in range(0, len(text), size))
++            tail, payload, visible = flt.flush()
++            assert (emitted + tail).strip() == visible == action
++            assert payload is None
++
++
++def test_incomplete_or_failed_probe_cannot_be_read_as_a_clear_screen() -> None:
++    state = {"app_frontmost": "Any application", "modal_visible": False}
++
++    def broken():
++        raise TimeoutError("offline")
++
++    assert "error" in checked_probe(broken)
++    for result in (None, {}, {"app_frontmost": "Any"}, state | {"modal_visible": 0},
++                   state | {"focus_role": []}, state | {"error": ""}):
++        assert "error" in checked_probe(lambda: result)
++    assert checked_probe(lambda: state) == state
++
++
++def test_candidate_cannot_opt_out_of_controls_or_supply_invalid_evidence() -> None:
++    def build(condition, **edits):
++        raw = {
++            "candidate_id": "id", "action_raw": "press down", "precondition": condition,
++            "expected_feedback": "selection changes", "ttl_ms": 4000, "risk": "safe_nav",
++        }
++        return build_candidate(raw | edits, task_id="t", intent_version=1, depends_on="p",
++                               basis_frame=1, now_ns=1000)
++
++    pre = {"app_frontmost": "Any Application"}
++    assert build(pre)
++    for invalid in (
++        {}, {"app_frontmost": ["Any Application"]}, {"app_frontmost": "  "},
++        {"focus_role": "AXTextArea"}, pre | {"require_no_modal": False},
++        pre | {"requires_focus": "false"}, pre | {"window_title_contains": ""},
++        pre | {"min_change_since_basis": -1}, pre | {"max_recent_change": float("nan")},
++        pre | {"min_change_since_basis": True}, pre | {"check_title": "X"},
++    ):
++        assert build(invalid) is None
++    for invalid in (
++        {"candidate_id": None}, {"expected_feedback": ""}, {"ttl_ms": 500.5},
++        {"action_raw": "click 8 9\rpress enter"}, {"action_raw": 'type "test"'},
++        {"risk": "reversible_edit"},
++    ):
++        assert build(pre, **invalid) is None
++    assert build(pre | {"focus_role": "AXTextField"}, action_raw='type "draft"', risk="reversible_edit")
++
++    log = []
++    scheduler = StreamingScheduler(task_id="t", log=lambda kind, **kw: log.append(kind))
++    first = build(pre)
++    assert scheduler.register(first)
++    first.state = CandidateState.DISPATCHED
++    assert scheduler.register(build(pre, candidate_id="new"))
++    assert "cancel_after_dispatch" not in log
++
++
+ def test_debug_trace_writes_jsonl_and_emits_events_only_when_enabled(tmp_path: Path) -> None:
+     # 1. 默认关闭时不发出 debug.trace、不写日志
+     events_off: list[tuple[str, dict]] = []
+--- /dev/null
++++ b/src/skydive_agent/agent/json_fields.py
+@@ -0,0 +1,11 @@
++"""Common JSON constraints for model-supplied decisions."""
++
++from typing import Any
++
++
++def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    """Use with json.loads so nested objects cannot replace an earlier value."""
++    fields = dict(pairs)
++    if len(fields) != len(pairs):
++        raise ValueError("Duplicate field in model response")
++    return fields

@@ -7,7 +7,8 @@
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Sequence
 import sys
 import time
 from pathlib import Path
@@ -27,7 +28,7 @@ def _ax_attr(el: Any, name: str) -> Any:
 
 
 def _ax_roots_for_frontmost() -> list[Any]:
-    """返回前台应用优先遍历的 AX 根节点：先 Sheet/模态框/菜单，再焦点窗口。"""
+    """只检查当前可交互的菜单、Sheet 或窗口，不穿透弹窗。"""
     if sys.platform != "darwin":
         return []
     import ApplicationServices as ax
@@ -38,102 +39,76 @@ def _ax_roots_for_frontmost() -> list[Any]:
         return []
     ax_app = ax.AXUIElementCreateApplication(int(app.processIdentifier()))
     ax.AXUIElementSetMessagingTimeout(ax_app, 0.12)
-    roots: list[Any] = []
-    win = _ax_attr(ax_app, "AXFocusedWindow")
-    if win is not None:
-        sheets = _ax_attr(win, "AXSheets")
-        if isinstance(sheets, (list, tuple)):
-            roots.extend(sheets)
-        roots.append(win)
-    # 若有展开的右键菜单或菜单栏子菜单，也纳入搜索
     focused = _ax_attr(ax_app, "AXFocusedUIElement")
     if focused is not None and _ax_attr(focused, "AXRole") in ("AXMenu", "AXMenuItem"):
-        roots.insert(0, focused)
-    return roots
+        return [focused]
+    win = _ax_attr(ax_app, "AXFocusedWindow")
+    if win is None:
+        return []
+    sheets = _ax_attr(win, "AXSheets")
+    return list(sheets) if sheets else [win]
 
 
-def _iter_ax_controls(*, max_nodes: int = 220, time_budget_s: float = 0.05) -> list[tuple[Any, str, str]]:
-    """广度优先扫描前台窗口/弹窗中的可点击 AX 控件，返回 [(element, role, label)]。"""
-    if sys.platform != "darwin":
-        return []
-    roots = _ax_roots_for_frontmost()
-    if not roots:
-        return []
+def _ax_label(el: Any) -> str:
+    return str(_ax_attr(el, "AXTitle") or _ax_attr(el, "AXDescription") or _ax_attr(el, "AXHelp") or "").strip()
+
+
+def _scan_ax_controls(
+    roots: list[Any], *, max_nodes: int = 350, time_budget_s: float = 0.1,
+) -> tuple[list[tuple[Any, str]], bool]:
+    """AXChildren may be a bridged NSArray. An incomplete scan cannot establish uniqueness."""
     deadline = time.monotonic() + time_budget_s
-    q: deque[Any] = deque(roots)
-    visited = 0
-    results: list[tuple[Any, str, str]] = []
-    while q and visited < max_nodes and time.monotonic() < deadline:
-        el = q.popleft()
-        visited += 1
-        role = str(_ax_attr(el, "AXRole") or "")
-        if role in _CLICKABLE_AX_ROLES:
-            enabled = _ax_attr(el, "AXEnabled")
-            if enabled is not False:
-                label = str(_ax_attr(el, "AXTitle") or _ax_attr(el, "AXDescription") or _ax_attr(el, "AXHelp") or "").strip()
-                if label and len(label) <= 48:
-                    results.append((el, role, label))
+    queue: deque[Any] = deque(roots)
+    results: list[tuple[Any, str]] = []
+    while queue and max_nodes > 0 and time.monotonic() < deadline:
+        el = queue.popleft()
+        max_nodes -= 1
+        if _ax_attr(el, "AXRole") in _CLICKABLE_AX_ROLES and _ax_attr(el, "AXEnabled"):
+            label = _ax_label(el)
+            if label and len(label) <= 48 and label.isprintable():
+                results.append((el, label))
         children = _ax_attr(el, "AXChildren")
-        if isinstance(children, (list, tuple)):
-            for ch in children:
-                q.append(ch)
-    return results
+        if children:
+            if not isinstance(children, Sequence) or isinstance(children, (str, bytes)):
+                return results, False
+            queue.extend(children)
+    return results, not queue
 
 
 def visible_ax_controls(*, limit: int = 16) -> list[str]:
-    """返回前台窗口/弹窗中去重后的可点击 AX 控件名列表（优先弹窗/Sheet 按钮）。"""
-    seen: set[str] = set()
-    out: list[str] = []
-    for _, _, label in _iter_ax_controls():
-        key = label.lower()
-        if key not in seen:
-            seen.add(key)
-            out.append(label)
-            if len(out) >= limit:
-                break
-    return out
+    controls, complete = _scan_ax_controls(_ax_roots_for_frontmost())
+    if not complete:
+        return []
+    counts = Counter(name.casefold() for _, name in controls)
+    return [name for _, name in controls if counts[name.casefold()] == 1][:limit]
 
 
 def click_ax_control(label: str) -> tuple[bool, str]:
-    """通过 macOS AX 树按控件名精确点击：优先 AXPress，失败则按 AXPosition+AXSize 中心点点击。"""
+    """Press one exact, enabled match. Never replay an uncertain AXPress as a global click."""
     if sys.platform != "darwin":
         return False, "ax_unsupported_platform"
-    target = label.strip().lower()
+    target = label.strip().casefold()
     if not target:
         return False, "empty_ax_label"
     import ApplicationServices as ax
-    import Quartz
 
-    controls = _iter_ax_controls(max_nodes=350, time_budget_s=0.10)
-    # 1. 精确匹配 -> 2. 前缀匹配 -> 3. 包含匹配
-    match = next((c for c in controls if c[2].lower() == target), None)
-    if match is None:
-        match = next((c for c in controls if c[2].lower().startswith(target)), None)
-    if match is None:
-        match = next((c for c in controls if target in c[2].lower()), None)
-    if match is None:
+    roots = _ax_roots_for_frontmost()
+    controls, complete = _scan_ax_controls(roots)
+    matches = [(el, name) for el, name in controls if name.casefold() == target]
+    if not complete:
+        return False, "ax_scan_incomplete"
+    if not matches:
         return False, f"ax_control_not_found:{label}"
-
-    el, _, matched_label = match
-    # 优先使用原生 AXPress（不受鼠标坐标误差或轻微遮挡影响）
+    if len(matches) != 1:
+        return False, f"ax_control_ambiguous:{label}"
+    el, name = matches[0]
+    if (not _ax_attr(el, "AXEnabled") or _ax_label(el) != name
+            or _ax_attr(el, "AXRole") not in _CLICKABLE_AX_ROLES or roots != _ax_roots_for_frontmost()):
+        return False, "ax_target_changed"
     err = ax.AXUIElementPerformAction(el, "AXPress")
-    if err == 0:
-        return True, f"ax_press:{matched_label}"
-
-    # 降级：读取控件精确逻辑坐标中心点，通过 Quartz 注入点击
-    pos_val = _ax_attr(el, "AXPosition")
-    size_val = _ax_attr(el, "AXSize")
-    if pos_val is not None and size_val is not None:
-        ok_p, pt = ax.AXValueGetValue(pos_val, ax.kAXValueCGPointType, None)
-        ok_s, sz = ax.AXValueGetValue(size_val, ax.kAXValueCGSizeType, None)
-        if ok_p and ok_s and sz.width > 0 and sz.height > 0:
-            cx, cy = pt.x + sz.width / 2.0, pt.y + sz.height / 2.0
-            for ev_type in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
-                ev = Quartz.CGEventCreateMouseEvent(None, ev_type, (cx, cy), Quartz.kCGMouseButtonLeft)
-                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                time.sleep(0.015)
-            return True, f"ax_center_click:{matched_label}@({cx:.0f},{cy:.0f})"
-    return False, f"ax_press_failed:{matched_label}(err={err})"
+    if err:
+        return False, f"ax_press_failed:{name}(err={err})"
+    return True, f"ax_press:{name}"
 
 
 def frontmost_window_info() -> tuple[str, str, bool]:
@@ -162,7 +137,7 @@ def frontmost_window_info() -> tuple[str, str, bool]:
             role == "AXSheet"
             or subrole in ("AXDialog", "AXSystemDialog", "AXStandardDialog")
             or modal == 1
-            or (isinstance(sheets, (list, tuple)) and len(sheets) > 0)
+            or sheets
         )
         return app_name, str(title or ""), has_dialog
     except Exception:
@@ -263,7 +238,7 @@ class DesktopFactTracker:
             lines.append(f"Clipboard type: {cb}")
         ax_btns = visible_ax_controls(limit=14)
         if ax_btns:
-            lines.append("AX clickable controls (prefer `click_ax \"<name>\"`): " + ", ".join(ax_btns))
+            lines.append("AX clickable controls: " + ", ".join(ax_btns))
         if not lines:
             return ""
         return "[LIVE DESKTOP FACTS]\n" + "\n".join(lines) + "\n"

@@ -235,6 +235,8 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
     # Handle string-argument verbs BEFORE shlex.split so contractions (It's) or unclosed quotes never drop replies!
     parts = line.split(None, 1)
     first_verb = parts[0].lower()
+    if first_verb == "done" and len(parts) == 1:
+        return ActionCommand(verb="done", args={"text": ""}, raw=line)
     if first_verb == "replace_text":
         fields = line.split(None, 3)
         if len(fields) != 4 or not all(value.isdecimal() for value in fields[1:3]):
@@ -350,7 +352,9 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
                 raw=line,
             )
         if verb in ("press", "hotkey") and len(rest) >= 1:
-            keys = [k.strip().lower() for k in rest[0].split("+") if k.strip()]
+            keys = [k.strip().lower() for k in " ".join(rest).split("+")]
+            if any(not k or len(k.split()) != 1 for k in keys):
+                return None
             return ActionCommand(verb=verb, args={"keys": keys}, raw=line)
         if verb == "wait" and len(rest) >= 1:
             return ActionCommand(verb="wait", args={"ms": max(0, min(10_000, int(round(float(rest[0])))))}, raw=line)

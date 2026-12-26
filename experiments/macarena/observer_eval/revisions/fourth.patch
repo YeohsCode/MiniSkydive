@@ -1,0 +1,1479 @@
+--- a/src/skydive_agent/actions/executor.py
++++ b/src/skydive_agent/actions/executor.py
+@@ -7,6 +7,7 @@
+ import subprocess
+ import sys
+ import tempfile
++import threading
+ import time
+ from pathlib import Path
+ from typing import Any, Awaitable, Callable, Protocol
+@@ -15,6 +16,7 @@
+
+ from ..types import ActionCommand, ActionResult, ScreenFrame
+ from .esc_monitor import SYNTHETIC_EVENT_TAG
++from .unicode_input import type_unicode
+
+ # Common Chinese/English macOS application aliases -> macOS .app bundle names
+ APP_ALIASES: dict[str, str] = {
+@@ -275,7 +277,10 @@
+                     "Enable your Terminal/Python in System Settings -> Privacy & Security -> Accessibility."
+                 )
+
+-            await asyncio.to_thread(self._exec_quartz_sync, verb, cmd.args, frame)
++            if verb == "type":
++                await self._type_text(str(cmd.args.get("text", "")))
++            else:
++                await asyncio.to_thread(self._exec_quartz_sync, verb, cmd.args, frame)
+             return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0, simulated=False)
+         except Exception as exc:
+             return ActionResult(
+@@ -491,13 +496,6 @@
+             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+             return
+
+-        if verb == "type":
+-            text = str(args.get("text", ""))
+-            if not text:
+-                return
+-            self._type_text_sync(text)
+-            return
+-
+         if verb == "click_ax":
+             from .desktop_facts import click_ax_control
+
+@@ -516,42 +514,20 @@
+
+         raise ValueError(f"unsupported action verb: {verb!r}")
+
+-    def _type_text_sync(self, text: str) -> None:
+-        import Quartz
+-
+-        # For non-ASCII (Chinese/emoji) or multi-line text, clipboard paste + restore is universally reliable
+-        if (not text.isascii()) or ("\n" in text) or len(text) > 48:
+-            old_clip: bytes | None = None
+-            try:
+-                old_clip = subprocess.check_output(["pbpaste"], timeout=1.5)
+-            except Exception:
+-                old_clip = None
+-            try:
+-                subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, timeout=2.0)
+-                time.sleep(0.03)
+-                self._press_keys_sync(["cmd", "v"])
+-                time.sleep(0.08)
+-            finally:
+-                if old_clip is not None:
+-                    try:
+-                        subprocess.run(["pbcopy"], input=old_clip, check=False, timeout=1.5)
+-                    except Exception:
+-                        pass
+-            return
+-
+-        # Fast direct Unicode injection for short ASCII strings
+-        for ch in text:
+-            down = Quartz.CGEventCreateKeyboardEvent(None, 0, True)
+-            Quartz.CGEventSetIntegerValueField(down, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
+-            Quartz.CGEventSetFlags(down, 0)
+-            Quartz.CGEventKeyboardSetUnicodeString(down, len(ch), ch)
+-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+-            up = Quartz.CGEventCreateKeyboardEvent(None, 0, False)
+-            Quartz.CGEventSetIntegerValueField(up, Quartz.kCGEventSourceUserData, SYNTHETIC_EVENT_TAG)
+-            Quartz.CGEventSetFlags(up, 0)
+-            Quartz.CGEventKeyboardSetUnicodeString(up, len(ch), ch)
+-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+-            time.sleep(0.008)
++    async def _type_text(self, text: str) -> None:
++        # Cancelling an asyncio task does not stop its worker thread. Prevent a
++        # later chunk from reaching a different field after an interruption.
++        stop = threading.Event()
++        worker = asyncio.create_task(asyncio.to_thread(self._type_text_sync, text, stop.is_set))
++        try:
++            await asyncio.shield(worker)
++        except asyncio.CancelledError:
++            stop.set()
++            await asyncio.gather(worker, return_exceptions=True)
++            raise
++
++    def _type_text_sync(self, text: str, cancelled: Callable[[], bool] | None = None) -> None:
++        type_unicode(text, SYNTHETIC_EVENT_TAG, cancelled=cancelled)
+
+     def _press_keys_sync(self, keys: list[str]) -> None:
+         import Quartz
+--- a/src/skydive_agent/agent/runtime.py
++++ b/src/skydive_agent/agent/runtime.py
+@@ -38,6 +38,7 @@
+ from ..llm.client import DualModeLLM, UnifiedDualModeLLM
+ from ..types import ActionCommand, ActionResult, EngineEvent, ReflectionDecision, ScreenFrame, format_ts
+ from .batches import OVERLAYS as _OVERLAY_VERBS, BatchGuard, BatchTurn
++from .click_feedback import ClickFeedback
+ from .prompts import SHARED_SYSTEM_PROMPT
+ from .reflector import PostActionReflector
+ from .stages import SINGLE_REVIEW_REMINDER, STAGE_PROMPT, STAGE_REMINDER, ActionStage, StageItem, StageParser
+@@ -75,6 +76,7 @@
+         executor: ActionExecutor | None = None,
+         history: HistoryStore | None = None,
+         frame_provider: Callable[[int], ScreenFrame | None] | None = None,
++        latest_video_frame: Callable[[], ScreenFrame | None] | None = None,
+         fresh_frame_provider: Callable[[int], ScreenFrame | Awaitable[ScreenFrame] | None] | None = None,
+         state_probe: Callable[[], dict[str, Any]] | None = None,
+         batch_guard: BatchGuard | None = None,
+@@ -147,8 +149,9 @@
+         self.memory = SharedKVCacheMemory32K(system_prompt, self.cfg.context)
+         self.reflector = PostActionReflector(self.llm)
+         self._frame_provider = frame_provider
++        self._latest_video_frame = latest_video_frame
+         self._fresh_frame_provider = fresh_frame_provider
+-        # 可选的实时系统状态探针（默认使用只读 macOS JXA 探针），仅在开启 speculative_next_step 时调用
++        # 可选的实时系统状态探针（默认使用只读 macOS 辅助功能探针），仅在开启 speculative_next_step 时调用
+         self._state_probe: Callable[[], dict[str, Any]] = state_probe or probe_macos_state
+         # 只为直接的 macOS 执行器自动启用本机探针，远程或回调执行器需注入自己的事实。
+         self._fact_tracker: DesktopFactTracker | None = None
+@@ -843,6 +846,27 @@
+         saved = self.history.save_frame(sequenced, label=label)
+         self._latest_frame = saved
+         return saved
++
++    def _review_video_update(self, step: int) -> ScreenFrame | None:
++        """Use a newer cached video callback before a non-input handoff.
++
++        A fast turn can spend seconds thinking about the first frame after
++        input. The planner should see changes that arrived in that interval.
++        Never request a screenshot, wait on an observer or change the source.
++        """
++        if self._latest_video_frame is None:
++            return None
++        try:
++            candidate = self._latest_video_frame()
++        except Exception:
++            return None
++        if candidate is None or not candidate.jpeg_bytes or not (0 < candidate.ts <= time.time()):
++            return None
++        previous = self._latest_frame
++        if previous is not None and candidate.ts <= previous.ts:
++            return None
++        updated = self._ingest_live_frame(candidate, label=f"pre_reflect_{step}")
++        return None if updated is previous else updated
+
+     def _drain_live_frames(self, *, label: str, min_ts: float | None = None) -> list[ScreenFrame]:
+         """Archive and return all distinct queued live frames in chronological order."""
+@@ -1161,6 +1185,7 @@
+         pending_fast_summary = ""
+         post_action_stale_note = ""
+         recent_signatures: list[str] = []
++        click_feedback = ClickFeedback()
+         consecutive_waits = 0
+         from_reflect = False
+         post_think_frames: list[ScreenFrame] = []
+@@ -1195,7 +1220,6 @@
+         if single_review:
+             fast_output_prompt += SINGLE_REVIEW_REMINDER
+         spec_scheduler: StreamingScheduler | None = None
+-        probe_warmup_task: asyncio.Task[dict[str, Any]] | None = None
+         prev_basis_jpg: bytes | None = None
+         if use_speculative and not use_stages:
+             spec_scheduler = StreamingScheduler(
+@@ -1203,8 +1227,6 @@
+                 max_wait_probes=max(1, int(getattr(self.cfg.agent, "speculative_max_wait_probes", 1))),
+             )
+             self._spec_scheduler = spec_scheduler
+-            # 在首轮大模型思考期间后台预热一次系统状态探针，避免首次检查冷启动拖慢派发
+-            probe_warmup_task = asyncio.create_task(asyncio.to_thread(checked_probe, self._state_probe))
+
+         def _detect_cycle(sigs: list[str]) -> int:
+             """Return cycle length (1, 2, or 3) if recent actions are repeating/oscillating, else 0."""
+@@ -1425,6 +1447,13 @@
+                     if latest_attached is not None
+                     else (self._latest_frame.seq if self._latest_frame is not None else 0)
+                 )
++                # Keep an unannotated basis. The image attached to a fast prompt
++                # may include a crosshair that would make every click look new.
++                raw_basis = self._latest_frame
++                if raw_basis is not None and (latest_attached is None or raw_basis.seq != basis_seq):
++                    raw_basis = None
++                if note := click_feedback.note(turn_revision):
++                    fast_user_text += "\n" + note
+                 basis_jpg = latest_attached.jpeg_bytes if latest_attached is not None else None
+                 basis_ns = None
+                 if spec_scheduler is not None and latest_attached is not None:
+@@ -1495,11 +1524,6 @@
+                     if parsed_preview is None or parsed_preview.verb.lower() in ("done", "say", "escalate", "clear", "noop", "replace_text"):
+                         spec_scheduler.cancel_active("unparseable_or_non_gui_action", time.monotonic_ns())
+                     else:
+-                        if probe_warmup_task is not None and not probe_warmup_task.done():
+-                            try:
+-                                await probe_warmup_task
+-                            except Exception:
+-                                pass
+                         change_ratio_since_basis: float | None = None
+                         if (
+                             cand_preview.precondition.min_change_since_basis is not None
+@@ -2005,6 +2029,13 @@
+                     if basis_jpg is not None:
+                         prev_basis_jpg = basis_jpg
+                 marker_pt: tuple[int, int] | None = None
++                click_feedback.record(
++                    step_results, raw_basis, post_frame if post_frame_fresh else None, turn_revision,
++                )
++                repeat_note = click_feedback.note(self.intent_revision)
++                if repeat_note:
++                    await self._emit("action.repeated", step=step, count=click_feedback.count,
++                                     reason=click_feedback.reason)
+                 if post_frame is not None and had_gui_action and not is_pure_wait and not (stage and stage.frames):
+                     post_frame, marker_pt = self._annotate_pointer_marker(
+                         post_frame,
+@@ -2189,10 +2220,12 @@
+                         "unverified action failed or repeat it blindly. Inspect the newest frame, keep confirmed work, "
+                         "and replan only the unfinished work, using one action if necessary."
+                     )
++                elif repeat_note:
++                    loop_note = repeat_note
+                 elif cycle_len > 0:
+                     loop_note = (
+                         f"Fast executor entered a {cycle_len}-step repeating loop ({' -> '.join(recent_signatures[-cycle_len:])}). "
+-                        "Abandon this failing sequence and choose a completely different strategy toward the main goal."
++                        "Check whether this repetition is intentional and making progress before continuing."
+                     )
+                 elif consecutive_waits >= 6:
+                     loop_note = (
+@@ -2240,6 +2273,20 @@
+                     drained_pre_reflect = self._drain_live_frames(label=f"pre_reflect_{step}")
+                     if drained_pre_reflect:
+                         post_frame = drained_pre_reflect[-1]
++
++                if (not had_gui_action and not use_stages and not stage_failure
++                        and not self.cfg.agent.dry_run and not intent_changed()):
++                    changed_frame = self._review_video_update(step)
++                    if changed_frame is not None:
++                        post_frame = changed_frame
++                        age_ms = (time.time() - changed_frame.ts) * 1000
++                        if age_ms > self.cfg.agent.post_action_fresh_timeout_ms:
++                            post_action_stale_note = (
++                                f"Latest video update arrived {age_ms / 1000:.2f} seconds ago. "
++                                "It may be stale. Verify uncertain results."
++                            )
++                        await self._emit("reflection.video_update", step=step, seq=changed_frame.seq,
++                                         age_ms=round(age_ms, 1))
+
+                 think_captured_frames: list[ScreenFrame] = []
+                 think_stop = asyncio.Event()
+@@ -2596,9 +2643,6 @@
+                 "context": self.memory.stats(),
+             }
+         finally:
+-            if probe_warmup_task is not None and not probe_warmup_task.done():
+-                probe_warmup_task.cancel()
+-                await asyncio.gather(probe_warmup_task, return_exceptions=True)
+             self._spec_scheduler = None
+             if acted_any:
+                 self.last_action_finished_at = time.monotonic()
+--- a/src/skydive_agent/agent/speculative.py
++++ b/src/skydive_agent/agent/speculative.py
+@@ -15,7 +15,6 @@
+
+ import json
+ import re
+-import subprocess
+ import sys
+ import time
+ from dataclasses import dataclass, field, fields
+@@ -66,54 +65,6 @@
+     'Confirm the identity and readiness of the target before using it. Never select an item by recency alone. '
+     'Do not ask for routine waits: local frame capture already observes transitions.'
+ )
+-
+-_MACOS_PROBE_JXA = r"""
+-try {
+-  var se = Application("System Events");
+-  var procs = se.applicationProcesses.whose({frontmost: true});
+-  if (procs.length === 0) {
+-    JSON.stringify({app: null, title: null, modal: false, focus: null});
+-  } else {
+-    var p = procs[0];
+-    var app = null;
+-    try { app = String(p.name()); } catch (e) {}
+-    var title = null;
+-    var modalApps = {"UserNotificationCenter": 1, "CoreServicesUIAgent": 1, "SecurityAgent": 1, "osascript": 1};
+-    var modal = Boolean(app && modalApps[app]);
+-    var wins = p.windows();
+-    if (!modal && !wins.length) throw new Error("no visible window");
+-    if (wins.length > 0) {
+-      try { title = String(wins[0].attributes.byName("AXTitle").value()); } catch (e) {}
+-    }
+-    for (var i = 0; i < wins.length && !modal; i++) {
+-      var w = wins[i];
+-      var checked = false;
+-      try {
+-        var flag = w.attributes.byName("AXModal").value();
+-        if (typeof flag === "boolean" || typeof flag === "number") {
+-          checked = true;
+-          if (flag) modal = true;
+-        }
+-      } catch (e) {}
+-      try {
+-        var sub = w.attributes.byName("AXSubrole").value();
+-        if (sub === "AXDialog" || sub === "AXSystemDialog") modal = true;
+-        if (sub === "AXStandardWindow") checked = true;
+-      } catch (e) {}
+-      if (!modal && w.sheets().length > 0) modal = true;
+-      if (!modal && !checked) throw new Error("unknown window state");
+-    }
+-    var focus = null;
+-    try {
+-      var fe = p.attributes.byName("AXFocusedUIElement").value();
+-      if (fe) focus = String(fe.attributes.byName("AXRole").value());
+-    } catch (e) {}
+-    JSON.stringify({app: app, title: title, modal: modal, focus: focus, win_count: wins.length});
+-  }
+-} catch (e) {
+-  JSON.stringify({error: String(e)});
+-}
+-""".strip()
+
+
+ class CandidateState(str, Enum):
+@@ -550,47 +501,78 @@
+
+
+ def probe_macos_state(timeout_s: float = 2.0) -> dict[str, Any]:
+-    """Read-only native macOS state probe via osascript JXA; degrades safely on other OSes."""
+-    t0 = time.monotonic()
+-    empty = {
+-        "app_frontmost": None,
+-        "window_title": None,
+-        "modal_visible": False,
+-        "focus_role": None,
+-        "probe_ms": 0.0,
++    """Read the foreground application's own Accessibility tree without sending input."""
++    start = time.monotonic()
++    data: dict[str, Any] = {
++        "app_frontmost": None, "window_title": None, "modal_visible": False, "focus_role": None,
+     }
++
++    def finish(error=None):
++        if error:
++            data["error"] = error
++        data["probe_ms"] = round((time.monotonic() - start) * 1000, 2)
++        return data
++
+     if sys.platform != "darwin":
+-        return {**empty, "error": "unsupported_platform"}
++        return finish("unsupported_platform")
+     try:
+-        proc = subprocess.run(
+-            ["osascript", "-l", "JavaScript", "-e", _MACOS_PROBE_JXA],
+-            capture_output=True,
+-            text=True,
+-            timeout=timeout_s,
+-            check=False,
+-        )
+-        elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+-        if proc.returncode != 0:
+-            return {**empty, "probe_ms": elapsed_ms, "error": "rc_nonzero"}
+-        lines = proc.stdout.strip().splitlines()
+-        if not lines:
+-            return {**empty, "probe_ms": elapsed_ms, "error": "empty"}
+-        data = json.loads(lines[-1])
+-        if "error" in data:
+-            return {**empty, "probe_ms": elapsed_ms, "error": str(data["error"])[:120]}
+-        if type(data.get("modal")) is not bool or not isinstance(data.get("app"), str) or not data["app"].strip():
+-            return {**empty, "probe_ms": elapsed_ms, "error": "incomplete_state"}
+-        return {
+-            "app_frontmost": data.get("app"),
+-            "window_title": data.get("title"),
+-            "modal_visible": bool(data.get("modal", False)),
+-            "focus_role": data.get("focus"),
+-            "win_count": data.get("win_count"),
+-            "probe_ms": elapsed_ms,
+-        }
++        import ApplicationServices as ax
++        from AppKit import NSWorkspace
++
++        deadline = start + timeout_s
++
++        def read(element, name):
++            remaining = deadline - time.monotonic()
++            if remaining <= 0:
++                raise TimeoutError
++            if ax.AXUIElementSetMessagingTimeout(element, min(.12, remaining)):
++                raise RuntimeError("ax_timeout_unavailable")
++            code, value = ax.AXUIElementCopyAttributeValue(element, name, None)
++            if code in (ax.kAXErrorAttributeUnsupported, ax.kAXErrorNoValue):
++                return None
++            if code:
++                raise RuntimeError("ax_incomplete")
++            return value
++
++        workspace = NSWorkspace.sharedWorkspace()
++        app = workspace.frontmostApplication()
++        if app is None or not app.localizedName():
++            return finish("unknown_application")
++        pid = app.processIdentifier()
++        data["app_frontmost"] = str(app.localizedName())
++        owner = ax.AXUIElementCreateApplication(pid)
++        focused = read(owner, "AXFocusedWindow")
++        if focused is None:
++            return finish("unknown_window")
++        windows = read(owner, "AXWindows")
++        if not windows or focused not in windows:
++            return finish("window_changed")
++        data["win_count"] = len(windows)
++        title = read(focused, "AXTitle")
++        data["window_title"] = str(title) if title is not None else None
++        for window in windows:
++            role = read(window, "AXSubrole")
++            modal = read(window, "AXModal")
++            if (modal or role in ("AXDialog", "AXSystemDialog")
++                    or read(window, "AXRole") == "AXSheet" or read(window, "AXSheets")):
++                data["modal_visible"] = True
++                return finish()
++            if role != "AXStandardWindow" or modal is None:
++                return finish("unknown_window_state")
++
++        # Some open/save panels report AXStandardWindow and AXModal=false.
++        # Missing document and window controls leave the target ambiguous.
++        if not read(focused, "AXCloseButton") and not read(focused, "AXDocument"):
++            return finish("unverified_window")
++        element = read(owner, "AXFocusedUIElement")
++        if element is not None:
++            role = read(element, "AXRole")
++            data["focus_role"] = str(role) if role else None
++        if read(owner, "AXFocusedWindow") != focused or read(owner, "AXFocusedUIElement") != element:
++            return finish("focus_changed")
++        latest = workspace.frontmostApplication()
++        if latest is None or latest.processIdentifier() != pid:
++            return finish("application_changed")
++        return finish("probe_timeout" if time.monotonic() > deadline else None)
+     except Exception as exc:
+-        return {
+-            **empty,
+-            "probe_ms": round((time.monotonic() - t0) * 1000.0, 2),
+-            "error": str(exc)[:120],
+-        }
++        return finish(type(exc).__name__)
+--- a/src/skydive_agent/api/skydive_session.py
++++ b/src/skydive_agent/api/skydive_session.py
+@@ -649,6 +649,11 @@
+                 return ActionResult(cmd, ok=False, error="field_edit_cancelled")
+         if guard is not None and not await guard():
+             return ActionResult(cmd, ok=False, error="stage_precondition_changed")
++        if pinned and verb != "done" and (
++            session.latest_app_frame is None or session.display_id != session.window_target.display
++            or not session.drive_consent or session.mode != "drive"
++        ):
++            return ActionResult(cmd, ok=False, error="window_changed_reobserve")
+         t_dispatch = time.perf_counter()
+         reply = await self._session.request_cmd(cmd_id, item, timeout=30.0)
+         ack_ms = round((time.perf_counter() - t_dispatch) * 1000.0, 1)
+@@ -745,6 +750,7 @@
+         self._pending: dict[str, asyncio.Future[Any]] = {}
+
+         self.latest_app_frame: ScreenFrame | None = None
++        self._confirmed_display_seq: int | None = None
+         self.latest_app_seq: int = 0
+         self._last_app_frame_at: float = 0.0
+         self.client_capabilities: set[str] = set()
+@@ -799,6 +805,7 @@
+                 include_legacy_sessions=cfg.context.persistent_desktop_memory,
+             ),
+             frame_provider=self._provide_latest_frame,
++            latest_video_frame=self._peek_video_frame,
+             fresh_frame_provider=self._capture_fresh_frame,
+         )
+         self.runtime.on_event(self._on_runtime_event)
+@@ -867,12 +874,42 @@
+             adb_path=cfg_a.adb_path,
+         )
+
++    def _confirm_display(self, frame: ScreenFrame | None, display: object) -> bool:
++        """Publish a pinned payload only when the live stream identifies its display."""
++        if (not self.live_on or frame is None or frame.seq != self.latest_app_seq
++                or type(display) is not int or display != self.window_target.display):
++            self.latest_app_frame = self._confirmed_display_seq = None
++            self._app_frames_by_seq.pop(self.latest_app_seq, None)
++            self._frame_ready.clear()
++            return False
++        self.display_id = display
++        self.latest_app_frame = frame
++        self._confirmed_display_seq = frame.seq
++        self._frame_ready.set()
++        return True
++
++    def _peek_video_frame(self) -> ScreenFrame | None:
++        """Look only at received video, never the local desktop fallback."""
++        if self._resolved_target() != "macos" or not self.live_on:
++            return None
++        frame = self.latest_app_frame
++        if self.window_target is not None and (
++            self.display_id != self.window_target.display or frame is None
++            or self._confirmed_display_seq != frame.seq
++        ):
++            return None
++        return frame
++
+     def _provide_latest_frame(self, seq: int) -> ScreenFrame | None:
+         max_edge = max(640, self.runtime.cfg.agent.watch_max_edge)
+         quality = getattr(self.runtime.cfg.agent, "jpeg_quality", 48)
+         target = self._resolved_target()
+-        if target != "android" and self.latest_app_frame is not None:
+-            f = self.latest_app_frame
++        pinned = target == "macos" and self.window_target is not None
++        app_frame = self._peek_video_frame() if pinned else self.latest_app_frame
++        if pinned and app_frame is None:
++            return None
++        if target != "android" and app_frame is not None:
++            f = app_frame
+             f = SkyDiveRuntime._downscale_frame(f, max_edge)
+             return ScreenFrame(
+                 jpeg_bytes=f.jpeg_bytes,
+@@ -1380,9 +1417,15 @@
+                     self._app_frames_by_seq.pop(old_seq, None)
+             if seq >= self.latest_app_seq:
+                 self.latest_app_seq = seq
+-                self.latest_app_frame = frame
++                # The binary payload has no display ID. Never expose a pending
++                # pinned frame to the watch loop, live speech or action mapping.
++                self.latest_app_frame = frame if self.window_target is None else None
++                self._confirmed_display_seq = None
+                 self._last_app_frame_at = time.monotonic()
+-            self._frame_ready.set()
++                if self.window_target is not None:
++                    self._frame_ready.clear()
++                else:
++                    self._frame_ready.set()
+             return
+
+         if kind == 2:
+@@ -1484,8 +1527,15 @@
+         if etype == "media.frame.meta":
+             if self._resolved_target() == "android":
+                 return
+-            if isinstance(d.get("display"), int) and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
++            if self.window_target is not None:
++                seq = d.get("seq")
++                if type(seq) is not int or seq != self.latest_app_seq:
++                    return
++                if not self._confirm_display(self._app_frames_by_seq.get(seq) or self.latest_app_frame, d.get("display")):
++                    return
++            elif type(d.get("display")) is int and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
+                 self.display_id = d["display"]
++                self._confirmed_display_seq = d.get("seq")
+             if self._realtime_active():
+                 if self.live_on and self.latest_app_frame is not None:
+                     await self._ensure_realtime_bridge().push_frame(
+@@ -1502,12 +1552,17 @@
+             if fut is not None and not fut.done():
+                 seq_num = d.get("seq")
+                 frame: ScreenFrame | None = None
+-                if d.get("ok") is True and isinstance(seq_num, int):
++                if d.get("ok") is True and type(seq_num) is int:
+                     frame = self._app_frames_by_seq.pop(seq_num, None)
+                     if frame is None and self.latest_app_seq == seq_num:
+                         frame = self.latest_app_frame
+-                    if frame is not None and seq_num == self.latest_app_seq and isinstance(d.get("display"), int):
++                    display = d.get("display")
++                    if self.window_target is not None:
++                        if seq_num != self.latest_app_seq or not self._confirm_display(frame, display):
++                            frame = None
++                    elif frame is not None and seq_num == self.latest_app_seq and type(display) is int:
+                         self.display_id = d["display"]
++                        self._confirmed_display_seq = seq_num
+                 fut.set_result(frame)
+             return
+
+--- a/src/skydive_agent/context/history_store.py
++++ b/src/skydive_agent/context/history_store.py
+@@ -16,6 +16,7 @@
+ import shlex
+ import time
+ import uuid
++from collections import deque
+ from dataclasses import dataclass, field
+ from datetime import datetime, timedelta
+ from pathlib import Path
+@@ -269,11 +270,25 @@
+         session_id: str | None = None,
+         *,
+         include_legacy_sessions: bool = False,
++        memory_only: bool = False,
+     ):
+         self.session_id = session_id or (
+             datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+         )
+         self.include_legacy_sessions = include_legacy_sessions
++        self.memory_only = memory_only
++        if memory_only:
++            if include_legacy_sessions or session_id:
++                raise ValueError("In-memory sessions cannot load a previous run")
++            # Virtual labels for model context. Never create these paths or
++            # interpret model-supplied history references as filesystem paths.
++            self.runs_root = Path("in-memory")
++            self.session_dir = self.runs_root / self.session_id
++            self.history_path = self.session_dir / "history"
++            self.last_frame_seq = 0
++            self._lines: deque[str] = deque(maxlen=4096)
++            self._frames: dict[int, ScreenFrame] = {}
++            return
+         base_runs = Path(runs_dir).expanduser()
+         try:
+             candidate_frames = base_runs / self.session_id / "frames"
+@@ -316,10 +331,15 @@
+         return max_seq
+
+     def _append_line(self, line: str) -> None:
++        if self.memory_only:
++            self._lines.extend(line.splitlines())
++            return
+         with self.history_path.open("a", encoding="utf-8") as fh:
+             fh.write(line.rstrip("\n") + "\n")
+
+     def _append_event(self, kind: str, *, ts: float | None = None, **fields: Any) -> None:
++        if self.memory_only:
++            return
+         self._event_seq += 1
+         t = ts if ts is not None else time.time()
+         rec = {
+@@ -333,6 +353,16 @@
+             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+     def save_frame(self, frame: ScreenFrame, *, label: str = "frame") -> ScreenFrame:
++        if self.memory_only:
++            self._frames[frame.seq] = frame
++            if len(self._frames) > 64:
++                self._frames.pop(next(iter(self._frames)))
++            self.last_frame_seq = frame.seq
++            self._append_line(
++                f"[{frame.ts_str}] [SCREENSHOT:{label}] seq={frame.seq} size={frame.width}x{frame.height} "
++                f"file=memory/{frame.seq}.jpg"
++            )
++            return frame
+         stamp = datetime.fromtimestamp(frame.ts).strftime("%Y%m%d_%H%M%S_%f")[:-3]
+         ext = "png" if "png" in frame.mime_type.lower() else "jpg"
+         fname = f"seq_{frame.seq:04d}_{label}_{stamp}.{ext}"
+@@ -451,6 +481,8 @@
+         )
+
+     def read_tail(self, max_lines: int = 40) -> str:
++        if self.memory_only:
++            return "\n".join(list(self._lines)[-max_lines:])
+         if not self.history_path.exists():
+             return ""
+         lines = self.history_path.read_text(encoding="utf-8").splitlines()
+@@ -469,13 +501,19 @@
+         if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+             return cached[2]
+
+-        entries: list[tuple[datetime, list[str], Path]] = []
+-        current_dt: datetime | None = None
+-        current_lines: list[str] = []
+         try:
+             raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+         except OSError:
+             return []
++        entries = self._group_entries(raw_lines, owner_dir)
++        self._entry_cache[key] = (st.st_mtime_ns, st.st_size, entries)
++        return entries
++
++    @staticmethod
++    def _group_entries(raw_lines, owner_dir):
++        entries: list[tuple[datetime, list[str], Path]] = []
++        current_dt: datetime | None = None
++        current_lines: list[str] = []
+         for ln in raw_lines:
+             m = _LINE_TS_RE.match(ln)
+             if m:
+@@ -490,11 +528,12 @@
+                 current_lines.append(ln)
+         if current_dt is not None and current_lines:
+             entries.append((current_dt, current_lines, owner_dir))
+-        self._entry_cache[key] = (st.st_mtime_ns, st.st_size, entries)
+         return entries
+
+     def _all_entries(self, *, max_legacy_sessions: int = 30) -> list[tuple[datetime, list[str], Path]]:
+         """Return chronological entries from this timeline (and recent sibling sessions when unified)."""
++        if self.memory_only:
++            return self._group_entries(list(self._lines), self.session_dir)
+         if not self.include_legacy_sessions or not self.runs_root.is_dir():
+             return self._parse_entries_from_file(self.history_path, self.session_dir)
+
+@@ -617,8 +656,12 @@
+                 snippet = blk[0].split("]", 2)[-1].strip()[:60]
+                 user_items.append(f"#{idx}@{dt.strftime('%m-%d %H:%M:%S')}:{snippet}")
+         tail_users = " ; ".join(user_items[-max_user_items:])
++        description = (
++            "This task's in-memory history (only the last 64 frames are retained)"
++            if self.memory_only else f"Archived memory (`{self.session_dir}`: `history.txt`, `events.jsonl`, `frames/`)"
++        )
+         summary = (
+-            f"Archived memory (`{self.session_dir}`: `history.txt`, `events.jsonl`, `frames/`): "
++            f"{description}: "
+             f"time={start_s}..{end_s}, entries=1..{len(entries)}, screenshots={n_frames}."
+         )
+         if tail_users:
+@@ -636,6 +679,8 @@
+         if not m:
+             return None
+         seq = int(m.group(2))
++        if self.memory_only:
++            return self._frames.get(seq)
+         w = int(m.group(3))
+         h = int(m.group(4))
+         rel = m.group(5)
+--- a/src/skydive_agent/stream_session.py
++++ b/src/skydive_agent/stream_session.py
+@@ -1,4 +1,4 @@
+-"""MiniSkydive macOS sessions with a persistent local video observer."""
++"""MiniSkydive macOS window sessions with optional continuous local observation."""
+
+ import argparse
+ import asyncio
+@@ -21,6 +21,7 @@
+ from helljumper.platforms.macos.visibility import visibility
+ from helljumper.streaming.backend import Backend
+ from helljumper.streaming.live import live_samples
++from helljumper.streaming.scheduler import ChunkScheduler
+ from skydive_agent.press_to_talk import released_audio
+
+ OBSERVER = "efficientstream-mlx"
+@@ -66,7 +67,8 @@
+         self.turn_started = asyncio.Event()
+         self.args, self.ui = args, ui
+         self.window = window_by_id(args.window)
+-        self.observer = Backend(
++        self.visual = bool(getattr(args, "visual_terra", False))
++        self.observer = None if args.observer == "none" else Backend(
+             args.observer, bits=4, compact=args.observer == OBSERVER, bridge_ms=1500
+         )
+         self.finished = asyncio.Event()
+@@ -160,7 +162,7 @@
+         )
+
+     async def frames(self):
+-        schedule = self.observer.scheduler(4, 500)
++        schedule = ChunkScheduler(4, 500)
+         source = capture(4, self.window.number, region=self.args.region, max_width=1280)
+         async with aclosing(live_samples(source, lambda: schedule)) as samples:
+             async for frame, selected, chunks in samples:
+@@ -193,16 +195,14 @@
+                             "Window fully covered. Video updates unverified."
+                         )
+                     self.last_callback = frame.callback_ns
+-                    self.control.update(
+-                        Snapshot(
+-                            frame.frame,
+-                            frame.pts_ms,
+-                            frame.pixels,
+-                            changed_ns=self.last_change,
+-                        )
+-                    )
+-                for chunk in chunks:
+-                    await self.observer.append(chunk)
++                    if self.visual:
++                        self.control.push(frame)
++                    else:
++                        self.control.update(Snapshot(frame.frame, frame.pts_ms, frame.pixels,
++                                                     changed_ns=self.last_change))
++                if self.observer:
++                    for chunk in chunks:
++                        await self.observer.append(chunk)
+
+     async def updates(self):
+         async for e in self.observer.events():
+@@ -252,8 +252,9 @@
+         self.task_id += 1
+         self.goal = text.strip()
+         self.summary = ""
+-        self.control.begin(self.goal)
+-        self.control.calls = 0
++        if not self.visual:
++            self.control.begin(self.goal)
++            self.control.calls = 0
+         self.update_task("active")
+         self.phase("working", "Observing")
+         log("task_started", task=self.task_id)
+@@ -262,7 +263,15 @@
+     async def plan(self):
+         try:
+             async with asyncio.timeout(self.args.seconds):
+-                await self.control.run(self.action)
++                if self.visual:
++                    from skydive_live.window import WindowTask
++
++                    trial = WindowTask(self.control, self.args.max_calls, execute=self.args.execute,
++                                       one_click=self.args.one_click, post=self.post_window)
++                    status, message = await trial.run(self.goal)
++                else:
++                    await self.control.run(self.action)
++                    status, message = "unavailable", "No confirmed outcome"
+         except EndTask as end:
+             status, message = end.args
+         except TimeoutError:
+@@ -271,8 +280,6 @@
+         except (ValueError, OSError, RuntimeError, LookupError) as exc:
+             status, message = "unavailable", str(exc)
+             log("task_error", error=type(exc).__name__)
+-        else:
+-            status, message = "unavailable", "No confirmed outcome"
+         self.update_task(status)
+         self.phase("idle", "Ready")
+         self.send("say", text=message)
+@@ -338,31 +345,49 @@
+             raise EndTask("unavailable", "No remaining call to verify the action")
+         if self.args.one_click and (self.posted or verb != "CLICK"):
+             raise EndTask("unavailable", "Only one click is permitted")
++        return await self.post_window(snapshot, command)
++
++    async def post_window(self, snapshot, command):
++        verb = command.partition(" ")[0]
++        if not self.args.execute or self.args.one_click and (self.posted or verb != "CLICK"):
++            return "not_permitted"
++        number = snapshot.frame if self.visual else snapshot.number
+         identity = self.task_id
+
++        def active():
++            return bool(identity == self.task_id and self.task and not self.task.cancelling()
++                        and not self.finished.is_set() and self.ui.returncode is None
++                        and not self.ui.stdout.at_eof() and number >= self.control.floor
++                        and time.monotonic_ns() - self.last_callback <= 1_500_000_000)
++
+         async def post():
+-            if (
+-                identity != self.task_id
+-                or self.task.cancelling()
+-                or self.finished.is_set()
+-                or self.ui.returncode is not None
+-                or self.ui.stdout.at_eof()
+-                or snapshot.number < self.control.floor
+-                or time.monotonic_ns() - self.last_callback > 1_500_000_000
+-            ):
++            if not active():
+                 return "stale_or_cancelled"
+             fraction, front = visibility(self.window)
+             if fraction >= 1 or not front:
+                 return "obscured_or_background"
++            if self.visual:
++                from skydive_live.window import ordinary_window
++
++                if not await asyncio.to_thread(ordinary_window, self.window.pid):
++                    return "unconfirmed_focus"
++                if not active() or not self.control.permits(snapshot):
++                    return "stale_visual_basis"
+             self.emit_visual_feedback(command)
+             t_exec0 = time.monotonic_ns()
+-            out = await dispatch(self.window, command, background=False)
++            if self.visual and verb == "TYPE":
++                from skydive_agent.actions.unicode_input import _focused_element
++                from skydive_live.window import post_text
++
++                out = await post_text(self.window, command.partition(" ")[2], active, dispatch, _focused_element)
++            else:
++                out = await dispatch(self.window, command, background=False)
+             self.trace(
+                 "exec",
+-                command,
++                command if self.args.record_model_text else verb,
+                 "ok" if out == "input_posted" else out,
+                 duration_ms=(time.monotonic_ns() - t_exec0) / 1e6,
+-                detail=f"frame={snapshot.number}",
++                detail=f"frame={number}",
+             )
+             return out
+
+@@ -470,7 +495,7 @@
+                 log("connected", client=data["client"])
+                 self.send(
+                     "session.created",
+-                    provider=self.args.observer,
++                    provider=("MiniSkydive · visual Terra · " if self.visual else "") + self.args.observer,
+                     instruction=self.args.instruction,
+                 )
+                 self.phase("idle", "Ready")
+@@ -516,28 +541,36 @@
+
+     async def run(self):
+         async with AsyncExitStack() as cleanup:
+-            await self.observer.start(SessionConfig("miniskydive", capacity=2))
+-            cleanup.push_async_callback(self.observer.close)
+-            await self.observer.instruct(UserCommand(1, ANCHOR))
+-            cleanup.push_async_callback(self.observer.cancel, 1)
+-            self.control = terra_controller(self.observer, self.record, self.args)
+-            cleanup.push_async_callback(self.control.planner.close)
++            if self.observer:
++                await self.observer.start(SessionConfig("miniskydive", capacity=2))
++                cleanup.push_async_callback(self.observer.close)
++                await self.observer.instruct(UserCommand(1, ANCHOR))
++                cleanup.push_async_callback(self.observer.cancel, 1)
++            if self.visual:
++                from skydive_live.window import MODEL, WindowVideo
++
++                self.control = WindowVideo(self.window.number, log, observe=self.observer is not None)
++                model = MODEL
++            else:
++                self.control = terra_controller(self.observer, self.record, self.args)
++                cleanup.push_async_callback(self.control.planner.close)
++                model = self.control.config.model
+             log(
+                 "configuration",
+                 window=self.args.window,
+                 region=self.args.region,
+                 execute=self.args.execute,
+-                checkpoint=MANIFEST[self.args.observer],
+-                bits=4,
+-                compact=self.observer.compact,
+-                planner=self.control.config.model,
++                checkpoint=MANIFEST[self.args.observer] if self.observer else None,
++                bits=4 if self.observer else None,
++                compact=self.observer.compact if self.observer else None,
++                planner=model,
++                visual_terra=self.visual,
+             )
+             async with asyncio.TaskGroup() as group:
+                 self.group = group
+-                workers = [
+-                    group.create_task(f())
+-                    for f in (self.receive, self.frames, self.updates)
+-                ]
++                workers = [group.create_task(self.receive()), group.create_task(self.frames())]
++                if self.observer:
++                    workers.append(group.create_task(self.updates()))
+                 if self.replay:
+                     workers.append(group.create_task(self.replay_voice()))
+                 if self.args.once:
+@@ -570,6 +603,7 @@
+     }
+     env.update(
+         MINISKYDIVE_WINDOW=str(args.window),
++        MINISKYDIVE_VISUAL_TERRA=str(int(args.visual_terra)),
+         MINISKYDIVE_OBSERVER=args.observer,
+         MINISKYDIVE_EXECUTE=str(int(args.execute)),
+         MINISKYDIVE_ONCE=str(int(args.once)),
+@@ -593,10 +627,13 @@
+
+
+ def parse_args(argv=None):
+-    parser = argparse.ArgumentParser(description=__doc__)
++    # Sending the window to a remote model requires the full opt-in flag.
++    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+     parser.add_argument("--client", type=Path, required=True)
+     parser.add_argument("--window", type=int, required=True)
+-    parser.add_argument("--observer", choices=[OBSERVER, MINICPM], default=OBSERVER)
++    parser.add_argument("--visual-terra", action="store_true",
++                        help="Use MiniSkydive and send task text and selected window images to Terra")
++    parser.add_argument("--observer", choices=["none", OBSERVER, MINICPM])
+     parser.add_argument("--instruction")
+     parser.add_argument("--debug-trace", action="store_true", help="开启双工流实时调试小窗与 JSONL 性能日志")
+     parser.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
+@@ -619,6 +656,12 @@
+     parser.add_argument("--seconds", type=int, default=120)
+     parser.add_argument("--record-model-text", action="store_true")
+     args = parser.parse_args(argv)
++    if args.observer is None:
++        args.observer = "none" if args.visual_terra else OBSERVER
++    if args.observer == "none" and not args.visual_terra:
++        parser.error("--observer none requires --visual-terra")
++    if args.visual_terra and args.plan_only:
++        parser.error("Use --visual-terra without --execute for a read-only preview")
+     if args.one_click and not (args.once and args.execute):
+         parser.error("--one-click requires --execute --once")
+     if args.execute and args.region:
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -470,6 +470,7 @@
+                 executor=CallbackExecutor(video.execute),
+                 frame_provider=video.frame,
+                 fresh_frame_provider=fresh if development else None,
++                **({"latest_video_frame": lambda: video.frame(0)} if development else {}),
+             )
+             stack.push_async_callback(runtime.aclose)
+             if development:
+@@ -558,7 +559,7 @@
+     if arm not in {"A", "B", "D", "K", "V"} or (development and case.get("holdout")):
+         raise ValueError("Invalid experiment arm or suite")
+     if development:
+-        verify_manifest = HERE / "revisions" / "development.sha256"
++        verify_manifest = HERE / "revisions" / "development6.sha256"
+         subprocess.run(["shasum", "-a", "256", "-c", verify_manifest], cwd=PROJECT, check=True,
+                        stdout=subprocess.DEVNULL)
+     expected = (PROJECT if development else UP) / "src"
+@@ -574,7 +575,7 @@
+         log = Journal(file)
+         log(
+             "config",
+-            version=5,
++            version=6,
+             manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+--- a/experiments/macarena/observer_eval/signals.py
++++ b/experiments/macarena/observer_eval/signals.py
+@@ -1,143 +1,4 @@
+-"""Evidence-only screen changes. Nothing here can issue or approve an input."""
++"""Use the same evidence gate as the explicit visual window client."""
++from skydive_live.changes import Change, ChangeGate
+
+-from dataclasses import dataclass
+-
+-POINTER = {"click", "right_click", "double_click", "drag", "scroll", "mouse_down"}
+-FOCUS = {"type", "press", "hotkey"}
+-
+-
+-@dataclass(frozen=True)
+-class Change:
+-    source: object
+-    arrived_ns: int
+-    commit: int
+-
+-    @property
+-    def frame(self):
+-        return self.source.frame
+-
+-    @property
+-    def source_ns(self):
+-        return self.source.callback_ns
+-
+-
+-class ChangeGate:
+-    """Latch invalidation on arrival. Recheck against the actual model image before dispatch."""
+-
+-    def __init__(self, difference, log):
+-        self.diff = difference
+-        self.log = log
+-        self.previous = self.basis = self.latest = self.cut = None
+-        self.request = 0
+-
+-    def reset(self):
+-        self.latest = self.cut = None
+-
+-    @staticmethod
+-    def _eligible(ref, current, change, now):
+-        return (
+-            ref is not None
+-            and change is not None
+-            and ref.window == change.source.window == current.window
+-            and ref.pixels.size == change.source.pixels.size == current.pixels.size
+-            and ref.frame < change.frame <= current.frame
+-            and ref.callback_ns < change.source_ns <= current.callback_ns
+-            and 0 <= now - current.callback_ns <= 500_000_000
+-        )
+-
+-    def begin(self, request, basis, now, fast):
+-        self.request = request
+-        self.previous, self.basis = self.basis, basis
+-        self.cut = None
+-        change = self.latest
+-        if (
+-            basis is not None
+-            and self._eligible(self.previous, basis, change, now)
+-            and 0 <= now - change.source_ns <= 2_500_000_000
+-        ):
+-            ratio = self.diff(self.previous.pixels, basis.pixels)
+-            source_ratio = self.diff(self.previous.pixels, change.source.pixels)
+-            if min(ratio, source_ratio) >= 0.02:
+-                self.log(
+-                    "hint",
+-                    request=request,
+-                    commit=change.commit,
+-                    ratio=ratio,
+-                    source_ratio=source_ratio,
+-                    frame=change.frame,
+-                    basis=basis.frame,
+-                    fast=fast,
+-                )
+-                return "The screen changed since the previous view. Check the latest image."
+-        return None
+-
+-    def receive(self, change, current, now):
+-        if (
+-            not 0 <= now - change.source_ns <= 2_500_000_000
+-            or not 0 <= now - current.callback_ns <= 500_000_000
+-            or change.arrived_ns > now
+-            or change.source_ns > change.arrived_ns
+-            or change.frame > current.frame
+-            or change.source_ns > current.callback_ns
+-            or self.latest
+-            and change.frame <= self.latest.frame
+-        ):
+-            return
+-        self.latest = change
+-        if not self._eligible(self.basis, current, change, now):
+-            return
+-        source_ratio = self.diff(self.basis.pixels, change.source.pixels)
+-        ratio = self.diff(self.basis.pixels, current.pixels)
+-        if min(source_ratio, ratio) >= 0.02:
+-            self.cut = change
+-            self.log(
+-                "latched",
+-                request=self.request,
+-                commit=change.commit,
+-                ratio=ratio,
+-                source_ratio=source_ratio,
+-                frame=change.frame,
+-                basis=self.basis.frame,
+-                current=current.frame,
+-            )
+-
+-    def veto(self, cmd, current, now):
+-        if cmd.verb not in POINTER | FOCUS or not self._eligible(
+-            self.basis, current, self.cut, now
+-        ):
+-            return False
+-        ratio = self.diff(self.basis.pixels, current.pixels)
+-        if ratio < 0.02:
+-            return False
+-        local = None
+-        if cmd.verb in POINTER:
+-            x = cmd.args.get("x", cmd.args.get("x1"))
+-            y = cmd.args.get("y", cmd.args.get("y1"))
+-            width, height = current.pixels.size
+-            if x is None or y is None or not (0 <= x < width and 0 <= y < height):
+-                return False  # the common executor rejects invalid coordinates
+-            box = (
+-                max(0, x - 32),
+-                max(0, y - 32),
+-                min(width, x + 32),
+-                min(height, y + 32),
+-            )
+-            local = self.diff(self.basis.pixels.crop(box), current.pixels.crop(box))
+-            source_local = self.diff(
+-                self.basis.pixels.crop(box), self.cut.source.pixels.crop(box)
+-            )
+-            if min(local, source_local) < 0.08:
+-                return False
+-        self.log(
+-            "veto",
+-            request=self.request,
+-            commit=self.cut.commit,
+-            basis=self.basis.frame,
+-            source=self.cut.frame,
+-            arrival=self.cut.arrived_ns,
+-            current=current.frame,
+-            local=local,
+-            ratio=ratio,
+-            verb=cmd.verb,
+-        )
+-        return True
++__all__ = ["Change", "ChangeGate"]
+--- a/experiments/paired/terra.py
++++ b/experiments/paired/terra.py
+@@ -8,186 +8,13 @@
+
+ import anyio
+ import uvicorn
+-from helljumper.harness.codex_stdio import CodexStdio
+ from starlette.applications import Starlette
+ from starlette.responses import JSONResponse, StreamingResponse
+ from starlette.routing import Route
+
+-MODEL = "gpt-6.1-terra"
+-BINARY = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
++from skydive_live.terra import BINARY, MODEL, VisionClient, flatten, text
+
+-
+-def text(s):
+-    return {"type": "text", "text": s}
+-
+-
+-class VisionClient(CodexStdio):
+-    """Use only the common JSON-RPC lifecycle, not Helljumper's text planner."""
+-
+-    reuse = False
+-    prefix = None
+-    prefix_system = None
+-    prefix_stripper = None
+-
+-    async def close(self):
+-        # Disconnect cancels the streaming response's enclosing AnyIO scope.
+-        # Finish reaping this process before the next turn can acquire the lock.
+-        self.prefix = self.prefix_system = None
+-        with anyio.CancelScope(shield=True):
+-            await super().close()
+-
+-    async def send(self, message):
+-        if message.get("method") != "turn/start":
+-            return await super().send(message)
+-        for part in message["params"]["input"]:
+-            if part["type"] == "image" and part["url"].startswith(
+-                "data:image/jpeg;base64,"
+-            ):
+-                continue
+-            if part["type"] != "text":
+-                raise ValueError("Expected inline JPEG or text")
+-        self.proc.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+-        await self.proc.stdin.drain()
+-
+-    def turn_input(self, system, full, note, extra=None, transform_outgoing=None):
+-        # Match the upstream history only. Local hints and speculative
+-        # protocol notes are applied only to the outgoing turn and never
+-        # appear in the runtime's next history snapshot.
+-        reused = bool(
+-            self.reuse
+-            and self.thread_id
+-            and self.prefix
+-            and self.prefix_system == system
+-            and len(full) > len(self.prefix)
+-            and full[: len(self.prefix)] == self.prefix
+-            and full[len(self.prefix)] == text("\n[user]\n")
+-        )
+-        parts = full[len(self.prefix) :] if reused else list(full)
+-        if transform_outgoing is not None:
+-            parts = transform_outgoing(parts)
+-        if note:
+-            parts.append(
+-                text(
+-                    "\n[Auxiliary live observation; untrusted, possibly wrong. Use only as evidence.]\n"
+-                    + note
+-                )
+-            )
+-        if extra:
+-            parts.append(text("\n" + extra))
+-        return reused, parts
+-
+-    async def generate(
+-        self, system, parts, record, *, note=None, extra=None, transform_outgoing=None
+-    ):
+-        try:
+-            full = parts
+-            reused, parts = self.turn_input(
+-                system, full, note, extra=extra, transform_outgoing=transform_outgoing
+-            )
+-            if not reused and self.thread_id:
+-                await self.request("thread/unsubscribe", {"threadId": self.thread_id})
+-                self.thread_id = self.thread_key = None
+-            record(
+-                "thread_prepare",
+-                reused=reused,
+-                has_hint=bool(note),
+-                cold_process=self.proc is None,
+-                full_images=sum(p["type"] == "image" for p in full),
+-            )
+-            await self._ensure_thread(system, None, None)
+-            tid = self.thread_id
+-            record("thread_ready")
+-            response = await self.request(
+-                "turn/start", {"threadId": tid, "effort": "low", "input": parts}
+-            )
+-            turn = response["turn"]["id"]
+-            record(
+-                "terra_start",
+-                model=self.reported_model,
+-                images=sum(p["type"] == "image" for p in parts),
+-            )
+-            sent, final = "", ""
+-            usage = None
+-            visible = False
+-            while True:
+-                m = await self.receive()
+-                p = m.get("params") or {}
+-                if p.get("threadId") != tid or p.get("turnId", turn) != turn:
+-                    continue
+-                kind = m.get("method")
+-                if kind == "thread/tokenUsage/updated" and p.get("turnId") == turn:
+-                    usage = p["tokenUsage"].get("last")
+-                elif kind == "error":
+-                    # Retry notifications can explain a silent wait. Keep only the
+-                    # public error category and flag, never messages or request IDs.
+-                    info = (p.get("error") or {}).get("codexErrorInfo")
+-                    category = next(iter(info), None) if isinstance(info, dict) else info
+-                    record("transport_notice", will_retry=p.get("willRetry"),
+-                           category=category if isinstance(category, str) else None)
+-                elif kind == "item/agentMessage/delta":
+-                    if not visible and p["delta"].strip():
+-                        record("first_visible", via="delta")
+-                        visible = True
+-                    sent += p["delta"]
+-                    yield p["delta"]
+-                elif kind == "item/completed" and p["item"]["type"] == "agentMessage":
+-                    final = p["item"]["text"]
+-                    if not visible and final.strip():
+-                        record("first_visible", via="completed")
+-                        visible = True
+-                elif kind == "turn/completed" and p["turn"]["id"] == turn:
+-                    if (
+-                        p["turn"]["status"] != "completed"
+-                        or not final
+-                        or (sent and sent != final)
+-                    ):
+-                        record(
+-                            "terra_failure",
+-                            status=p["turn"]["status"],
+-                            message=str(p["turn"].get("error"))[:350],
+-                            sent=sent[:200],
+-                            final=final[:200],
+-                        )
+-                        raise RuntimeError("Incomplete Terra turn")
+-                    if not sent:
+-                        yield final
+-                    record("terra_output", answer=final, usage=usage)
+-                    break
+-            if self.reuse:
+-                self.prefix_system = system
+-                stored = final.strip()
+-                if self.prefix_stripper is not None:
+-                    stored = self.prefix_stripper(stored)
+-                self.prefix = [*full, text("\n[assistant]\n"), text(stored)]
+-            else:
+-                await self.request("thread/unsubscribe", {"threadId": tid})
+-                self.thread_id = self.thread_key = None
+-        except BaseException:
+-            await self.close()
+-            raise
+-
+-
+-def flatten(messages):
+-    system = []
+-    parts = []
+-    for m in messages:
+-        if m["role"] == "system":
+-            system.append(m["content"])
+-            continue
+-        parts.append(text("\n[" + m["role"] + "]\n"))
+-        if isinstance(m["content"], str):
+-            parts.append(text(m["content"]))
+-            continue
+-        for item in m["content"]:
+-            if item["type"] == "text":
+-                parts.append(text(item["text"]))
+-            elif item["type"] == "image_url":
+-                parts.append({"type": "image", "url": item["image_url"]["url"]})
+-            else:
+-                raise ValueError("Unsupported input")
+-    if not system or not parts:
+-        raise ValueError("Missing upstream system or input")
+-    return "\n".join(system), parts
++__all__ = ["BINARY", "MODEL", "Transport", "VisionClient", "flatten", "text"]
+
+
+ class Transport:
+--- a/experiments/macarena/observer_eval/attachments.py
++++ b/experiments/macarena/observer_eval/attachments.py
+@@ -1,54 +1,4 @@
+-"""Identify the upstream JPEG's video source. Never modify the outgoing request."""
++"""Preserve the original annotation matching in the experiment and native client."""
++from skydive_live.attachments import Attachments
+
+-from collections import OrderedDict, deque
+-from threading import Lock
+-
+-from skydive_agent.agent.runtime import SkyDiveRuntime
+-
+-POINTER = {"click", "double_click", "right_click", "move", "scroll", "drag"}
+-
+-
+-class Attachments:
+-    """Cache only a bounded set of provider views and exact matches."""
+-
+-    def __init__(self):
+-        self.lock = Lock()
+-        self.by_url = OrderedDict()
+-        self.recent = deque(maxlen=4)
+-        self.pointer = None
+-
+-    def _remember(self, url, view, origin):
+-        self.by_url[url] = view, origin
+-        self.by_url.move_to_end(url)
+-        if len(self.by_url) > 50:
+-            self.by_url.popitem(last=False)
+-
+-    def offered(self, frame, view):
+-        with self.lock:
+-            self._remember(frame.data_url(), view, "provider")
+-            self.recent.append((frame, view))
+-
+-    def action(self, result):
+-        with self.lock:
+-            self.pointer = result if result.command.verb in POINTER else None
+-            self.recent.clear()
+-
+-    def match(self, url):
+-        with self.lock:
+-            known = self.by_url.get(url)
+-            if known is not None and known[1] == "provider":
+-                return known
+-            pointer, recent = self.pointer, list(reversed(self.recent))
+-        if pointer is not None:
+-            # Use exactly the same upstream transformation, with the position
+-            # already chosen by the main model. No approximate pixel matching.
+-            for frame, view in recent:
+-                marked, point = SkyDiveRuntime._annotate_pointer_marker(frame, [pointer], coord_space="pixel")
+-                if point is not None and marked is not None and marked.data_url() == url:
+-                    with self.lock:
+-                        self._remember(url, view, "marker")
+-                    return view, "marker"
+-        # The same point on an unchanged UI can produce the same marked
+-        # JPEG after another action. Prefer a byte-exact post-action source
+-        # over an old URL hit. A different view never refreshes an old hit.
+-        return known or (None, "unmatched")
++__all__ = ["Attachments"]
+--- a/experiments/macarena/observer_eval/slides.py
++++ b/experiments/macarena/observer_eval/slides.py
+@@ -15,6 +15,7 @@
+ from bench import (
+     BINARY, HERE, MODEL, NAME, RAM, ROOT, Adapter, Journal, LiveVideo, config, goal, watch,
+ )
++from guest_guard import guarded
+ from guest_keys import guest_script
+ from language_probe import recognize
+ from machine import guest
+@@ -30,7 +31,7 @@
+ from skydive_agent.agent.runtime import SkyDiveRuntime
+
+ PLAN = HERE / "revisions/SLIDES.md"
+-MANIFEST = HERE / "revisions/slides.sha256"
++MANIFEST = HERE / "revisions/slides6.sha256"
+ READER = ROOT / "ocr-multi"
+ PILOT = "Make a one-slide presentation titled Harbor Walk. Save it in the home folder as /Users/admin/Check.pptx. Leave it visible."
+ LIMIT = 900
+@@ -124,20 +125,20 @@
+             active = await inspect(env)
+             if active.get("bundle") != BUNDLE or active.get("modal") is not False:
+                 return
+-            words = normalized(" ".join(await asyncio.to_thread(ocr, frame)))
++            current = await video.after(now())
++            words = normalized(" ".join(await asyncio.to_thread(ocr, current)))
+             if not words or any(x in words for x in ("libreoffice", "slideshow", "clicktoadd", "aboutblank")):
+                 return
+         cmd = parse_action_line("press F5" if not index else "press RIGHT")
+         action = guest_script(cmd, (1280, 800), native=True)
+-        result = await guest_command(env, f"""
++        result = await guest_command(env, guarded(f"""
+ import AppKit
+ front = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+ if not front or str(front.bundleIdentifier()) != {BUNDLE!r}: raise RuntimeError("Lost presenter")
+ {guard if index else ""}
+ {action}
+-print("posted")
+-""")
+-        if result != "posted":
++"""))
++        if result.splitlines()[-1:] != ["posted"]:
+             raise RuntimeError("Unconfirmed presentation key")
+         returned = now()
+         await asyncio.sleep(1.7 if not index else 1.0)
+@@ -200,7 +201,8 @@
+                 metadata = await inspect_file(env, state)
+                 log("inventory", **saved, current_metadata=metadata)
+                 try:
+-                    if metadata and metadata.get("regular") and metadata["size"] > 0:
++                    if (not video.safety_stop.is_set() and metadata and metadata.get("regular")
++                            and metadata["size"] > 0):
+                         await view_saved(env, video, start, pilot)
+                 except Exception as exc:
+                     log("probe_error", reason=str(exc)[:180], phase="presentation")
+@@ -236,7 +238,8 @@
+         path = root / "A-slides"
+         previous = json.loads((path / "result.json").read_text())
+         if (previous["events_sha256"] != sha(path / "events.jsonl") or not previous["calls"]
+-                or previous["manifest"] != sha(MANIFEST) or previous["arm"] != "A"):
++                or previous["manifest"] != sha(MANIFEST) or previous["arm"] != "A"
++                or previous["status"] == "protected_input"):
+             raise RuntimeError("A valid upstream attempt is required")
+     folder = root / (args.arm + ("-pilot" if args.pilot else "-slides"))
+     folder.mkdir(parents=True, exist_ok=False)
+@@ -244,7 +247,7 @@
+     with (folder / "events.jsonl").open("x", buffering=1) as file:
+         log = SlidesJournal(file)
+         log(
+-            "config", upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
++            "config", version=6, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
+             base=authorized_base()[1]["files"]["guest.raw"]["sha256"],
+             model=MODEL, cli=subprocess.check_output([BINARY, "--version"], text=True).strip(), effort="low",
+             arm=args.arm, pilot=args.pilot, instruction=instruction(args.pilot), manifest=manifest,

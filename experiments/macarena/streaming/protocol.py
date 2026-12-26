@@ -230,7 +230,8 @@ def verify_candidate(
     pre = cand.precondition
     if not pre.has_checkable_evidence():
         return VerifyResult(False, "fallback_terra", "no_checkable_precondition")
-    if pre.require_no_modal and state.modal_visible:
+    # Model metadata cannot opt out of a verified modal window.
+    if state.modal_visible:
         return VerifyResult(False, "cancel", "modal_intercepted")
     if pre.app_frontmost is not None:
         if state.app_frontmost is None:
@@ -305,6 +306,7 @@ class StreamingScheduler:
         if self.current and self.current.state not in (
             CandidateState.CANCELLED,
             CandidateState.EXPIRED,
+            CandidateState.DISPATCHED,
             CandidateState.VERIFIED,
         ):
             self.cancel_active("superseded", cand.created_ns)

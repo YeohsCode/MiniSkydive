@@ -130,3 +130,82 @@ def test_fast_stream_raises_on_error_after_partial_action():
                 await anext(stream)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("tail", "valid"), [
+    ("", False),
+    ('data: {"choices":\n\ndata: [DONE]\n\n', False),
+    ('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n', False),
+    ('data: {"choices":[{"finish_reason":"stop","delta":{}}]}\n\n', True),
+    ('data: [DONE]\n\n', True),
+])
+def test_missing_or_truncated_sse_never_flushes_a_partial_command(tail, valid):
+    from skydive_agent.actions.parser import LineActionParser
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(404)
+        sse = 'data: {"choices":[{"delta":{"content":"click 120 7"}}]}\n\n' + tail
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    async def run():
+        parser = LineActionParser()
+        commands = []
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            llm = UnifiedDualModeLLM(LLMConfig(), http_client=http)
+
+            async def consume():
+                async for delta in llm.stream_fast_action([{"role": "user", "content": "click"}]):
+                    commands.extend(parser.feed(delta))
+                commands.extend(parser.flush())
+
+            if valid:
+                await consume()
+                assert [c.raw for c in commands] == ["click 120 7"]
+            else:
+                with pytest.raises(RuntimeError):
+                    await consume()
+                assert commands == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("rescue", "reason"), [(False, "length"), (False, "content_filter"), (True, "length"), (True, "stop")])
+def test_incomplete_reflection_never_supplies_success_even_if_json_parses(rescue, reason):
+    calls = []
+    verdict = '{"task_completed":true,"should_continue":false}'
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(404)
+        calls.append(request)
+        if rescue and len(calls) == 1:
+            msg, finish = {"reasoning_content": "Need a conclusion."}, "length"
+        else:
+            msg, finish = {"content": verdict}, reason
+        return httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": finish}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            llm = UnifiedDualModeLLM(LLMConfig(), http_client=http)
+            prompts = [{"role": "user", "content": "Review the result"}]
+            if reason == "stop":
+                assert (await llm.reflect_low_thinking(prompts)).content == verdict
+            else:
+                with pytest.raises(RuntimeError, match="Incomplete reflection"):
+                    await llm.reflect_low_thinking(prompts)
+            assert len(calls) == 1 + int(rescue)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reply", [
+    '{"task_completed":true,"should_continue":true}',
+    '{"task_completed":false,"task_completed":true,"should_continue":false}',
+    '{"task_completed":"true","should_continue":false}',
+])
+def test_contradictory_or_ambiguous_reflection_is_invalid(reply):
+    from skydive_agent.agent.reflector import parse_reflection_json
+
+    with pytest.raises(ValueError):
+        parse_reflection_json(reply)

@@ -6,9 +6,9 @@ struct StreamDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(vm.observerName + " · MLX 4-bit", systemImage: "cpu").font(.headline)
+            Label(vm.observerName, systemImage: "cpu").font(.headline)
             Text("Window #\(vm.windowID) · \(vm.driveMode ? "Input enabled" : "Read only")")
-            Text("GPT-6.1 Terra receives task text and local model observations.")
+            Text(vm.terraNotice).fixedSize(horizontal: false, vertical: true)
             Text("Microphone off by default · Silero + SenseVoice on device")
                 .foregroundStyle(.secondary)
         }

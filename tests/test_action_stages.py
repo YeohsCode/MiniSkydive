@@ -50,10 +50,10 @@ class Desktop:
 
 
 class Model:
-    last_usage = {}
     last_ttft_ms = 3.0
 
     def __init__(self, lines):
+        self.last_usage = {}
         self.lines = lines
         self.requests = []
         self.checks = []
@@ -269,3 +269,336 @@ def test_strict_stage_protocol_and_switch(monkeypatch):
     parser = StageParser()
     assert parser.feed('STAGE {"op":"select","app":"Editor","before":"Tab","x":8,"y":20}\n')[0].verb == "click"
     assert parser.feed('done "premature"\n')[0].verb == "invalid_stage"
+
+
+def batch_runtime(tmp_path, model, desktop, guard=None, *, limit=3, speculation=False, stages=False, review=False):
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.agent.dry_run = False
+    cfg.agent.post_action_settle_ms = 0
+    cfg.agent.guarded_action_stages = stages
+    cfg.agent.speculative_next_step = speculation
+    cfg.agent.batch_actions_max = limit
+    cfg.agent.single_action_review = review
+    cfg.agent.max_steps_per_task = 3
+    cfg.agent.fast_burst_max_steps = 1
+    agent = SkyDiveRuntime(
+        cfg, llm=model, executor=desktop, asr=MockASR(), history=HistoryStore(tmp_path),
+        frame_provider=image, fresh_frame_provider=desktop.capture, batch_guard=guard,
+        state_probe=dict,
+    )
+    agent._check_permissions = dict
+    return agent
+
+
+def test_batch_needs_a_guard_and_reports_only_supported_capabilities(tmp_path):
+    desktop = Desktop()
+    model = Model(['click 11 40', 'type "never sent"'])
+    agent = batch_runtime(tmp_path, model, desktop)
+    assert agent.status()["batch_actions_max"] == 0 and not agent.status()["batch_guard_active"]
+    assert "GUARDED_BATCH" not in agent.memory.system_prompt
+    assert "click_ax" not in agent.memory.system_prompt
+    assert not agent._fact_provider
+    asyncio.run(agent.submit_text("edit"))
+    assert desktop.executed == ["click", "done"]
+    assert "batch_guard_unavailable" in str(model.checks[0])
+    assert "never sent" not in agent.history.history_path.read_text()
+    assert "never sent" not in str(agent.memory.messages())
+
+
+def test_guarded_inputs_have_one_scheduler_and_a_real_limit(tmp_path):
+    desktop = Desktop()
+    calls = []
+
+    def guard(cmd, count, results):
+        calls.append((cmd.verb, count, results[-1].command.verb))
+        assert agent._spec_scheduler is None
+        results.clear()  # A callback may not remove an action from the real history.
+
+    model = Model(['click 11 40', 'type "one"', 'type "overflow"'])
+    agent = batch_runtime(tmp_path, model, desktop, guard, limit=2, speculation=True)
+    assert agent.status()["batch_actions_max"] == 2 and agent.status()["batch_guard_active"]
+    assert not agent._fact_provider
+    asyncio.run(agent.submit_text("edit"))
+    assert calls == [("type", 1, "click")]
+    assert desktop.executed == ["click", "type", "done"]
+    assert "batch_limit" in str(model.checks[0])
+    assert "overflow" not in str(agent.memory.messages())
+    assert "click 11 40" in agent.history.history_path.read_text()
+
+
+def test_native_stage_takes_precedence_over_batch(tmp_path):
+    desktop = Desktop()
+    model = Model([fill(40, "hello"), "VERIFY"])
+    agent = batch_runtime(tmp_path, model, desktop, lambda *_: "wrong_guard", speculation=True, stages=True)
+    assert agent.status()["guarded_action_stages"] and not agent.status()["batch_guard_active"]
+    assert "GUARDED MULTI-STEP MODE" not in agent.memory.system_prompt
+    assert asyncio.run(agent.submit_text("edit"))["status"] == "completed"
+    assert desktop.executed == [(40, 1)]
+
+
+@pytest.mark.parametrize("failure", ["dialog", "exception", "pause", "timeout", "emit", "invalid"])
+def test_batch_cancels_stalled_generation_and_rejects_false_completion(tmp_path, failure):
+    desktop = Desktop()
+    closed = asyncio.Event()
+    reasons = []
+
+    class StalledModel(Model):
+        async def stream_fast_action(self, messages):
+            try:
+                yield 'click 11 40\ntype "never sent"\n'
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+        async def reflect_low_thinking(self, messages):
+            assert closed.is_set()
+            self.checks.append(messages)
+            return LLMCallResult(content='{"task_completed":true,"should_continue":false}', elapsed_ms=1)
+
+    async def guard(*_):
+        if failure == "exception":
+            raise ValueError("private error path")
+        if failure == "pause":
+            agent.set_soft_pause(True)
+            await asyncio.sleep(0)
+            agent.set_soft_pause(False)
+        if failure == "timeout":
+            await asyncio.Event().wait()
+        if failure == "invalid":
+            return False
+        if failure == "dialog":
+            return "new_dialog"
+        return None
+
+    async def watch(ev):
+        if ev.type == "batch.interrupted":
+            reasons.append(ev.data["reason"])
+        elif failure == "emit" and ev.type == "action.emit" and ev.data["verb"] == "type":
+            agent.set_soft_pause(True)
+            agent.set_soft_pause(False)
+
+    model = StalledModel([])
+    agent = batch_runtime(tmp_path, model, desktop, guard)
+    agent.cfg.agent.post_action_fresh_timeout_ms = 50
+    agent.on_event(watch)
+
+    async def run():
+        return await asyncio.wait_for(agent.submit_text("edit"), timeout=2)
+
+    assert asyncio.run(run())["status"] == "paused"
+    assert desktop.executed == ["click"]
+    assert reasons == [{"dialog": "new_dialog", "exception": "batch_guard_error:ValueError",
+                        "pause": "intent_changed", "timeout": "batch_guard_timeout",
+                        "emit": "intent_changed", "invalid": "invalid_guard_response"}[failure]]
+    assert reasons[0] in str(model.checks[0])
+    assert json.loads(agent.memory.messages()[-1]["content"])["task_completed"] is False
+    assert "never sent" not in str(agent.memory.messages())
+    assert "never sent" not in agent.history.history_path.read_text()
+
+
+@pytest.mark.parametrize("last", ['done "success"', 'done', 'say "success"', "noop", "escalate"])
+def test_unverified_batch_cannot_claim_completion(tmp_path, last):
+    desktop = Desktop()
+    model = Model(["click 11 40", last])
+    agent = batch_runtime(tmp_path, model, desktop, lambda *_: None)
+    asyncio.run(agent.submit_text("edit"))
+    assert desktop.executed == ["click", "done"]
+    assert "separate_turn_required" in str(model.checks[0])
+    assert 'done "success"' not in str(agent.memory.messages())
+
+
+@pytest.mark.parametrize("lines", [['say "ok"', 'done'], ['pen 1 2 3 4', 'pen 5 6 7 8', 'done']])
+def test_overlay_and_speech_are_still_streamed(tmp_path, lines):
+    desktop = Desktop()
+    model = Model(lines)
+    agent = batch_runtime(tmp_path, model, desktop)
+    asyncio.run(agent.submit_text("mark"))
+    assert desktop.executed == [line.split()[0] for line in lines]
+
+
+def test_blocking_guard_cannot_delay_intent_or_mutate_real_input():
+    import threading
+
+    from skydive_agent.agent.batches import BatchTurn
+    from skydive_agent.types import ActionCommand
+
+    release = threading.Event()
+    timed_out = []
+    prior = ActionResult(ActionCommand("click", {"x": 1}, "click 1 2"))
+    cmd = ActionCommand("type", {"text": "keep"}, 'type "keep"')
+
+    def guard(proposed, _, history):
+        proposed.args["text"] = "changed"
+        history[0].command.args["x"] = 99
+        if not release.wait(1):
+            timed_out.append(True)
+
+    async def run():
+        try:
+            return await BatchTurn(2, guard, .05).check_next(cmd, [prior])
+        finally:
+            release.set()
+
+    assert asyncio.run(run()) == "batch_guard_timeout"
+    assert timed_out == []
+    assert cmd.args["text"] == "keep" and prior.command.args["x"] == 1
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_final_input_can_request_review_but_never_marks_done(tmp_path, native):
+    desktop = Desktop()
+    model = Model(["hotkey CMD+S", "VERIFY"])
+    agent = batch_runtime(tmp_path, model, desktop, stages=native, speculation=native, review=True, limit=0)
+    agent.cfg.agent.fast_burst_max_steps = 12
+    events = []
+    agent.on_event(lambda ev: events.append(ev.type))
+    result = asyncio.run(agent.submit_text("save"))
+    assert result["status"] == "completed"
+    assert desktop.executed == ["hotkey"]
+    assert len(model.requests) == len(model.checks) == 1
+    assert events.index("action.result") < events.index("review.requested") < events.index("reflection.started")
+    assert "append VERIFY" in str(model.requests[0][-1])
+    assert "Verify the entire goal" in str(model.checks[0][-1])
+    assert image(3 if native else 2).data_url() in str(model.checks[0][-1])
+
+
+def test_single_review_is_opt_in_and_never_advertised_for_speculation_or_multi_action(tmp_path):
+    assert not load_config().agent.single_action_review
+    assert not batch_runtime(tmp_path, Model([]), Desktop(), lambda *_: None, review=True).status()["single_action_review"]
+    assert not batch_runtime(tmp_path, Model([]), Desktop(), speculation=True, review=True).status()["single_action_review"]
+    model = Model(["hotkey CMD+S", "VERIFY"])
+    desktop = Desktop()
+    agent = batch_runtime(tmp_path, model, desktop)
+    agent.cfg.agent.fast_burst_max_steps = 12
+    asyncio.run(agent.submit_text("save"))
+    assert desktop.executed == ["hotkey", "done"]
+    assert "append VERIFY" not in str(model.requests[0][-1])
+
+
+@pytest.mark.parametrize("case", [
+    "refused", "stale", "future", "interrupted", "changed_during_review", "trailing", "duplicate", "failed", "simulated",
+    "different_window",
+])
+def test_single_review_cannot_bypass_visual_or_intent_checks(tmp_path, case):
+    class StrictModel(Model):
+        async def reflect_low_thinking(self, messages):
+            self.checks.append(messages)
+            if case == "changed_during_review":
+                agent.set_soft_pause(True)
+                agent.set_soft_pause(False)
+            if case == "different_window":
+                desktop.stage_window = "other"
+            return LLMCallResult(content=json.dumps({
+                "task_completed": case != "refused", "should_continue": False,
+            }), elapsed_ms=1)
+
+    class StrictDesktop(Desktop):
+        async def execute(self, cmd, frame):
+            self.executed.append(cmd.verb)
+            return ActionResult(cmd, ok=case != "failed", simulated=case == "simulated")
+
+        async def capture(self, seq):
+            if case == "interrupted":
+                agent.set_soft_pause(True)
+                agent.set_soft_pause(False)
+            if case in {"stale", "future"}:
+                return ScreenFrame(image(seq).jpeg_bytes, 320, 200, seq=seq,
+                                   ts=time.time() + (10 if case == "future" else -10))
+            return image(seq)
+
+    desktop = StrictDesktop()
+    tail = {"trailing": ['type "never sent"'], "duplicate": ["VERIFY"]}.get(case, [])
+    model = StrictModel(["hotkey CMD+S", "VERIFY", *tail])
+    agent = batch_runtime(tmp_path, model, desktop, review=True)
+    if case in {"stale", "future"}:
+        agent._frame_provider = lambda seq: image(seq) if seq == 1 else None
+        agent.cfg.agent.post_action_fresh_timeout_ms = 20
+    agent.cfg.agent.fast_burst_max_steps = 12
+    result = asyncio.run(agent.submit_text("save"))
+    assert result["status"] == "paused"
+    assert desktop.executed == ["hotkey"]
+    if case in {"stale", "future"}:
+        assert not model.checks
+        return
+    assert len(model.checks) == 1
+    assert "never sent" not in str(agent.memory.messages())
+    assert not json.loads(agent.memory.messages()[-1]["content"])["task_completed"]
+
+
+def test_single_marker_must_follow_one_valid_command():
+    parser = StageParser(allow_stages=False, single_review=True)
+    assert parser.feed("hotkey CMD+S\nVER")[0].verb == "hotkey"
+    assert not parser.verify and not parser.feed("IFY")
+    assert not parser.flush() and parser.verify
+    for line in ("", "wait 50", "noop", 'say "hi"', "done", "invalid", "pen 1 2 3 4", fill(10, "text")):
+        parser = StageParser(allow_stages=False, single_review=True)
+        parser.feed(line + "\nVERIFY\n")
+        assert parser.rejected and not parser.verify
+
+
+def test_missing_remote_frame_never_drives_or_substitutes_host(tmp_path):
+    desktop = Desktop()
+    model = Model(["hotkey CMD+S", "VERIFY"])
+    agent = batch_runtime(tmp_path, model, desktop, review=True)
+    agent.cfg.agent.auto_capture_screen = True
+    agent.cfg.agent.post_action_fresh_timeout_ms = 5
+    agent._frame_provider = agent._fresh_frame_provider = lambda seq: None
+    agent._capture_native_screen = lambda **kwargs: pytest.fail("unexpected host capture")
+    result = asyncio.run(agent.submit_text("save"))
+    assert result["status"] == "paused" and not desktop.executed and not model.checks
+    with pytest.raises(RuntimeError, match="No frame"):
+        agent.capture_now()
+    frame, fresh = asyncio.run(agent._capture_post_action_frame("check", fresh_after=time.time()))
+    assert frame is None and not fresh
+
+
+@pytest.mark.parametrize("answer", ['escalate "need a plan"', 'done "looks complete"'])
+def test_non_input_handoff_uses_latest_video_without_a_second_capture(tmp_path, answer):
+    desktop = Desktop()
+    model = Model([answer])
+    agent = batch_runtime(tmp_path, model, desktop)
+    agent.cfg.agent.reflect_mode = "always"
+    delivered = []
+
+    def latest():
+        delivered.append(image(9))
+        return delivered[-1]
+
+    agent._latest_video_frame = latest
+    events = []
+    agent.on_event(lambda e: events.append(e.type))
+    asyncio.run(agent.submit_text("inspect the display"))
+    assert len(delivered) == 1 and desktop.pulls == 0
+    assert delivered[0].data_url() in str(model.checks[0][-1])
+    assert events.index("reflection.video_update") < events.index("reflection.started")
+
+
+@pytest.mark.parametrize("mode", ["same", "empty", "older", "future", "raised"])
+def test_unavailable_video_never_replaces_the_last_real_view(tmp_path, mode):
+    agent = batch_runtime(tmp_path, Model([]), Desktop())
+    original = image(2)
+    agent._latest_frame = original
+
+    def latest():
+        if mode == "empty":
+            return None
+        if mode == "raised":
+            raise OSError("feed disconnected")
+        second = image(2 if mode == "same" else 4)
+        ts = {"older": original.ts - 2, "future": original.ts + 3600}.get(mode, time.time())
+        return ScreenFrame(second.jpeg_bytes, second.width, second.height, 8, ts)
+
+    agent._latest_video_frame = latest
+    assert agent._review_video_update(3) is None
+    assert agent._latest_frame is original
+
+
+def test_input_review_preserves_its_fresh_action_evidence(tmp_path):
+    desktop = Desktop()
+    model = Model(["press enter", "VERIFY"])
+    agent = batch_runtime(tmp_path, model, desktop, review=True)
+    extra = []
+    agent._latest_video_frame = lambda: extra.append("unexpected")
+    asyncio.run(agent.submit_text("inspect the button"))
+    assert desktop.pulls == 1 and not extra
+    assert image(2).data_url() in str(model.checks[0][-1])

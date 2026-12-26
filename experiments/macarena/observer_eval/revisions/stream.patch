@@ -1,0 +1,87 @@
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -559,7 +559,7 @@
+     if arm not in {"A", "B", "D", "K", "V"} or (development and case.get("holdout")):
+         raise ValueError("Invalid experiment arm or suite")
+     if development:
+-        verify_manifest = HERE / "revisions" / "development6.sha256"
++        verify_manifest = HERE / "revisions" / "development7.sha256"
+         subprocess.run(["shasum", "-a", "256", "-c", verify_manifest], cwd=PROJECT, check=True,
+                        stdout=subprocess.DEVNULL)
+     expected = (PROJECT if development else UP) / "src"
+@@ -575,7 +575,7 @@
+         log = Journal(file)
+         log(
+             "config",
+-            version=6,
++            version=7,
+             manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+--- a/src/skydive_agent/stream_session.py
++++ b/src/skydive_agent/stream_session.py
+@@ -164,7 +164,7 @@
+     async def frames(self):
+         schedule = ChunkScheduler(4, 500)
+         source = capture(4, self.window.number, region=self.args.region, max_width=1280)
+-        async with aclosing(live_samples(source, lambda: schedule)) as samples:
++        async with aclosing(live_samples(source, lambda: schedule, require_boundary=self.visual)) as samples:
+             async for frame, selected, chunks in samples:
+                 if frame is not None and not frame.idle:
+                     self.last_complete = frame.callback_ns
+--- a/experiments/macarena/observer_eval/window_probe.py
++++ b/experiments/macarena/observer_eval/window_probe.py
+@@ -43,7 +43,7 @@
+     source = capture(4, video.window, max_width=1280, stats=stats)
+     schedule = ChunkScheduler(4, 500)
+     try:
+-        async with aclosing(live_samples(source, lambda: schedule)) as samples:
++        async with aclosing(live_samples(source, lambda: schedule, require_boundary=True)) as samples:
+             async for frame, selected, chunks in samples:
+                 if selected:
+                     if frame.pixels.size != (1280, 800):
+--- a/stream_runtime/helljumper/streaming/live.py
++++ b/stream_runtime/helljumper/streaming/live.py
+@@ -15,18 +15,20 @@
+     return max(0, (head.callback_ns - now_ns) / 1e9 + remaining_ms / 1000)
+
+
+-async def live_samples(source, current_schedule):
++async def live_samples(source, current_schedule, *, require_boundary=False):
+     """Return (callback, sampled, sealed chunks). A timer only seals existing data.
+
+     Keep one read outstanding during silence. A voice interruption may replace
+     the scheduler while waiting, so don't submit the previous task's tail.
++    A consumer requiring complete media intervals must wait for the next
++    media timestamp. A wall-clock timeout cannot prove that interval ended.
+     """
+     async with aclosing(source):
+         pending = asyncio.create_task(anext(source))
+         try:
+             while True:
+                 schedule = current_schedule()
+-                delay = flush_delay(schedule, time.monotonic_ns())
++                delay = None if require_boundary else flush_delay(schedule, time.monotonic_ns())
+                 done, _ = await asyncio.wait([pending], timeout=delay)
+                 if not done:
+                     if schedule is current_schedule():
+--- a/experiments/macarena/observer_eval/slides.py
++++ b/experiments/macarena/observer_eval/slides.py
+@@ -31,7 +31,7 @@
+ from skydive_agent.agent.runtime import SkyDiveRuntime
+
+ PLAN = HERE / "revisions/SLIDES.md"
+-MANIFEST = HERE / "revisions/slides6.sha256"
++MANIFEST = HERE / "revisions/slides7.sha256"
+ READER = ROOT / "ocr-multi"
+ PILOT = "Make a one-slide presentation titled Harbor Walk. Save it in the home folder as /Users/admin/Check.pptx. Leave it visible."
+ LIMIT = 900
+@@ -247,7 +247,7 @@
+     with (folder / "events.jsonl").open("x", buffering=1) as file:
+         log = SlidesJournal(file)
+         log(
+-            "config", version=6, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
++            "config", version=7, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
+             base=authorized_base()[1]["files"]["guest.raw"]["sha256"],
+             model=MODEL, cli=subprocess.check_output([BINARY, "--version"], text=True).strip(), effort="low",
+             arm=args.arm, pilot=args.pilot, instruction=instruction(args.pilot), manifest=manifest,

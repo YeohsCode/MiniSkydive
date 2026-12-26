@@ -594,7 +594,10 @@ class _SkydiveWireExecutor:
             model_frame=frame,
         )
         if wire_line is None:
-            return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0)
+            return ActionResult(
+                command=cmd, ok=False, error=f"unsupported_wire_action:{verb}",
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            )
 
         cmd_id = self._session.next_cmd_id()
         await self._session.emit("computer.safety.started", cmd_id=cmd_id)
@@ -646,6 +649,11 @@ class _SkydiveWireExecutor:
                 return ActionResult(cmd, ok=False, error="field_edit_cancelled")
         if guard is not None and not await guard():
             return ActionResult(cmd, ok=False, error="stage_precondition_changed")
+        if pinned and verb != "done" and (
+            session.latest_app_frame is None or session.display_id != session.window_target.display
+            or not session.drive_consent or session.mode != "drive"
+        ):
+            return ActionResult(cmd, ok=False, error="window_changed_reobserve")
         t_dispatch = time.perf_counter()
         reply = await self._session.request_cmd(cmd_id, item, timeout=30.0)
         ack_ms = round((time.perf_counter() - t_dispatch) * 1000.0, 1)
@@ -742,6 +750,7 @@ class SkydiveAppSession:
         self._pending: dict[str, asyncio.Future[Any]] = {}
 
         self.latest_app_frame: ScreenFrame | None = None
+        self._confirmed_display_seq: int | None = None
         self.latest_app_seq: int = 0
         self._last_app_frame_at: float = 0.0
         self.client_capabilities: set[str] = set()
@@ -796,6 +805,7 @@ class SkydiveAppSession:
                 include_legacy_sessions=cfg.context.persistent_desktop_memory,
             ),
             frame_provider=self._provide_latest_frame,
+            latest_video_frame=self._peek_video_frame,
             fresh_frame_provider=self._capture_fresh_frame,
         )
         self.runtime.on_event(self._on_runtime_event)
@@ -864,12 +874,42 @@ class SkydiveAppSession:
             adb_path=cfg_a.adb_path,
         )
 
-    def _provide_latest_frame(self, seq: int) -> ScreenFrame:
+    def _confirm_display(self, frame: ScreenFrame | None, display: object) -> bool:
+        """Publish a pinned payload only when the live stream identifies its display."""
+        if (not self.live_on or frame is None or frame.seq != self.latest_app_seq
+                or type(display) is not int or display != self.window_target.display):
+            self.latest_app_frame = self._confirmed_display_seq = None
+            self._app_frames_by_seq.pop(self.latest_app_seq, None)
+            self._frame_ready.clear()
+            return False
+        self.display_id = display
+        self.latest_app_frame = frame
+        self._confirmed_display_seq = frame.seq
+        self._frame_ready.set()
+        return True
+
+    def _peek_video_frame(self) -> ScreenFrame | None:
+        """Look only at received video, never the local desktop fallback."""
+        if self._resolved_target() != "macos" or not self.live_on:
+            return None
+        frame = self.latest_app_frame
+        if self.window_target is not None and (
+            self.display_id != self.window_target.display or frame is None
+            or self._confirmed_display_seq != frame.seq
+        ):
+            return None
+        return frame
+
+    def _provide_latest_frame(self, seq: int) -> ScreenFrame | None:
         max_edge = max(640, self.runtime.cfg.agent.watch_max_edge)
         quality = getattr(self.runtime.cfg.agent, "jpeg_quality", 48)
         target = self._resolved_target()
-        if target != "android" and self.latest_app_frame is not None:
-            f = self.latest_app_frame
+        pinned = target == "macos" and self.window_target is not None
+        app_frame = self._peek_video_frame() if pinned else self.latest_app_frame
+        if pinned and app_frame is None:
+            return None
+        if target != "android" and app_frame is not None:
+            f = app_frame
             f = SkyDiveRuntime._downscale_frame(f, max_edge)
             return ScreenFrame(
                 jpeg_bytes=f.jpeg_bytes,
@@ -894,7 +934,9 @@ class SkydiveAppSession:
                 )
             except Exception as exc:
                 print(f"[SCREEN] Local {target} capture fallback failed: {exc}", flush=True)
-        # Fallback synthetic empty frame only if neither App nor local device capture succeeded
+        # A preview placeholder must never be mistaken for a fresh post-action frame.
+        if not self.runtime.cfg.agent.dry_run:
+            return None
         im = Image.new("RGB", (896, 560), (24, 28, 36))
         buf = BytesIO()
         im.save(buf, format="JPEG", quality=60)
@@ -1375,9 +1417,15 @@ class SkydiveAppSession:
                     self._app_frames_by_seq.pop(old_seq, None)
             if seq >= self.latest_app_seq:
                 self.latest_app_seq = seq
-                self.latest_app_frame = frame
+                # The binary payload has no display ID. Never expose a pending
+                # pinned frame to the watch loop, live speech or action mapping.
+                self.latest_app_frame = frame if self.window_target is None else None
+                self._confirmed_display_seq = None
                 self._last_app_frame_at = time.monotonic()
-            self._frame_ready.set()
+                if self.window_target is not None:
+                    self._frame_ready.clear()
+                else:
+                    self._frame_ready.set()
             return
 
         if kind == 2:
@@ -1479,8 +1527,15 @@ class SkydiveAppSession:
         if etype == "media.frame.meta":
             if self._resolved_target() == "android":
                 return
-            if isinstance(d.get("display"), int) and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
+            if self.window_target is not None:
+                seq = d.get("seq")
+                if type(seq) is not int or seq != self.latest_app_seq:
+                    return
+                if not self._confirm_display(self._app_frames_by_seq.get(seq) or self.latest_app_frame, d.get("display")):
+                    return
+            elif type(d.get("display")) is int and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
                 self.display_id = d["display"]
+                self._confirmed_display_seq = d.get("seq")
             if self._realtime_active():
                 if self.live_on and self.latest_app_frame is not None:
                     await self._ensure_realtime_bridge().push_frame(
@@ -1497,12 +1552,17 @@ class SkydiveAppSession:
             if fut is not None and not fut.done():
                 seq_num = d.get("seq")
                 frame: ScreenFrame | None = None
-                if d.get("ok") is True and isinstance(seq_num, int):
+                if d.get("ok") is True and type(seq_num) is int:
                     frame = self._app_frames_by_seq.pop(seq_num, None)
                     if frame is None and self.latest_app_seq == seq_num:
                         frame = self.latest_app_frame
-                    if frame is not None and seq_num == self.latest_app_seq and isinstance(d.get("display"), int):
+                    display = d.get("display")
+                    if self.window_target is not None:
+                        if seq_num != self.latest_app_seq or not self._confirm_display(frame, display):
+                            frame = None
+                    elif frame is not None and seq_num == self.latest_app_seq and type(display) is int:
                         self.display_id = d["display"]
+                        self._confirmed_display_seq = seq_num
                 fut.set_result(frame)
             return
 

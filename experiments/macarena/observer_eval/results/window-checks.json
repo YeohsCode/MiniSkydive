@@ -1,0 +1,167 @@
+{
+  "controls": {
+    "sha256": "f7ea71a96c1e1083a46b6dcefee3af17b60940550706cbdd91476f0c80c1a29e",
+    "probes": [
+      {
+        "phase": "editor",
+        "measured_ms": 30.64,
+        "admitted": true,
+        "observed": "TextEdit",
+        "modal": false,
+        "reason": "all_preconditions_met",
+        "error": null,
+        "preflight": "posted"
+      },
+      {
+        "phase": "open",
+        "measured_ms": 30.61,
+        "admitted": false,
+        "observed": null,
+        "modal": null,
+        "reason": "stream_lost",
+        "error": "incomplete_state",
+        "preflight": "posted"
+      },
+      {
+        "phase": "alert",
+        "measured_ms": 32.12,
+        "admitted": false,
+        "observed": "osascript",
+        "modal": true,
+        "reason": "modal_intercepted",
+        "error": null,
+        "preflight": "blocked:restricted_application"
+      }
+    ]
+  },
+  "handoff": {
+    "sha256": "08117060725675bda90066cdc58b206c29e39ee47e67c1785aba3316d7496b76",
+    "manifest": "c15e32a42a61260d63dd6d2aeab1265afc7b4eac8496326590a1f979393cb71a",
+    "capture": {
+      "incomplete_buffers": 0,
+      "capture_queue_full": 0,
+      "idle_callbacks": 85,
+      "complete_callbacks": 33,
+      "idle_discarded": 0,
+      "complete_discarded": 0,
+      "untrusted_idle": 0,
+      "queue_capacity": 3
+    },
+    "before": 15,
+    "after": 109,
+    "seq": [
+      1,
+      2
+    ],
+    "duplicate": false,
+    "calls": 0
+  },
+  "visual": {
+    "sha256": "3a39a8b7d8b96abc737b60a62bf2c938f041bab8f8373dadf2484ef7d7138a37",
+    "manifest": "c15e32a42a61260d63dd6d2aeab1265afc7b4eac8496326590a1f979393cb71a",
+    "capture": {
+      "incomplete_buffers": 0,
+      "capture_queue_full": 0,
+      "idle_callbacks": 1212,
+      "complete_callbacks": 396,
+      "idle_discarded": 0,
+      "complete_discarded": 0,
+      "untrusted_idle": 0,
+      "queue_capacity": 3
+    },
+    "seconds": 51.98,
+    "calls": 5,
+    "inputs": [
+      "click",
+      "hotkey",
+      "type"
+    ],
+    "review": 1248,
+    "terminal": 1592,
+    "exact": true,
+    "visible": true,
+    "commits": 0,
+    "complete": 0,
+    "dropped": 0
+  },
+  "observer": {
+    "sha256": "8c645bebbff1afb11557ff4b3ebd3e3a5afc42257dba63eb312861b5b176147c",
+    "manifest": "c15e32a42a61260d63dd6d2aeab1265afc7b4eac8496326590a1f979393cb71a",
+    "capture": {
+      "incomplete_buffers": 0,
+      "capture_queue_full": 0,
+      "idle_callbacks": 886,
+      "complete_callbacks": 292,
+      "idle_discarded": 0,
+      "complete_discarded": 0,
+      "untrusted_idle": 0,
+      "queue_capacity": 3
+    },
+    "seconds": 36.535,
+    "calls": 4,
+    "inputs": [
+      "hotkey",
+      "type"
+    ],
+    "review": 935,
+    "terminal": 1163,
+    "exact": true,
+    "visible": true,
+    "commits": 78,
+    "complete": 10,
+    "dropped": 0
+  },
+  "sampling": {
+    "sha256": "b7d48123d8cd9d2464c881e5746fcb0272e4d1e1ba9e027e05353e10c6ce85c7",
+    "manifest": "64a132e4c92c17f48e4d5a2586acea47927fbf6f08bc64f9d7eae27170d5c439",
+    "capture": {
+      "incomplete_buffers": 0,
+      "capture_queue_full": 0,
+      "idle_callbacks": 440,
+      "complete_callbacks": 96,
+      "idle_discarded": 0,
+      "complete_discarded": 0,
+      "untrusted_idle": 0,
+      "queue_capacity": 3
+    },
+    "intervals": 36,
+    "identical_samples": 72,
+    "timer_complete": 0,
+    "timer_early": 36,
+    "media_complete": 36,
+    "model_complete": 36,
+    "model_dropped": 0,
+    "resets": [
+      "new_task"
+    ],
+    "callback_to_commit_median_ms": 588.327,
+    "wait_ms": {
+      "min": 4.793,
+      "median": 20.934,
+      "max": 37.858
+    }
+  },
+  "read_only_transport": {
+    "wire7": {
+      "sha256": "4ee099fab499b4d39d231a7dcfb437c01cbc9be0ff74469064b2a5c8c627c09d",
+      "planner": "gpt-6.1-terra",
+      "read_only": true,
+      "requests": 0,
+      "outcome": "fully_covered"
+    },
+    "panel7": {
+      "sha256": "c1471ee9ef21304a6853c4a994b96421e5c83bf0ce5217b4d764ab8832e49bc4",
+      "outcome": "panel_not_yet_visible"
+    },
+    "panel7b": {
+      "sha256": "eeff4bf41c3b020202ff78ded9a930c75285134ea126d03d20820358bb200b66",
+      "planner": "gpt-6.1-terra",
+      "read_only": true,
+      "requests": 1,
+      "outcome": "proposed",
+      "unchanged": true,
+      "commits": 27,
+      "task_seconds": 13.866
+    }
+  }
+}
