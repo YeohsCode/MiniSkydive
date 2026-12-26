@@ -40,6 +40,7 @@ class Worker:
         self.startup = startup
         self.used = self.pos = 0
         self.closed = False
+        self.reused = False
         self.lock = asyncio.Lock()
 
     async def call(self, header, body=b""):
@@ -72,6 +73,10 @@ class Worker:
     async def append(self, text):
         data = text.encode("utf-8")
         return await self.call(f"append {len(data)}", data)
+
+    async def clear(self):
+        async with self.lock:
+            await self.call("reset")
 
     async def reset(self, system):
         async with self.lock:

@@ -18,6 +18,7 @@ from storage import PROJECT, verify
 from stream_decision.controls import parse
 from .decision import operate
 from .device import APPS, Device
+from .weights import LocalWeights
 
 
 def jpeg(pixels):
@@ -58,6 +59,7 @@ class Desktop:
             apps=sorted(d.selected) if d else [],
             hasFile=bool(d and d.file),
             cloud=self.config.modelbest,
+            warm=bool(d and d.weights),
         )
 
     def log(self, event, **fields):
@@ -197,6 +199,8 @@ class Desktop:
 
     async def serve(self, parts, receive):
         self.device = Device(*parts, self.log)
+        if getattr(self.config, "keep_warm", False) and not self.config.modelbest:
+            self.device.weights = LocalWeights(self.config.model_dir)
         async with asyncio.TaskGroup() as group:
             source = group.create_task(self.device.live())
             await self.device.after(0)
@@ -217,9 +221,13 @@ class Desktop:
                             else "操作未完成，请检查应用、权限或画面"
                         )
             finally:
-                await self.interrupt()
-                preview.cancel()
-                source.cancel()
+                try:
+                    await self.interrupt()
+                finally:
+                    preview.cancel()
+                    source.cancel()
+                    if self.device.weights:
+                        await self.device.weights.close()
 
 
 async def start(config):
@@ -289,11 +297,18 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("--model-dir", type=Path, default=os.environ.get("VISION_GGUF_HOME") or None)
     p.add_argument(
+        "--keep-warm",
+        action="store_true",
+        help="Keep local weights for up to 30 idle seconds. Clear context per task.",
+    )
+    p.add_argument(
         "--modelbest", action="store_true", help="Send guest video and task text to paid ModelBest FC 5.5"
     )
     p.add_argument("--interface", help="macOS network interface for the ModelBest connection only")
     p.add_argument("--ipv4", help="Verified network address of api.modelbest.cn")
     args = p.parse_args()
+    if args.keep_warm and (args.modelbest or not args.model_dir):
+        p.error("--keep-warm requires a local model")
     if bool(args.interface) != bool(args.ipv4) or (args.ipv4 and not args.modelbest):
         p.error("Route options require --modelbest and both --interface and --ipv4")
     os.umask(0o077)

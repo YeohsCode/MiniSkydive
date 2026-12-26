@@ -1,0 +1,165 @@
+{
+  "seed": 862195,
+  "measurements": [
+    {
+      "index": 0,
+      "warm": false,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 1.8374,
+      "answer_s": 4.2143,
+      "first_write_s": 0.9795,
+      "reference": "c8c1a4a510a22c31a3908717dd58bc0da096d2aa4996ba705190eee9ee584602",
+      "release_s": 4.4901
+    },
+    {
+      "index": 0,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0001,
+      "answer_s": 2.3602,
+      "first_write_s": 0.9761,
+      "reference": "c8c1a4a510a22c31a3908717dd58bc0da096d2aa4996ba705190eee9ee584602",
+      "release_s": 2.3626,
+      "previous_load_s": 1.9597
+    },
+    {
+      "index": 1,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0001,
+      "answer_s": 2.3695,
+      "first_write_s": 0.9796,
+      "reference": "e657c58b97a6098acab3abd8c318839749b731210580fed20d72c7881252f23c",
+      "release_s": 2.3716,
+      "previous_load_s": 1.8858
+    },
+    {
+      "index": 1,
+      "warm": false,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 1.9541,
+      "answer_s": 4.4095,
+      "first_write_s": 0.988,
+      "reference": "e657c58b97a6098acab3abd8c318839749b731210580fed20d72c7881252f23c",
+      "release_s": 4.691
+    },
+    {
+      "index": 2,
+      "warm": false,
+      "exact": true,
+      "writes": 1,
+      "startup_s": 1.8818,
+      "answer_s": 3.3446,
+      "first_write_s": 0.9945,
+      "reference": "656b74c0e65c2b4d7b37c0e1930ef77c0dc4049a666f85e2d0fccb46dff4eb8d",
+      "release_s": 3.6154
+    },
+    {
+      "index": 2,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0013,
+      "answer_s": 2.5148,
+      "first_write_s": 0.9959,
+      "reference": "656b74c0e65c2b4d7b37c0e1930ef77c0dc4049a666f85e2d0fccb46dff4eb8d",
+      "release_s": 2.5219,
+      "previous_load_s": 1.9586
+    },
+    {
+      "index": 3,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0001,
+      "answer_s": 2.4725,
+      "first_write_s": 1.0161,
+      "reference": "02f76efedc87be7864fb0b22b11356924a31fb02bd1e434337de1a81ea137707",
+      "release_s": 2.4769,
+      "previous_load_s": 1.806
+    },
+    {
+      "index": 3,
+      "warm": false,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 1.8777,
+      "answer_s": 4.4357,
+      "first_write_s": 1.0321,
+      "reference": "02f76efedc87be7864fb0b22b11356924a31fb02bd1e434337de1a81ea137707",
+      "release_s": 4.7108
+    },
+    {
+      "index": 4,
+      "warm": false,
+      "exact": true,
+      "writes": 1,
+      "startup_s": 1.813,
+      "answer_s": 3.2898,
+      "first_write_s": 1.0192,
+      "reference": "c3193a42f1ded5773de0e4b95ebd32fdeac1b3176034209290ee82db00a1d260",
+      "release_s": 3.562
+    },
+    {
+      "index": 4,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0001,
+      "answer_s": 2.5476,
+      "first_write_s": 1.0431,
+      "reference": "c3193a42f1ded5773de0e4b95ebd32fdeac1b3176034209290ee82db00a1d260",
+      "release_s": 2.5528,
+      "previous_load_s": 1.9421
+    },
+    {
+      "index": 5,
+      "warm": true,
+      "exact": true,
+      "writes": 2,
+      "startup_s": 0.0001,
+      "answer_s": 2.5748,
+      "first_write_s": 1.0478,
+      "reference": "750dbefcb9071e1823fd9816e981960d3bd747c15395e871e3d44be34d057cc5",
+      "release_s": 2.5785,
+      "previous_load_s": 1.8391
+    },
+    {
+      "index": 5,
+      "warm": false,
+      "exact": true,
+      "writes": 1,
+      "startup_s": 2.177,
+      "answer_s": 3.6203,
+      "first_write_s": 0.9886,
+      "reference": "750dbefcb9071e1823fd9816e981960d3bd747c15395e871e3d44be34d057cc5",
+      "release_s": 3.8935
+    }
+  ],
+  "isolation": {
+    "guest": {
+      "moved": true,
+      "own_board": true,
+      "same_board": true,
+      "restored": true
+    },
+    "host": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  "idle_exit_s": 30.199,
+  "reset_after_each": true,
+  "host": {
+    "samples": 2,
+    "pointer_changes": 0,
+    "pasteboard_changes": 0,
+    "focus_changes": 0
+  }
+}

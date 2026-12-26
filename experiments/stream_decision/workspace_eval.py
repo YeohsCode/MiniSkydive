@@ -19,14 +19,44 @@ from storage import PROJECT, sha, verify
 from skydive_desk.device import BROWSER, CALCULATOR, EDITOR, Device
 from skydive_desk.decision import operate
 from skydive_desk.session import failures
+from skydive_desk.weights import LocalWeights
+from stream_decision.engine import local_model
+from stream_decision.stream import VideoState
 from stream_decision.isolation import verify_guest, Witness
 from stream_decision.web_run import network
 
 
 HERE = Path(__file__).resolve().parent
 ROOT = PROJECT / "runs/stream-decision/trials"
-MANIFEST = HERE / "checked_edits.sha256"
-CASES = json.loads((HERE / "checked_edits_tasks.json").read_text())
+MANIFEST = HERE / "resident.sha256"
+CASES = json.loads((HERE / "resident_tasks.json").read_text())
+
+
+async def previous_task(device, args, log):
+    """Same unscored live read before launching the test app. No test data yet."""
+    if args.arm == "R35":
+        device.weights = LocalWeights(args.model_dir)
+    session = device.weights.session() if device.weights else local_model(args.model_dir)
+    async with session as worker:
+        state = VideoState(worker, "Describe a computer screen in one word.", width=800)
+        await state.start()
+        device.observer = state
+        async with asyncio.TaskGroup() as group:
+            writer = group.create_task(state.run())
+            try:
+                await device.after(time.monotonic_ns() + 500_000_000)
+                await state.ask("Which operating system is visible?", limit=64)
+                if state.writes < 1 or not worker.used or not worker.pos:
+                    raise RuntimeError("No prior video")
+            finally:
+                device.observer = None
+                writer.cancel()
+    if device.weights:
+        if worker.closed or worker.pos or worker.used:
+            raise RuntimeError("Prior context was not cleared")
+    elif worker.proc.returncode is None:
+        raise RuntimeError("Cold process not released")
+    log("prior", startup=worker.startup, writes=state.writes, retained=bool(device.weights))
 
 
 def read_frame(view):
@@ -60,6 +90,8 @@ async def run(parts, args, case, log):
         stream = group.create_task(device.live())
         try:
             await device.after(0)
+            if args.arm in ("C35", "R35"):
+                await previous_task(device, args, log)
             await device.launch(
                 bundle, base64.b64encode(case["initial"].encode()).decode() if bundle == EDITOR else None
             )
@@ -92,6 +124,8 @@ async def run(parts, args, case, log):
                 log("progress", **await asyncio.to_thread(read_frame, view))
         finally:
             stream.cancel()
+            if device.weights:
+                await device.weights.close()
 
 
 def run_one(args, case):
@@ -141,7 +175,7 @@ def run_one(args, case):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("task", choices=[t["id"] for t in CASES])
-    p.add_argument("arm", choices=("M55", "S35"))
+    p.add_argument("arm", choices=("M55", "S35", "C35", "R35"))
     p.add_argument("--model-dir", type=Path)
     p.add_argument("--modelbest", action="store_true")
     p.add_argument("--interface")
@@ -150,7 +184,9 @@ if __name__ == "__main__":
     p.add_argument("--web-ipv4")
     args = p.parse_args()
     (case,) = [q for q in CASES if q["id"] == args.task]
-    if (args.arm == "M55") != args.modelbest or (args.arm == "S35") != bool(args.model_dir):
+    if args.arm not in case["arms"]:
+        p.error("Host not in this task's frozen order")
+    if (args.arm == "M55") != args.modelbest or (args.arm != "M55") != bool(args.model_dir):
         p.error("Select one model explicitly")
     if case["bundle"] == BROWSER and not (args.web_interface and args.web_ipv4):
         p.error("Both web runs require the same guest-only HTTPS route")

@@ -323,9 +323,13 @@ final class Desktop: NSObject, NSWindowDelegate {
                 tile.joined = apps.contains(tile.identifierString)
             }
             if event["kind"] as? String == "error" { surface.image = nil }
-            engine.stringValue =
-                (event["cloud"] as? Bool == true)
-                ? "云端 5.5   ·   任务期间向 ModelBest 发送来宾画面与指令" : "本地 35B   ·   鼠标和剪贴板独立"
+            if event["cloud"] as? Bool == true {
+                engine.stringValue = "云端 5.5   ·   任务期间向 ModelBest 发送来宾画面与指令"
+            } else if event["warm"] as? Bool == true {
+                engine.stringValue = "本地 35B   ·   权重保留 30 秒   ·   鼠标和剪贴板独立"
+            } else {
+                engine.stringValue = "本地 35B   ·   鼠标和剪贴板独立"
+            }
             export.isEnabled = ready && !running && event["hasFile"] as? Bool == true
             status.stringValue = event["detail"] as? String ?? ""
             applyControls()

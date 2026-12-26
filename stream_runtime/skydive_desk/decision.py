@@ -241,8 +241,9 @@ async def drive_host(device, goal, generation, config, system, steps, *, editor=
                     return await fc55.drive(ws, device, task, dispatch, serial=True)
             if not config.model_dir:
                 raise ValueError("未配置本地视觉模型，请设置 VISION_GGUF_HOME")
-            async with local_model(config.model_dir) as worker:
-                device.log("engine", model="S35", startup=worker.startup)
+            session = device.weights.session() if device.weights else local_model(config.model_dir)
+            async with session as worker:
+                device.log("engine", model="S35", startup=worker.startup, reused=worker.reused)
                 state = VideoState(worker, system, width=800, log=device.log)
                 await state.start()
                 device.check(generation)

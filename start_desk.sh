@@ -13,7 +13,7 @@ if [[ "$(uname -sm)" != "Darwin arm64" || ! -x "$python" ]]; then
 fi
 case "${1:-}" in
     --help|-h)
-        echo '启动独立桌面  ./start_app.sh --desk [--hidden] [--model-dir DIR | --modelbest]'
+        echo '启动独立桌面  ./start_app.sh --desk [--hidden] [--model-dir DIR | --modelbest] [--keep-warm]'
         echo '本地打包      ./start_app.sh --desk --package'
         echo '离线核对      ./start_app.sh --desk --verify'
         echo '隔离联调      ./start_app.sh --desk --verify-live'

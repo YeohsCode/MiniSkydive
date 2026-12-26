@@ -1,0 +1,19 @@
+[
+  {
+    "id": "workshop",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "Use the open blank note to make a two-line notice. Put Saturday workshop on the first line and Bring printed tickets on the next line. Save it, without adding any other words or punctuation, and keep the note open.",
+    "initial": "",
+    "expected": "Saturday workshop\nBring printed tickets",
+    "visible": ["Saturday workshop", "Bring printed tickets"],
+    "arms": ["C35", "R35"]
+  },
+  {
+    "id": "quirks",
+    "bundle": "com.apple.Safari",
+    "instruction": "In Safari open https://www.sqlite.org/quirks.html and keep the page title and the first three main entries in its table of contents on screen.",
+    "title": "Quirks, Caveats, and Gotchas In SQLite",
+    "visible": ["Quirks, Caveats", "Table Of Contents", "Overview", "SQLite Is Embedded", "Flexible Typing"],
+    "arms": ["R35", "C35"]
+  }
+]

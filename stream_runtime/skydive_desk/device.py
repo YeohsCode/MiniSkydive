@@ -149,6 +149,7 @@ class Device:
         self.lock = asyncio.Lock()
         self.tick = asyncio.Event()
         self.safety_stop = asyncio.Event()
+        self.weights = None
         self.latest = self.observer = self.app = self.file = self.site = None
         self.observation_error = None
         self.ready = False
