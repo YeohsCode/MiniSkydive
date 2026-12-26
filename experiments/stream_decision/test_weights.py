@@ -83,3 +83,32 @@ class WeightTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([first], self.closed)
         async with self.weights.session() as second:
             self.assertIsNot(first, second)
+
+    async def test_abort_while_reacquiring_clears_the_idle_worker(self):
+        async with self.weights.session():
+            pass
+        timer = self.weights._expiry
+        timer.cancel()
+        await asyncio.gather(timer, return_exceptions=True)
+        disarming = asyncio.Event()
+
+        async def cancelling():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                disarming.set()
+                await asyncio.Event().wait()
+
+        self.weights._expiry = asyncio.create_task(cancelling())
+        await asyncio.sleep(0)
+
+        async def borrow():
+            async with self.weights.session():
+                self.fail("Cancellation must precede reuse")
+
+        job = asyncio.create_task(borrow())
+        await asyncio.wait_for(disarming.wait(), 1)
+        job.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await job
+        self.assertEqual(self.closed, self.created)

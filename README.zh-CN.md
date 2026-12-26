@@ -10,6 +10,8 @@
 
 本分支运行 `./start_app.sh` 打开[独立桌面](DESK.md)。已配置的 Apple Silicon Mac 也可双击 `app/build/MiniSkydiveDesk.app`。拖入受支持的应用可打开独立实例，来宾拥有自己的鼠标、焦点和剪贴板。菜单栏可查看、隐藏或打断任务。原窗口、登录态和未保存内容留在本机。当前支持文本编辑、Safari 与计算器，文稿请在退出前导出。
 
+`./start_app.sh --hidden` 只显示菜单栏图标。短时间连续使用本地模型可加 `--keep-warm`，空闲 30 秒后释放权重，每题都会清空上下文。只有独立桌面提供这套隔离。原有服务端、MCP 和以前构建的客户端可能直接操作个人桌面。
+
 桌面默认使用本地 35B。`./start_app.sh --desk --modelbest` 将来宾画面、指令、工具事件和静音音轨发给 ModelBest，由 MiniCPM-o 5.5 承担决策。两条路线的[实测与限制](experiments/stream_decision/RESULTS.md)分开报告。下面的语音、服务端和快捷键说明适用于原有客户端。
 
 在 macOS 单窗口里测试 MiniSkydive 视觉主循环可用 `./start_app.sh --visual-terra --window 123`。请先阅读[启动和数据范围](STREAM.md)。该选项会把任务与所选窗口的图像历史交给 Terra，默认只读、无本地观察器。加 `--observer efficientstream-mlx` 只增加连续变化观察。没有 `--visual-terra` 的旧入口仍可能等待本地定位，不能作为原版对照。

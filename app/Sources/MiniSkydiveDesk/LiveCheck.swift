@@ -3,7 +3,8 @@ import AppKit
 /// Exercises the same controls as the panel, entirely offscreen, on a fresh Mac.
 final class LiveCheck {
     enum Stage {
-        case boot, app, typing, selectAll, copy, move, paste, save, export, remove, finished
+        case boot, app, typing, selectAll, copy, move, paste, save, export
+        case calculator, number, copied, editor, append, saved, exported, remove, finished
     }
     private(set) var stage = Stage.boot
     var complete: Bool { stage == .finished }
@@ -61,6 +62,33 @@ final class LiveCheck {
             desk.exportGuest()
         case .export where kind == "export":
             guard let data = event["data"] as? String, Data(base64Encoded: data) == Data((text + text).utf8)
+            else {
+                quit()
+                return
+            }
+            stage = .calculator
+            desk.add("com.apple.calculator")
+        case .calculator where desk.active == "com.apple.calculator" && kind == "state":
+            stage = .number
+            key("7")
+        case .number where received:
+            stage = .copied
+            menu("cmd+c")
+        case .copied where received:
+            stage = .editor
+            desk.add(app)
+        case .editor where desk.active == app && kind == "state":
+            stage = .append
+            desk.pasteGuest()
+        case .append where received:
+            stage = .saved
+            desk.saveGuest()
+        case .saved where received:
+            stage = .exported
+            desk.exportGuest()
+        case .exported where kind == "export":
+            guard let data = event["data"] as? String,
+                Data(base64Encoded: data) == Data((text + text + "7").utf8)
             else {
                 quit()
                 return

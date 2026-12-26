@@ -26,17 +26,36 @@ SILENCE = base64.b64encode(bytes(16000 * 4)).decode("ascii")
 KEY_FILE = Path(__file__).resolve().parents[2] / ".env.dev"
 
 
-def private_key(path=KEY_FILE):
+def private_lines(path):
     if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise ValueError("Use a private .env.dev (0600)")
-    keys = [
-        s.partition("=")[2].strip()
-        for s in path.read_text().splitlines()
-        if s.startswith("MODELBEST_API_KEY=")
-    ]
+    return path.read_text().splitlines()
+
+
+def private_key(path=KEY_FILE):
+    keys = [s.partition("=")[2].strip() for s in private_lines(path) if s.startswith("MODELBEST_API_KEY=")]
     if len(keys) != 1 or not re.fullmatch(r"[A-Za-z0-9._/+=-]+", keys[0]):
         raise ValueError("Expected one MODELBEST_API_KEY in .env.dev")
     return keys[0]
+
+
+def private_route(path=KEY_FILE):
+    """Optional local interface and public endpoint address for this WSS client only."""
+    lines = private_lines(path)
+    fields = []
+    for setting in ("MODELBEST_INTERFACE", "MODELBEST_IPV4"):
+        values = [s.partition("=")[2].strip() for s in lines if s.startswith(setting + "=")]
+        if len(values) > 1 or (values and not values[0]):
+            raise ValueError("Ambiguous ModelBest route")
+        fields.append(values[0] if values else None)
+    interface, ipv4 = fields
+    if not interface and not ipv4:
+        return None, None
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,32}", interface or "") or not ipv4:
+        raise ValueError("Incomplete ModelBest route")
+    if not ipaddress.IPv4Address(ipv4).is_global:
+        raise ValueError("ModelBest requires a public IPv4 address")
+    return interface, ipv4
 
 
 class FixedEndpoint(connect):
@@ -195,6 +214,8 @@ async def session(system, log, *, approved, interface=None, ipv4=None, editor=Fa
     if not approved or bool(interface) != bool(ipv4):
         raise ValueError("Explicit ModelBest consent required. Supply both route parameters or neither.")
     auth = {"Authorization": "Bearer " + private_key()}
+    if not interface:
+        interface, ipv4 = private_route()
     start = time.monotonic()
     async with contextlib.AsyncExitStack() as stack:
         route = {}

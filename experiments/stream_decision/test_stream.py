@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from PIL import Image
 from helljumper.contracts import Frame
 from stream_decision.engine import literal, Worker
-from stream_decision.fc55 import action_of, Calls, initialize, private_key, session, video_unit
+from stream_decision.fc55 import action_of, Calls, initialize, private_key, private_route, session, video_unit
 from stream_decision.stream import VideoState, crop_change
 
 
@@ -221,6 +221,27 @@ class FCProtocol(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bytes(64000), base64.b64decode(data["audio_base64"]))
             (only,) = data["video_frames"]
             self.assertEqual(size, Image.open(io.BytesIO(base64.b64decode(only))).size)
+
+    def test_optional_private_route_settings(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root) / "profile"
+            config.write_text("MODELBEST_API_KEY=test\n")
+            config.chmod(0o600)
+            self.assertEqual(private_route(config), (None, None))
+            prefix = "MODELBEST_INTERFACE=en0\nMODELBEST_IPV4="
+            config.write_text(config.read_text() + prefix + "1.1.1.1\n")
+            self.assertEqual(private_key(config), "test")
+            self.assertEqual(private_route(config), ("en0", "1.1.1.1"))
+            for text in (
+                prefix + "127.0.0.1",
+                prefix + "1.1.1.1\nMODELBEST_INTERFACE=en3",
+                "MODELBEST_INTERFACE=en0",
+                "MODELBEST_IPV4=1.1.1.1",
+                prefix + "host",
+            ):
+                config.write_text(text)
+                with self.assertRaises(ValueError):
+                    private_route(config)
 
     def test_requires_commit_and_ack(self):
         self.start()

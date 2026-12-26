@@ -2,6 +2,10 @@
 
 2026-12-26 至 27 日，Apple M4 Pro，64 GB，独立 macOS 来宾。这里区分两个问题。一个是原生双工模型能否在持续输入时自主使用工具，另一个是普通本地视觉模型能否通过持续写入缓存获得时间上的记忆。两者都已在真实来宾提交过操作。新证据适用于各自版本，[原版和观察器对照](../macarena/observer_eval/RESULTS.md)另列。
 
+**当前选择**　默认保留本地 35B、单题持续视觉上下文，以及 TextEdit 的动作语法和写前原文核对。跨任务只保留权重的方式由用户开启。5.5 可独立承担决策，工具完成和终止确认仍不稳定，云端仅按需启用。应用隔离与模型选择分开。两条主模型路线尚不能替代原版承担通用桌面工作。
+
+后续优先在未调试的不同应用上验证「提出动作、看到结果、核实完成」的全流程。需要验证的主要风险为短暂内容被覆盖、模型跳过可见条件、文字识别的误否决，以及长任务上下文耗尽。这里所有尝试保留，不将多个版本的题拼成统一成功率。
+
 ## 为什么让 MiniCPM-o 5.5 独立决策
 
 [OpenBMB 的说明](https://github.com/OpenBMB/MiniCPM-o/blob/main/README_zh.md)把 5.5 列为总参数约 35B、每个 token 约激活 3B 的 MoE。它支持实时工具调用和外部事件。厂方把单工能力与 MiniCPM-V 4.7 35B-A3B 对照，[多模态平均](https://github.com/OpenBMB/MiniCPM-o/blob/main/assets/minicpmo5dot5/simplex_table_1.png)为 70.8 与 70.5，[文本平均](https://github.com/OpenBMB/MiniCPM-o/blob/main/assets/minicpmo5dot5/simplex_table_2.png)为 79.4 与 79.5。这支持评估它作为主模型的能力。这里的 35B 比较对象与本机 Qwen 不同。
@@ -92,6 +96,19 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 
 均为 0/2。两组的首条提议提前约两秒，没有可以比较的成功耗时。此处的短时权重复用与单题内持续写入视觉上下文是两个独立功能。复用不修复工具格式、页面定位或理解错误。
 
+## 本地动作语法
+
+`15b1778` 固定了[语法和两道文稿题](SYNTAX.md)。[四次按题配对的记录](syntax-results.json)只改变本地解码是否约束输出格式。范围包括坐标、按键、编辑、等待、完成与求助，规则不含题目文字。来宾冷启动时间单列，其他时间从提交算起，单位秒。
+
+| 任务 | 生成方式 | 准备 | 首次提议 | 停止 | 含检查 | 无效格式次数 | 结果 |
+|---|---|---:|---:|---:|---:|---:|---|
+| 三行日程 | 自由 | 17.50 | 4.09 | 9.09 | 11.09 | 3 | 重复失败，无写入 |
+| 三行日程 | 有语法约束 | 21.75 | 3.96 | 17.13 | 19.14 | 0 | 通过，先拦下一次错误原文 |
+| 修改库存 | 有语法约束 | 21.39 | 4.04 | 12.40 | 14.48 | 0 | 通过，原有数量翻倍且保留其他文字 |
+| 修改库存 | 自由 | 24.92 | 3.93 | 11.59 | 13.63 | 3 | 重复失败，文件未变 |
+
+有约束 **2/2**，自由解码 **0/2**。通过的两次均有编辑回执、更新后视频、模型确认、逐字正确的磁盘文件和末帧可见证据。未修改评分，也没有重跑旧题。两道小样本均来自文本编辑，分别与开发中的多行写入和局部修改类似。这里只支持保留 TextEdit 动作语法。未验证对其他应用的效果，也没有共同成功用时。
+
 ## 三页演示文稿与输入检查
 
 [独立桌面回归](../macarena/observer_eval/SLIDES.md)沿用公开的世界模型题，只能作为回归。两组均未交付合格 PPTX。本地 35B 在 9.94 秒、双工 5.5 在 3.27 秒因输入被拦截而停止。环境准备分别用时 63.82 和 60.71 秒。没有整题完成用时。不可读目录、末帧和回执见[实测摘要](presentation-results.json)。
@@ -107,6 +124,10 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 [真实工作区检查](../../stream_runtime/skydive_desk/check.py)使用随机文稿、一个真实模型任务和另一个正在发送输入的操作序列。来宾指针移动，剪贴板写入、读回、恢复。隔离阶段宿主采样 14 次，整轮首尾另取两次，指针位置、通用剪贴板变更计数与前台进程号均无变化。没有读取宿主剪贴板内容。采样无法排除间隙中的瞬时变化，用户操作也可改变这些计数。
 
 隐藏时来宾继续收到 67 帧回调，预览没有转发。在重新显示后核验导出的副本，文本相符。模型任务打断耗时 0.243 秒，打断后派发 0 次。另一次打断时全选按键已发出，未执行后续粘贴。计入等待后续画面的上界为 0.594 秒。以上为单次结果。还用打包的程序做了隐藏启动、实时预览、加入、移出和退出联调。拖放通过屏外事件处理测试，未操纵用户鼠标做人工拖放。
+
+在[打包应用联调](verify_panel.py)中，第一次输入被过期预览保护拒绝。面板现在串行更新预览，在切换应用或完成手动操作后同步最新帧，继续严格比较点击时所见与来宾当前像素。随后两次测试通过输入、全选、复制、粘贴、保存、回读、应用移出和退出。另两次从来宾计算器复制数字并粘贴到文本编辑，核对文稿全部字节，也都通过。四次成功测试的宿主采样分别为 1,514、1,669、1,117 和 1,310 次，指针、通用剪贴板计数和前台进程均未观察到变化。记录包括[首次失败](panel-results.json)。测试没有显示面板或使用宿主鼠标，不验证手工拖放的体验。
+
+启用短时权重复用的[额外打断检查](desk-warm-results.json)中，打断用时 0.33 秒，已加载的模型进程释放，未再派发旧操作。隐藏期间视频继续，81 次画面回调、0 帧预览。原文不符的替换未改变文稿。已发出全选键时打断，后续粘贴未发出，含等待新画面的上界为 0.505 秒。
 
 ## 复核
 
@@ -135,6 +156,10 @@ python3 experiments/stream_decision/workspace_report.py --checked-edits | cmp - 
 git archive 67423fe | tar -xf - -C "$tmp"
 (cd "$tmp" && shasum -a 256 -c experiments/stream_decision/resident.sha256)
 python3 experiments/stream_decision/workspace_report.py --resident | cmp - experiments/stream_decision/resident-results.json
+git archive 15b1778 | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/syntax.sha256)
+python3 experiments/stream_decision/workspace_report.py --syntax | cmp - experiments/stream_decision/syntax-results.json
 w=runs/observer26/stream35
 python3 experiments/stream_decision/desk_report.py "$w/check-desk7.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-results.json
+python3 experiments/stream_decision/desk_report.py "$w/check-desk9.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-warm-results.json
 ```

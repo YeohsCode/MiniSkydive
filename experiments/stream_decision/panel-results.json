@@ -9,7 +9,8 @@
       "focus_changes": 0
     },
     "sha256": "cd7929eb042edf612dffc9ecdf68cb11ff62e57147aca7dd899592247e06d680",
-    "settle": false
+    "settle": false,
+    "cross_app": false
   },
   {
     "ok": true,
@@ -21,7 +22,8 @@
       "focus_changes": 0
     },
     "sha256": "a6ceae4ae3a7054b56794ae6d7fc2fb4faf774a18f686fd9b92715b39cd2670b",
-    "settle": true
+    "settle": true,
+    "cross_app": false
   },
   {
     "ok": true,
@@ -33,6 +35,33 @@
       "focus_changes": 0
     },
     "sha256": "e2ddd3449c44ad68a239db647e22e6ca6a975f6eb5af5dd3cddb87f941a1ccf1",
-    "settle": true
+    "settle": true,
+    "cross_app": false
+  },
+  {
+    "ok": true,
+    "seconds": 25.293,
+    "host": {
+      "samples": 1117,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    },
+    "sha256": "2f81a29676338c0b4f4280aeca0cda20c45f0bef886c286af93fd98d8d412073",
+    "settle": true,
+    "cross_app": true
+  },
+  {
+    "ok": true,
+    "seconds": 29.631,
+    "host": {
+      "samples": 1310,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    },
+    "sha256": "565c845d9eb07a896c9a7e599cd6e411c54a48a75bb20fe01f412d205e9156a2",
+    "settle": true,
+    "cross_app": true
   }
 ]

@@ -10,6 +10,8 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 
 On a configured Apple Silicon Mac, `./start_app.sh` opens a [private macOS desktop](DESK.md) with its own pointer, focus and pasteboard. Add TextEdit, Safari or Calculator as an independent guest instance. Watch, hide or interrupt from the menu bar. Host windows, sign-ins and unsaved state stay on the host. Export saved text before closing the temporary desktop.
 
+Run `./start_app.sh --hidden` for a menu-bar-only start. Add `--keep-warm` to retain local model weights for up to 30 idle seconds with a fresh context per task. Isolation covers the private desktop. The original server, MCP entry points and previously built clients can still operate the host.
+
 The desktop starts with a local 35B model. `./start_app.sh --desk --modelbest` sends guest video, task text, tool events and silent audio to ModelBest for MiniCPM-o 5.5 to make the decisions. See the [two independent trials](experiments/stream_decision/RESULTS.md). The voice, server and shortcut sections below describe the existing client.
 
 For the macOS single-window experiment, see [setup and data flow](STREAM.md) before running `./start_app.sh --visual-terra --window 123`. This sends the instruction and image history of the selected window to Terra. It starts in read-only mode with the local observer off. Add `--observer efficientstream-mlx` for continuous change detection. The older route without `--visual-terra` can wait for local grounding and is ineligible as an upstream baseline.

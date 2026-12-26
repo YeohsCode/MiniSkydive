@@ -399,6 +399,25 @@ class Interruptions(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(EDITOR, d.selected)
         self.assertIsNone(d.app)
 
+    async def test_cross_app_clipboard_is_manual_only(self, _):
+        device = fixture()
+        panel = Desktop(Mock(), SimpleNamespace(modelbest=False))
+        panel.device = device
+        panel.visible = True
+        device.execute = AsyncMock()
+        for app in (CALCULATOR, BROWSER):
+            device.app = app
+            device.selected.add(app)
+            panel.shown_id = 1
+            panel.last_shown = device.latest.pixels
+            with self.assertRaises(Protected):
+                Step(device, None, 0, "model").command("press cmd+c")
+            message = dict(op="manual", frame=1, command="press cmd+c")
+            await panel.command(message)
+            with self.assertRaises(Protected):
+                await panel.command(dict(message, command="press cmd+v"))
+        self.assertEqual(device.execute.await_count, 2)
+
     async def test_model_outputs_are_not_forwarded(self, _):
         out = Mock()
         panel = Desktop(out, SimpleNamespace(modelbest=False))

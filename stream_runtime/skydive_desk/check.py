@@ -158,6 +158,9 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
         await until(lambda: panel.detail.startswith("已打断"), seconds=20)
         report["interrupt_drain_s"] = round(time.monotonic() - start, 3)
         require(token != device.generation and panel.job is None and device.observer is None, "Still active")
+        if device.weights:
+            require(device.weights._worker is None, "Cancelled worker retained")
+            report["cancelled_worker_released"] = True
         try:
             device.check(token)
         except RuntimeError:
@@ -202,6 +205,7 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-dir", type=Path, required=True)
+    parser.add_argument("--keep-warm", action="store_true")
     args = parser.parse_args()
     args.modelbest = False
     verify()

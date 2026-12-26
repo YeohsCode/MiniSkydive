@@ -17,7 +17,7 @@ from pathlib import Path
 from storage import PROJECT, verify
 from stream_decision.controls import parse
 from .decision import operate
-from .device import APPS, Device
+from .device import APPS, BROWSER, CALCULATOR, Device
 from .weights import LocalWeights
 
 
@@ -214,7 +214,11 @@ class Desktop:
             line = msg.get("command")
             if not isinstance(line, str):
                 raise ValueError("无效指令")
-            cmd = parse(line, {"app": APPS[d.app], "id": "manual"})
+            # Only a user action in this panel may copy from these apps.
+            manual_keys = {BROWSER: ("cmd+c", "cmd+a"), CALCULATOR: ("cmd+c",)}
+            cmd = parse(
+                line, {"app": APPS[d.app], "id": "manual"}, additional_keys=manual_keys.get(d.app, ())
+            )
             if not cmd or cmd.verb not in {"click", "double_click", "scroll", "press", "type", "hotkey"}:
                 raise ValueError("此输入暂不支持")
             await d.execute(cmd, view)

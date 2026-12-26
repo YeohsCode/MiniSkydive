@@ -17,6 +17,7 @@ def summarize(desk, probe):
         "hidden_preview_frames",
         "saved_copy_matches",
         "misread_refused",
+        "cancelled_worker_released",
         "removed",
         "interrupt_drain_s",
         "stale_generation_refused",

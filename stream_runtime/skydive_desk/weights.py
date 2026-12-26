@@ -20,7 +20,12 @@ class LocalWeights:
         owner, self._owner = self._owner, None
         self._worker = None
         if owner:
-            await owner.__aexit__(None, None, None)
+            cleanup = asyncio.create_task(owner.__aexit__(None, None, None))
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await asyncio.gather(cleanup, return_exceptions=True)
+                raise
 
     async def _expire(self):
         await asyncio.sleep(max(0, self._until - time.monotonic()))
@@ -33,7 +38,13 @@ class LocalWeights:
         if timer:
             if not timer.done():
                 timer.cancel()
-            await asyncio.gather(timer, return_exceptions=True)
+            try:
+                await asyncio.gather(timer, return_exceptions=True)
+            except asyncio.CancelledError:
+                # The caller stopped between two leases, after cancelling expiry.
+                # Do not leave an unattached process resident without a timer.
+                await self._discard()
+                raise
 
     @asynccontextmanager
     async def session(self):

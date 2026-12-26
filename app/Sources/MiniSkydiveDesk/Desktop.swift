@@ -147,7 +147,7 @@ final class Desktop: NSObject, NSWindowDelegate {
             guard let self else { return }
             if running { interrupt() } else { sink(["op": "manual", "frame": frame, "command": line]) }
         }
-        surface.toolTip = "任务运行时点画面可打断。空闲时可点击、滚动，右键可操作文稿。"
+        surface.toolTip = "任务运行时点画面可打断。空闲时可点击、滚动，右键可复制到独立剪贴板。"
         base.addSubview(surface)
         label(
             NSRect(x: 212, y: 584, width: 790, height: 23), "正在准备独立桌面…", size: 13, color: muted,
@@ -176,7 +176,11 @@ final class Desktop: NSObject, NSWindowDelegate {
         paste.isEnabled = save.isEnabled
         insert.isEnabled = save.isEnabled
         undoEdit.isEnabled = save.isEnabled
-        surface.menu?.items.forEach { $0.isEnabled = save.isEnabled }
+        for item in surface.menu?.items ?? [] {
+            let key = item.representedObject as? String
+            let copy = (key == "cmd+c" && !active.isEmpty) || (key == "cmd+a" && active == "com.apple.Safari")
+            item.isEnabled = save.isEnabled || (copy && ready && !running)
+        }
         if !ready { export.isEnabled = false }
         didUpdate?()
     }
@@ -219,7 +223,8 @@ final class Desktop: NSObject, NSWindowDelegate {
     @objc func pasteGuest() { surface.manual?("press cmd+v", surface.frameID) }
     @objc func undoGuest() { surface.manual?("press cmd+z", surface.frameID) }
     @objc func editorMenu(_ sender: NSMenuItem) {
-        guard save.isEnabled, let chord = sender.representedObject as? String else { return }
+        guard sender.isEnabled, ready, !running, visible, let chord = sender.representedObject as? String
+        else { return }
         surface.manual?("press " + chord, surface.frameID)
     }
     func submitText(_ text: String) {
