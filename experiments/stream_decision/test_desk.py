@@ -25,6 +25,8 @@ from skydive_desk.device import (
     pointer_guard,
 )
 from skydive_desk.session import Desktop
+from skydive_desk.editing import Edit, SourceMismatch, mutating_input
+from stream_decision.fc55 import action_of, initialize
 from stream_decision.controls import Protected, parse
 
 
@@ -49,6 +51,66 @@ def fixture():
 
 
 class Boundaries(unittest.TestCase):
+    def test_original_text_is_required_and_escaped(self):
+        before = '用户\n"quoted" \\n'
+        text = "“line” -- don't\tedit\npress cmd+v"
+        tool = initialize("x", editor=True)["payload"]["system"]["tools"][0]["function"]
+        self.assertEqual(tool["name"], "edit_text")
+        self.assertIn("before", tool["parameters"]["required"])
+        args = dict(scope="selection", text=text, save=True, before=before)
+        for payload in (args, json.dumps(args)):
+            line = action_of(dict(call=dict(name="edit_text", arguments=payload)))
+            self.assertIsNotNone(line)
+            self.assertEqual(first_action(line), (line, 0))
+            self.assertEqual(Edit.parse(line), Edit("selection", True, before, text))
+        for wrong in (dict(args, before=12), dict(args, value=9), dict(scope="field", text=text, save=True)):
+            self.assertIsNone(action_of(dict(call=dict(name="edit_text", arguments=wrong))))
+        for bad in (
+            '"only"',
+            '"before" "after" extra',
+            '"" ""',
+            'null "after"',
+            '"" "<|im_end|>"',
+            '"" "\\ud800"',
+            '"" "unfinished',
+            '"old""new"',
+        ):
+            self.assertIsNone(Edit.parse("edit_text field save " + bad))
+        self.assertEqual(Edit.parse('edit_text field draft "" "A"'), Edit("field", False, "", "A"))
+
+    def test_guard_is_exact_and_does_not_return_data(self):
+        values = dict(AXValue="雪\n'", AXSelectedText="雪")
+        for scope, prop in (("field", "AXValue"), ("selection", "AXSelectedText")):
+            for before in (values[prop], "", values[prop] + " ", "'); import sys; sys.exit(42)#"):
+                guard = Edit(scope, False, before, "text").guard()
+                out = Mock()
+                namespace = dict(focus=1, attr=lambda _, key: values[key], sys=sys, print=out)
+                if before == values[prop]:
+                    exec(guard, namespace)
+                    out.assert_not_called()
+                else:
+                    with self.assertRaises(SystemExit) as halt:
+                        exec(guard, namespace)
+                    self.assertEqual(halt.exception.code, 0)
+                    out.assert_called_once_with("source-mismatch", flush=True)
+
+    def test_model_cannot_overwrite_through_the_keyboard(self):
+        case = {"app": "TextEdit", "id": "workspace"}
+        for cmd in (
+            'type "x"',
+            "press cmd+v",
+            "hotkey cmd+x",
+            "press cmd+z",
+            "press delete",
+            "press backspace",
+            "press enter",
+            "press tab",
+            "press space",
+        ):
+            self.assertTrue(mutating_input(parse(cmd, case)), cmd)
+        for cmd in ("press cmd+a", "press cmd+s", "click 210 350", "press down", "press cmd+right"):
+            self.assertFalse(mutating_input(parse(cmd, case)), cmd)
+
     def test_hit_test_only_falls_back_on_unimplemented_accessibility(self):
         # Run the exact guest check against fake frameworks. No events are sent.
         cmd = parse("click 160 250", {"app": "Safari", "id": "workspace"})
@@ -199,7 +261,7 @@ class Interruptions(unittest.IsolatedAsyncioTestCase):
         step = Step(device, None, 0, "A sample")
         old = device.latest
         device.latest = frame(2, "black")
-        message, stop = await step('edit_text field save "a"', old)
+        message, stop = await step('edit_text field save "original" "a"', old)
         self.assertIn("Not executed", message)
         self.assertIsNone(stop)
         device.replace_focused.assert_not_awaited()
@@ -210,6 +272,45 @@ class Interruptions(unittest.IsolatedAsyncioTestCase):
         device.latest = frame(4)
         with self.assertRaises(RuntimeError):
             device.current()
+
+    async def test_wrong_original_stays_private_and_does_not_post(self, _):
+        device = fixture()
+        device.call = AsyncMock(return_value="source-mismatch")
+        device.after = AsyncMock(return_value=device.latest)
+        step = Step(device, None, 0, "test")
+        message, stop = await step('edit_text field save "incorrect" "proposed"', device.latest)
+        self.assertNotIn("incorrect", message)
+        self.assertNotIn("proposed", message)
+        self.assertIn("No edit", message)
+        self.assertIsNone(stop)
+        self.assertNotIn("CGEventPost", device.call.await_args.args[0])
+        self.assertNotIn("pbcopy", device.call.await_args.args[0])
+        device.latest = frame(2)
+        _, stop = await step("done", device.latest)
+        self.assertEqual(stop, "source_mismatch")
+
+    async def test_racing_edit_cancels_paste_and_save(self, _):
+        device = fixture()
+        device.call = AsyncMock(side_effect=["posted", "source-mismatch"])
+        device.after = AsyncMock(return_value=device.latest)
+        with self.assertRaises(SourceMismatch):
+            await device.replace_focused(Edit("field", True, "was", "now"), 0)
+        self.assertEqual(device.call.await_count, 2)
+        first, second = [c.args[0] for c in device.call.await_args_list]
+        for code in (first, second):
+            compile(code, "<guest>", "exec")
+        self.assertLess(first.index("source-mismatch"), first.index("CGEventPost"))
+        self.assertLess(second.index("source-mismatch"), second.index("pbcopy"))
+        self.assertNotIn("press cmd+s", second)
+
+    async def test_model_edit_cannot_bypass_checked_tool(self, _):
+        device = fixture()
+        device.execute = AsyncMock()
+        step = Step(device, None, 0, "test")
+        for line in ('type "x"', "hotkey cmd+v", "press backspace"):
+            message, _stop = await step(line, device.latest)
+            self.assertIn("edit_text", message)
+        device.execute.assert_not_awaited()
 
     async def test_claim_is_not_a_save_receipt(self, _):
         d = fixture()

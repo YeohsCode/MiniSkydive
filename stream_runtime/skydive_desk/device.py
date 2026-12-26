@@ -15,6 +15,7 @@ from guest_keys import guest_script
 from helljumper.platforms.macos.capture import capture
 from scenarios import INSPECT
 from skydive_agent.types import ActionResult
+from .editing import Edit, SourceMismatch
 
 
 EDITOR = "com.apple.TextEdit"
@@ -289,10 +290,23 @@ print(answer)
         result = (await self.call(code, generation)).splitlines()[-1]
         return {"same": True, "different": False}.get(result)
 
-    async def replace_focused(self, text, generation, *, scope="field", save=False):
-        """An explicit whole-field edit. Selection is checked afresh before paste."""
+    async def matches(self, edit: Edit, generation):
+        """An original-text precondition. Report a boolean, never the document."""
+        if self.app != EDITOR or EDITOR not in self.selected:
+            raise RuntimeError("没有可编辑的焦点文本区")
+        code = guarded(editor_guard(self.file) + edit.guard(), required_bundle=EDITOR)
+        end = (await self.call(VERIFY + code, generation)).splitlines()[-1:]
+        if end == ["source-mismatch"]:
+            return False
+        if end != ["posted"]:
+            raise RuntimeError("无法核实文稿")
+        return True
+
+    async def replace_focused(self, edit: Edit, generation):
+        """Check the original in the same guest process as each pre-paste action."""
         from skydive_agent.actions.parser import parse_action_line
 
+        scope, text, save = edit.scope, edit.text, edit.save
         if self.app != EDITOR or EDITOR not in self.selected:
             raise RuntimeError("没有可编辑的焦点文本区")
         prefix = editor_guard(self.file)
@@ -303,7 +317,10 @@ print(answer)
         if save:
             commands.append("press cmd+s")
         for command in commands:
-            action = guest_script(parse_action_line(command), SIZE, native=True, target_size=SIZE)
+            parsed = parse_action_line(command)
+            if not parsed or (parsed.verb == "type" and parsed.args["text"] != text):
+                raise ValueError("文稿字符无法无损传输")
+            action = guest_script(parsed, SIZE, native=True, target_size=SIZE)
             check = (
                 ""
                 if scope != "field" or not command.startswith("type ")
@@ -312,12 +329,17 @@ value=attr(focus,"AXValue")
 if value is None or (value and attr(focus,"AXSelectedText")!=value): sys.exit(77)
 """
             )
-            if command == "press cmd+s" and scope == "field":
-                check += f"\nif attr(focus,'AXValue')!={text!r}: sys.exit(77)\n"
+            if command == "press cmd+s":
+                if scope == "field":
+                    check += f"\nif attr(focus,'AXValue')!={text!r}: sys.exit(77)\n"
+            else:
+                check = edit.guard() + check
             self.current()
             result = await self.call(
                 VERIFY + guarded(prefix + check + action, required_bundle=EDITOR), generation
             )
+            if result.splitlines()[-1:] == ["source-mismatch"]:
+                raise SourceMismatch
             if result.splitlines()[-1:] != ["posted"]:
                 raise RuntimeError("无法核实焦点或全选结果")
             await self.after(time.monotonic_ns() + 150_000_000)

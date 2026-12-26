@@ -18,6 +18,7 @@ import time
 from machine import guest
 from storage import PROJECT, verify
 from skydive_desk.device import Device, EDITOR
+from skydive_desk.editing import Edit
 from stream_decision.engine import local_model
 from stream_decision.stream import VideoState
 
@@ -71,9 +72,11 @@ async def run(parts, args):
         try:
             await d.after(0)
             await d.launch(EDITOR)
+            previous = ""
             for i, widths, text in samples(args.seed):
-                if await d.replace_focused(text, d.generation, save=True) is not True:
+                if await d.replace_focused(Edit("field", True, previous, text), d.generation) is not True:
                     raise RuntimeError("No saved reference")
+                previous = text
                 for width in widths:
                     answer, metrics = await transcribe(d, args.model_dir, width)
                     got = answer.strip().split()

@@ -100,15 +100,19 @@ def initialize(system, *, editor=False, browser=False):
             0,
             {
                 "name": "edit_text",
-                "description": "Edit the current text field. Set scope to field for complete replacement or selection to insert at the caret. Save only if requested.",
+                "description": "Replace visible text. Transcribe the exact original into before. Use field for the entire document or selection for the selection. Save only if requested.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "scope": {"type": "string", "enum": ["field", "selection"]},
+                        "before": {
+                            "type": "string",
+                            "description": "Exact original, including spaces and punctuation. Empty only when inserting.",
+                        },
                         "text": {"type": "string"},
                         "save": {"type": "boolean"},
                     },
-                    "required": ["scope", "text", "save"],
+                    "required": ["scope", "before", "text", "save"],
                     "additionalProperties": False,
                 },
             },
@@ -158,15 +162,19 @@ def action_of(msg):
         return None
     if call.get("name") == "open_page" and not args:
         return "open_page"
-    if call.get("name") == "edit_text" and set(args) == {"scope", "text", "save"}:
+    if call.get("name") == "edit_text" and set(args) == {"scope", "before", "text", "save"}:
         if (
             args["scope"] not in ("field", "selection")
             or type(args["save"]) is not bool
+            or not isinstance(args["before"], str)
             or not isinstance(args["text"], str)
         ):
             return None
-        return "edit_text {} {} {}".format(
-            args["scope"], "save" if args["save"] else "draft", json.dumps(args["text"], ensure_ascii=False)
+        return "edit_text {} {} {} {}".format(
+            args["scope"],
+            "save" if args["save"] else "draft",
+            json.dumps(args["before"], ensure_ascii=False),
+            json.dumps(args["text"], ensure_ascii=False),
         )
     if call.get("name") == "finish_task" and set(args) == {"status"} and isinstance(args["status"], str):
         return {"completed": "done", "blocked": "escalate"}.get(args["status"])

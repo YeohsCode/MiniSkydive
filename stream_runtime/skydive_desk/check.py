@@ -14,6 +14,7 @@ from machine import guest
 from storage import PROJECT, verify
 from stream_decision.isolation import Witness, verify_guest
 from .device import EDITOR, CALCULATOR, hidden_surface
+from .editing import Edit, SourceMismatch
 from .session import Desktop
 
 
@@ -108,7 +109,19 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
         before = device.current()
         require(await device.saved(device.generation) is True, "Import mismatch")
         updated = "修改 " + secrets.token_hex(5)
-        await device.replace_focused(updated, device.generation)
+        wrong = Edit("field", True, initial.decode() + "?", updated)
+        require(not await device.matches(wrong, device.generation), "Mismatch not detected")
+        try:
+            await device.replace_focused(wrong, device.generation)
+        except SourceMismatch:
+            require(await device.saved(device.generation) is True, "Changed while rejecting")
+            require(base64.b64decode(await device.export()) == initial, "Mismatch overwrote file")
+            report["misread_refused"] = True
+        else:
+            raise RuntimeError("Wrong original accepted")
+        edit = Edit("field", False, initial.decode(), updated)
+        require(await device.matches(edit, device.generation), "Correct original rejected")
+        await device.replace_focused(edit, device.generation)
         require(await device.saved(device.generation) is False, "Saved state was inferred")
         save = parse("press cmd+s", {"id": "check", "app": "TextEdit"})
         await device.execute(save, device.current())

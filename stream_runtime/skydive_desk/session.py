@@ -116,6 +116,7 @@ class Desktop:
                 "escalated": "模型需要帮助",
                 "saved": "模型报告完成，文稿与磁盘一致",
                 "modified": "文稿有未保存的修改",
+                "source_mismatch": "原文核对失败，已拦下替换，请检查画面",
                 "uncertain": "未能确认保存状态，请检查",
                 "unconfirmed": "模型没有确认完成，请检查结果",
                 "protection": "已拦截超出范围的操作",

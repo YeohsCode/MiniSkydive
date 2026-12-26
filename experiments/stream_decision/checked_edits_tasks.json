@@ -1,0 +1,20 @@
+[
+  {
+    "id": "sign",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "在当前空白文稿中输入两行英文。第一行写 Studio H，第二行写 Doors open at 18:45。不要添加其他文字或句号。保存并保持文稿打开。",
+    "initial": "",
+    "expected": "Studio H\nDoors open at 18:45",
+    "visible": ["Studio H", "Doors open at 18:45"],
+    "arms": ["S35", "M55"]
+  },
+  {
+    "id": "relocation",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "Change only the city in the current note to Dublin. Keep the reference, date, order, punctuation and spacing intact. Save the document and leave it open.",
+    "initial": "K82 / Mar 19 / Helsinki",
+    "expected": "K82 / Mar 19 / Dublin",
+    "visible": ["K82", "Mar 19", "Dublin"],
+    "arms": ["M55", "S35"]
+  }
+]

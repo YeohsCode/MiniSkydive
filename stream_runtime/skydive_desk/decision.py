@@ -1,7 +1,6 @@
 """Turn boundaries shared by a resident local model and a full-duplex tool stream."""
 
 import asyncio
-import json
 import re
 import time
 from urllib.parse import urlsplit
@@ -11,6 +10,7 @@ from stream_decision import fc55
 from stream_decision.controls import Controller, LOCAL_SYSTEM, SYSTEM, SYNTAX, BOUNDARY, obsolete
 from stream_decision.engine import literal, local_model
 from stream_decision.stream import VideoState
+from .editing import Edit, SourceMismatch, mutating_input
 from .device import APPS, BROWSER, EDITOR, CALCULATOR
 
 
@@ -64,6 +64,56 @@ class Step(Controller):
         self.repeats = 0
         self.previous = None
         self.warned = False
+        self.failed_scope = None
+
+    def command(self, line):
+        cmd = super().command(line)
+        if self.video.app == EDITOR and mutating_input(cmd):
+            self.need_edit = True
+            return None
+        return cmd
+
+    async def edit(self, edit: Edit, basis):
+        self.steps += 1
+        self.video.request = self.steps
+        self.video.log("proposal", step=self.steps, basis=basis.frame, action="edit_text", armed=self.armed)
+        cutoff = "decision_limit" if self.steps >= self.limit else None
+        key = parse_action_line("press cmd+a")
+        current = self.video.current()
+        reason = obsolete(basis, current, self.last, self.gap, key)
+        if reason:
+            self.video.log("veto", reason=reason)
+            return "Not executed. Review newer video.", cutoff
+        if self.failed_scope and self.failed_scope != edit.scope:
+            return "No edit. Scope changed after a failed check.", "source_mismatch"
+        if not await self.video.matches(edit, self.generation):
+            self.video.log("veto", reason="source_mismatch")
+            stop = "source_mismatch" if self.failed_scope or cutoff else None
+            self.failed_scope = edit.scope
+            self.last = time.monotonic_ns()
+            await self.video.after(self.last)
+            return "No edit. Original text did not match. Check fresh video or report blocked.", stop
+        current = self.video.current()
+        reason = obsolete(basis, current, self.last, self.gap, key)
+        if reason:
+            self.video.log("veto", reason=reason)
+            return "Not executed. Review newer video.", cutoff
+        self.video.log("dispatch", verb="edit_text", frame=current.frame, scope=edit.scope, save=edit.save)
+        try:
+            saved = await self.video.replace_focused(edit, self.generation)
+        except SourceMismatch:
+            self.video.log("blocked", reason="source_changed")
+            return "No paste. Original changed.", "source_mismatch"
+        self.failed_scope = None
+        self.last = time.monotonic_ns()
+        after = await self.video.after(self.last)
+        self.video.log("receipt", before=current.frame, after=after.frame)
+        detail = {
+            True: "Editor matches disk.",
+            False: "Changes not saved.",
+            None: "Save unconfirmed.",
+        }[saved]
+        return "Text edited. " + detail + " Review new video.", cutoff
 
     async def __call__(self, text, basis):
         self.video.check(self.generation)
@@ -79,48 +129,18 @@ class Step(Controller):
         self.previous = line
         if self.repeats > 3:
             return "Repeated identical action. Stopped.", "repeated"
-        edit = re.fullmatch(r"edit_text (field|selection) (save|draft) (.+)", line or "")
-        if edit and self.video.app == EDITOR:
-            scope, mode, raw = edit.groups()
-            try:
-                value = json.loads(raw)
-            except ValueError:
-                value = None
-            if isinstance(value, str) and value.strip() and len(value) <= 1024 and "\0" not in value:
-                literal(value)
-                self.steps += 1
-                self.video.request = self.steps
-                self.video.log(
-                    "proposal", step=self.steps, basis=basis.frame, action="edit_text", armed=self.armed
-                )
-                current = self.video.current()
-                check = obsolete(basis, current, self.last, self.gap, parse_action_line("press cmd+a"))
-                if check:
-                    self.video.log("veto", reason=check)
-                    return (
-                        "Not executed. Review newer video.",
-                        "decision_limit" if self.steps >= self.limit else None,
-                    )
-                self.video.log(
-                    "dispatch", verb="edit_text", frame=current.frame, scope=scope, save=mode == "save"
-                )
-                saved = await self.video.replace_focused(
-                    value, self.generation, scope=scope, save=mode == "save"
-                )
-                self.last = time.monotonic_ns()
-                after = await self.video.after(self.last)
-                self.video.log("receipt", before=current.frame, after=after.frame)
-                detail = {
-                    True: "Editor matches disk.",
-                    False: "Changes not saved.",
-                    None: "Save unconfirmed.",
-                }[saved]
-                return (
-                    "Text edited. " + detail + " Review new video.",
-                    "decision_limit" if self.steps >= self.limit else None,
-                )
+        self.need_edit = False
+        if self.video.app == EDITOR and line and line.startswith("edit_text"):
+            edit = Edit.parse(line)
+            if edit:
+                return await self.edit(edit, basis)
+            self.need_edit = True
         content, stop = await super().__call__(line, basis)
+        if self.need_edit:
+            return "No action. Use edit_text with the exact original and replacement.", stop
         if stop == "claimed" and self.video.app == EDITOR:
+            if self.failed_scope:
+                return "The requested edit has not been applied.", "source_mismatch"
             saved = await self.video.saved(self.generation)
             self.video.log("verified_copy", saved=saved)
             if saved is False:
@@ -159,13 +179,18 @@ desktop_step 的 action 是一行命令。收到回执后根据新画面决定�
     + BOUNDARY
 )
 EDITING = """
-For the active editable field, use this single command: edit_text SCOPE MODE "TEXT".
-SCOPE is field to replace everything or selection to replace a selection or insert at the caret.
-MODE is save when saving was requested or draft for unsaved changes. TEXT is a JSON string.
-Typing inserts only. Never assume text was selected. Use a single edit_text when possible."""
+The document is focused. Use edit_text for all text changes. One command:
+edit_text SCOPE MODE "BEFORE" "TEXT"
+Use field for the whole document or selection for the current selection.
+MODE is save if the user requested saving or draft otherwise. Both strings are JSON.
+Transcribe BEFORE exactly from the video, including spaces and punctuation. Use an empty
+string only for an empty field or an insertion. TEXT must contain the complete replacement.
+Typing, cutting, pasting and deletion by key are disabled. Check the new video before finishing."""
 FC_EDITING = """
-当前是文本编辑器。编辑内容请调用 edit_text。scope 选 field 替换全文，选 selection 替换已选文字或在插入点插入。
-只有用户要求保存时才将 save 设为 true。一次工具调用即可编辑和保存。请根据后续画面确认。"""
+文稿已获得焦点。所有内容编辑都用 edit_text，不能用普通按键键入、剪切、粘贴或删除。
+scope 选 field 替换全文，选 selection 替换已选文字或在插入点插入。
+before 必须逐字抄录画面中待替换的原文，保留空格和标点。只有空白文稿或插入时可为空。
+text 为完整替换内容。只有用户要求保存时才将 save 设为 true。请核对后续画面。"""
 NUMERIC = """
 Calculator accepts one key at a time using press. Keys include individual digits, shift+= for addition,
 - for subtraction, shift+8 for multiplication, / for division, . for decimals, return for equals.
@@ -189,6 +214,8 @@ async def operate(device, goal, generation, config):
     if page:
         extra += NAVIGATION
     system = (TOOL_SYSTEM if config.modelbest else LOCAL_SYSTEM) + extra
+    if editor:
+        system = system.replace('type "TEXT" (JSON escapes for newlines)\n', "")
     return await drive_host(device, goal, generation, config, system, Step, editor=editor, browser=page)
 
 

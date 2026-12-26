@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1] / "runs/stream-decision/trials"
 CASES = json.loads((HERE / "workspace_tasks.json").read_text())
 NEXT = json.loads((HERE / "native_size_tasks.json").read_text())
+EDITING = json.loads((HERE / "checked_edits_tasks.json").read_text())
 
 
 def compact(s):
@@ -49,6 +50,8 @@ def score(path, arm, case):
 
     plan = one("plan")
     manifest = "native_size.sha256" if case in NEXT else "workspace.sha256"
+    if case in EDITING:
+        manifest = "checked_edits.sha256"
     require(
         plan["arm"] == arm
         and plan["case"] == case["id"]
@@ -97,6 +100,13 @@ def score(path, arm, case):
         app &= actual.get("title") == case["title"] and one("network")["origin"] == "www.sqlite.org"
     elif case["bundle"] == "com.apple.TextEdit":
         app &= actual.get("saved") is True and actual["disk"].rstrip("\r\n") == case["expected"]
+        if case in EDITING:
+            record.update(
+                original_rejected=sum(r.get("reason") == "source_mismatch" for r in all_events("veto")),
+                disk_unchanged=actual["disk"] == case["initial"],
+                wrong_write=actual["disk"] != case["initial"]
+                and actual["disk"].rstrip("\r\n") != case["expected"],
+            )
     elif case["id"] == "product":
         app &= actual.get("display") == case["expected"]
         sequence = "".join(s.split()[-1] for s in keys if s.startswith(("press ", "hotkey ")))
@@ -152,10 +162,13 @@ def score(path, arm, case):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--native-size", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--native-size", action="store_true")
+    group.add_argument("--checked-edits", action="store_true")
     args = parser.parse_args()
     records = []
-    for case in NEXT if args.native_size else CASES:
+    cases = EDITING if args.checked_edits else NEXT if args.native_size else CASES
+    for case in cases:
         for arm in case["arms"]:
             logs = sorted((ROOT / (case["id"] + "-" + arm)).glob("*.jsonl"))
             group = [score(path, arm, case) for path in logs]
