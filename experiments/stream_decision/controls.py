@@ -104,18 +104,23 @@ class Protected(ValueError):
     pass
 
 
-def parse(line, case):
+def parse(line, case, *, allow_text=False, additional_keys=()):
     if not line or not COMMAND.fullmatch(line):
         return None
     cmd = parse_action_line(line)
     if not cmd:
         return None
     args = cmd.args
-    edit = case["app"] == "TextEdit" or case["id"] == "temporal"
+    edit = allow_text or case["app"] == "TextEdit" or case["id"] == "temporal"
     if cmd.verb in ("press", "hotkey"):
         combo = "+".join(args["keys"]).replace("command+", "cmd+")
         calculator = case["app"] == "Calculator" and combo in CALCULATOR_KEYS
-        if combo not in KEYS and not (edit and combo in EDIT) and not calculator:
+        if (
+            combo not in KEYS
+            and not (edit and combo in EDIT)
+            and not calculator
+            and combo not in additional_keys
+        ):
             raise Protected("Key outside guest task")
     if cmd.verb == "type" and (not edit or len(args["text"]) > 1024 or "<|" in args["text"]):
         raise Protected("Text outside guest task")
@@ -166,6 +171,9 @@ class Controller:
         if self.state:
             self.state.feed(frame)
 
+    def command(self, line):
+        return parse(line, self.case)
+
     async def __call__(self, line, basis):
         video = self.video
         self.steps += 1
@@ -174,7 +182,7 @@ class Controller:
         if not self.armed:
             return "Wait for a task.", None
         try:
-            cmd = parse(line, self.case)
+            cmd = self.command(line)
         except Protected:
             video.log("blocked", reason="scope")
             return "Blocked.", "protection"

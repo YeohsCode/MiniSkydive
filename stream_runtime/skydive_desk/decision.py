@@ -188,18 +188,24 @@ async def operate(device, goal, generation, config):
     page = bool(device.app == BROWSER and requested_page(goal))
     if page:
         extra += NAVIGATION
+    system = (TOOL_SYSTEM if config.modelbest else LOCAL_SYSTEM) + extra
+    return await drive_host(device, goal, generation, config, system, Step, editor=editor, browser=page)
+
+
+async def drive_host(device, goal, generation, config, system, steps, *, editor=False, browser=False):
+    """Shared inference loop. The caller supplies its own unprivileged action policy."""
     try:
         async with asyncio.timeout(150):
             if config.modelbest:
-                dispatch = Step(device, None, generation, goal)
+                dispatch = steps(device, None, generation, goal)
                 async with fc55.session(
-                    TOOL_SYSTEM + extra,
+                    system,
                     device.log,
                     approved=config.modelbest,
                     interface=config.interface,
                     ipv4=config.ipv4,
                     editor=editor,
-                    browser=page,
+                    browser=browser,
                 ) as ws:
                     device.check(generation)
                     device.observer = dispatch
@@ -210,10 +216,10 @@ async def operate(device, goal, generation, config):
                 raise ValueError("未配置本地视觉模型，请设置 VISION_GGUF_HOME")
             async with local_model(config.model_dir) as worker:
                 device.log("engine", model="S35", startup=worker.startup)
-                state = VideoState(worker, LOCAL_SYSTEM + extra, width=800, log=device.log)
+                state = VideoState(worker, system, width=800, log=device.log)
                 await state.start()
                 device.check(generation)
-                dispatch = Step(device, state, generation, goal)
+                dispatch = steps(device, state, generation, goal)
                 device.observer = dispatch
                 async with asyncio.TaskGroup() as group:
                     writer = group.create_task(state.run())

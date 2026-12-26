@@ -61,6 +61,20 @@ def hidden_surface(pid, number):
     )
 
 
+def pointer_guard(cmd):
+    # The focused app can be frontmost even when the point hits another
+    # app, a floating dialog or the wallpaper.
+    if "x" not in cmd.args:
+        return ""
+    x, y = int(cmd.args["x"]), int(cmd.args["y"])
+    return f"""
+err,hit=AX.AXUIElementCopyElementAtPosition(AX.AXUIElementCreateSystemWide(),{x},{y},None)
+if err or hit is None: sys.exit(77)
+err,owner=AX.AXUIElementGetPid(hit,None)
+if err or owner!=front.processIdentifier(): sys.exit(77)
+"""
+
+
 def action_code(cmd, bundle, allowed_page=None, file=None):
     """Generate code for the clone only. Never pass model text as executable code."""
     if bundle not in APPS:
@@ -87,16 +101,7 @@ def action_code(cmd, bundle, allowed_page=None, file=None):
             raise ValueError("仅可向工作区文稿输入文本")
         if bundle == EDITOR and cmd.verb in ("press", "hotkey", "type"):
             check += editor_guard(file)
-        if "x" in cmd.args:
-            # The focused app can be frontmost even if the point hits the
-            # wallpaper, a second app, a notification or a floating dialog.
-            x, y = int(cmd.args["x"]), int(cmd.args["y"])
-            check += f"""
-err,hit=AX.AXUIElementCopyElementAtPosition(AX.AXUIElementCreateSystemWide(),{x},{y},None)
-if err or hit is None: sys.exit(77)
-err,owner=AX.AXUIElementGetPid(hit,None)
-if err or owner!=front.processIdentifier(): sys.exit(77)
-"""
+        check += pointer_guard(cmd)
     else:
         raise ValueError("不支持该操作")
     return VERIFY + guarded(check + action, required_bundle=bundle)
@@ -355,6 +360,9 @@ if value is None or (value and attr(focus,"AXSelectedText")!=value): sys.exit(77
     def frame(self, seq):
         return self.current()
 
+    def command_code(self, cmd):
+        return action_code(cmd, self.app, self.site, self.file)
+
     async def execute(self, cmd, frame):
         generation = self.generation
         if cmd.verb == "wait":
@@ -362,7 +370,7 @@ if value is None or (value and attr(focus,"AXSelectedText")!=value): sys.exit(77
             return ActionResult(cmd)
         if self.app not in self.selected or frame.window != self.window:
             raise RuntimeError("目标应用已移出")
-        code = action_code(cmd, self.app, self.site, self.file)
+        code = self.command_code(cmd)
         self.current()
         self.log(
             "dispatch",

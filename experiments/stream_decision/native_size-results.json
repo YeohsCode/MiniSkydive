@@ -1,0 +1,170 @@
+[
+  {
+    "task": "caps",
+    "arm": "M55",
+    "log_sha256": "ba2beb94d9a76a7ffcec78a2506da84e57ea4dfefa3cfb465d9258b81b56605f",
+    "prepare_s": 20.216,
+    "passed": false,
+    "status": "unconfirmed",
+    "first_proposal_s": 2.942,
+    "startup_s": 0.479,
+    "stop_s": 21.895,
+    "verified_s": 23.867,
+    "actions": [
+      {
+        "verb": "edit_text",
+        "sent_s": 2.947,
+        "after_s": 4.887
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 21,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 1,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "caps",
+    "arm": "S35",
+    "log_sha256": "7d5b6b97439deeb999326e1a95e89f3a7b2605bc91689f9eac2659b52dd167e5",
+    "prepare_s": 17.522,
+    "passed": false,
+    "status": "repeated",
+    "first_proposal_s": 3.705,
+    "startup_s": 1.811,
+    "stop_s": 10.165,
+    "verified_s": 12.165,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 3.709,
+        "after_s": 4.351
+      },
+      {
+        "verb": "click",
+        "sent_s": 6.076,
+        "after_s": 6.741
+      },
+      {
+        "verb": "click",
+        "sent_s": 8.505,
+        "after_s": 9.182
+      }
+    ],
+    "app": false,
+    "visible": true,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 6,
+    "merged": 38,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "topic",
+    "arm": "S35",
+    "log_sha256": "e71950b43003cea67d0b44820e7ece78a60d79615417d335f1631ccbd1ebfd63",
+    "prepare_s": 21.881,
+    "passed": false,
+    "status": "repeated",
+    "first_proposal_s": 3.753,
+    "startup_s": 1.836,
+    "stop_s": 17.783,
+    "verified_s": 19.514,
+    "actions": [
+      {
+        "verb": "open_url",
+        "sent_s": 3.757,
+        "after_s": 4.183
+      },
+      {
+        "verb": "click",
+        "sent_s": 10.694,
+        "after_s": 11.354
+      },
+      {
+        "verb": "click",
+        "sent_s": 14.809,
+        "after_s": 15.449
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 10,
+    "merged": 105,
+    "invalid": 0,
+    "vetoes": 1,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "topic",
+    "arm": "M55",
+    "log_sha256": "7853adc3a37888774015d7db8ddb1819557a849cf7005c081c7f9c2e8cb0dd52",
+    "prepare_s": 20.739,
+    "passed": false,
+    "status": "unconfirmed",
+    "first_proposal_s": 2.089,
+    "startup_s": 0.676,
+    "stop_s": 19.84,
+    "verified_s": 21.646,
+    "actions": [
+      {
+        "verb": "open_url",
+        "sent_s": 2.992,
+        "after_s": 3.492
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 18,
+    "merged": 0,
+    "invalid": 2,
+    "vetoes": 0,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  }
+]
