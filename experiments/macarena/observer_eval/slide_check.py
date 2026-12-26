@@ -90,7 +90,7 @@ def read(folder, arm, pilot):
     require(single("input.accepted")["data"]["text"] == cfg["instruction"], "different submitted text")
     if not pilot:
         version = cfg.get("version")
-        manifest = f"slides{version}.sha256" if version in (6, 7) else "slides.sha256"
+        manifest = f"slides{version}.sha256" if version in (6, 7, 8) else "slides.sha256"
         prompt, = [s[2:] for s in (HERE / "revisions/SLIDES.md").read_text().splitlines() if s.startswith("> ")]
         require(cfg["instruction"] == prompt and
                 cfg["manifest"] == result["manifest"] == digest(HERE / "revisions" / manifest),

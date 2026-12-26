@@ -129,7 +129,8 @@ class GuestInput:
             raise InputDenied("A previous input guard stopped the exercise.")
         self.denied = True
         try:
-            code = guarded(action, getattr(self.guest, "fixture_pid", None))
+            code = guarded(action, getattr(self.guest, "fixture_pid", None),
+                           required_bundle=getattr(self, "required_bundle", None))
             response = self.controller.execute_python_command(code)
             witness, outcome = response["output"].strip().splitlines()
             self.log("focus_witness", **json.loads(witness))
@@ -559,7 +560,7 @@ def run(arm, case, label):
     if arm not in {"A", "B", "D", "K", "V"} or (development and case.get("holdout")):
         raise ValueError("Invalid experiment arm or suite")
     if development:
-        verify_manifest = HERE / "revisions" / "development7.sha256"
+        verify_manifest = HERE / "revisions" / "development8.sha256"
         subprocess.run(["shasum", "-a", "256", "-c", verify_manifest], cwd=PROJECT, check=True,
                        stdout=subprocess.DEVNULL)
     expected = (PROJECT if development else UP) / "src"
@@ -575,7 +576,7 @@ def run(arm, case, label):
         log = Journal(file)
         log(
             "config",
-            version=7,
+            version=8,
             manifest=sha(HERE / "frozen.sha256"),
             arm=arm,
             task=case["id"],

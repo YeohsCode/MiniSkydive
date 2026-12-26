@@ -148,7 +148,7 @@ def read_bundle(label, root=HERE):
         require(set(groups) == {"L", "R"}, "invalid offline arms")
         expected = [set(LOCAL_TASKS)]
     elif set(groups) & {"K", "V"}:
-        require(set(groups) == {"K", "V"} and versions <= {3, 5, 6, 7}, "invalid development arms")
+        require(set(groups) == {"K", "V"} and versions <= {3, 5, 6, 7, 8}, "invalid development arms")
         expected = expected[:1]
     else:
         require(set(groups) <= {"A", "B", "D"}, "invalid upstream arms")
@@ -271,7 +271,7 @@ def report(groups):
         if arm == "B":
             result["cold"] = compare(pairs, cold=True)
             result["cold_progress"] = compare(pairs, metric="progress", cold=True)
-        if next(iter(g.values()))["version"] in {2, 3, 5, 6, 7}:
+        if next(iter(g.values()))["version"] in {2, 3, 5, 6, 7, 8}:
             clean = [(a, b) for a, b in pairs if not any(s["retries"] for s in a["spans"] + b["spans"])]
             result["no_retry_in_either"] = compare(clean)
         if anchor == "K":

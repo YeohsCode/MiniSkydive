@@ -340,9 +340,9 @@ def audit(folder, arm, case, review, *, traces=None, run_times=None):
     if run_times is not None:
         run_times.append((cfg["ns"], max(r["ns"] for r in rows), arm + "-" + case["id"]))
     version = cfg.get("version", 1)
-    require(version in {1, 2, 3, 4, 5, 6, 7}, "unknown measurement protocol")
+    require(version in {1, 2, 3, 4, 5, 6, 7, 8}, "unknown measurement protocol")
     if version >= 2:
-        name = {2: "second", 3: "third", 4: "local", 5: "safe", 6: "fourth", 7: "stream"}[version]
+        name = {2: "second", 3: "third", 4: "local", 5: "safe", 6: "fourth", 7: "stream", 8: "type"}[version]
         manifest = HERE / "revisions" / (name + ".sha256")
         require(
             cfg.get("manifest") == hashlib.sha256(manifest.read_bytes()).hexdigest(),
@@ -383,9 +383,9 @@ def audit(folder, arm, case, review, *, traces=None, run_times=None):
     if local:
         check_local(g, cfg, result, arm, case)
     elif development:
-        code = HERE / "revisions" / (f"development{version}.sha256" if version in (6, 7) else "development.sha256")
+        code = HERE / "revisions" / (f"development{version}.sha256" if version in (6, 7, 8) else "development.sha256")
         require(
-            version in (3, 5, 6, 7) and not case.get("holdout") and cfg["upstream"] is None
+            version in (3, 5, 6, 7, 8) and not case.get("holdout") and cfg["upstream"] is None
             and cfg["development"] == hashlib.sha256(code.read_bytes()).hexdigest(),
             "wrong development source",
         )

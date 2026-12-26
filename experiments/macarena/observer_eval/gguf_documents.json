@@ -1,0 +1,38 @@
+[
+  {
+    "id": "badge",
+    "app": "TextEdit",
+    "text": "Temporary label",
+    "ready": "Temporary label",
+    "instruction": "In the open TextEdit document, replace the whole label with \"Silver Birch\". Save the change and leave the result visible.",
+    "saved": "Silver Birch",
+    "visible": ["Silver Birch"]
+  },
+  {
+    "id": "agenda",
+    "app": "TextEdit",
+    "text": "Morning session",
+    "ready": "Morning session",
+    "instruction": "Update the open TextEdit note to show exactly two lines. The first should be \"Doors 0830\" and the second \"Talk 0915\". Save and keep both lines on screen.",
+    "saved": "Doors 0830\nTalk 0915",
+    "visible": ["Doors 0830", "Talk 0915"]
+  },
+  {
+    "id": "count",
+    "app": "TextEdit",
+    "text": "Cabin 28 has 3 beds.",
+    "ready": "Cabin 28",
+    "instruction": "Correct the bed count in the current TextEdit note to 5. Preserve the cabin number, all other words and punctuation. Save and leave the note visible.",
+    "saved": "Cabin 28 has 5 beds.",
+    "visible": ["Cabin 28 has 5 beds"]
+  },
+  {
+    "id": "packing",
+    "app": "TextEdit",
+    "text": "Tent, Rope, Lamp",
+    "ready": "Tent",
+    "instruction": "In TextEdit turn the comma-separated packing list into one item per line in the same order, without bullets or punctuation. Save and leave the whole list visible.",
+    "saved": "Tent\nRope\nLamp",
+    "visible": ["Tent", "Rope", "Lamp"]
+  }
+]

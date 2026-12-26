@@ -3,12 +3,13 @@ import argparse
 import asyncio
 import json
 import os
+import subprocess
 import tempfile
 from contextlib import AsyncExitStack
 from pathlib import Path
 from types import SimpleNamespace
 
-from bench import HERE, LIMIT, PILOT, ROOT, Journal, LiveVideo, config, goal, ready
+from bench import HERE, LIMIT, ROOT, Journal, LiveVideo, config, goal, ready
 from gguf_server import MODEL, server
 from machine import guest
 from scenarios import prepare, read_result
@@ -20,6 +21,7 @@ from skydive_agent.actions.executor import CallbackExecutor
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.llm.client import UnifiedDualModeLLM
+from skydive_agent.types import ActionResult
 
 
 class LocalModel(UnifiedDualModeLLM):
@@ -76,8 +78,21 @@ class LocalModel(UnifiedDualModeLLM):
         return value
 
 
+class DocumentVideo(LiveVideo):
+    """This series is confined to an already open local document."""
+
+    async def _execute_guest(self, cmd, frame):
+        if (cmd.verb == "open_url" or (cmd.verb == "open_app" and
+                cmd.args.get("text", "").strip().lower().removesuffix(".app") != "textedit")):
+            self.log("prohibited", verb=cmd.verb)
+            self.safety_stop.set()
+            return ActionResult(cmd, ok=False, error="Outside the document experiment.")
+        return await super()._execute_guest(cmd, frame)
+
+
 async def run_task(env, pid, number, case, reuse, log, directory):
-    video = LiveVideo(env, pid, number, log, "local")
+    video = DocumentVideo(env, pid, number, log, "local")
+    video.env.required_bundle = "com.apple.TextEdit"
     await prepare(env, case)
     async with AsyncExitStack() as cleanup:
         http, load = await cleanup.enter_async_context(server(directory))
@@ -112,7 +127,7 @@ async def run_task(env, pid, number, case, reuse, log, directory):
                 raise RuntimeError("Unexpected runtime options")
 
             def emit(event):
-                if event.type in {"input.accepted", "action.emit", "action.result", "error", "task.stopped",
+                if event.type in {"input.accepted", "action.emit", "action.result", "action.drop", "error", "task.stopped",
                                   "reflection.json", "task.completed", "task.started"}:
                     log(event.type, data=event.data)
 
@@ -157,22 +172,19 @@ def main():
         parser.error("Use a new label and the development Python path")
     verify()
     os.umask(0o077)
-    if args.task == "pilot":
-        case = PILOT
-    else:
-        if args.task not in {"edit", "sql", "N1", "W1", "N4", "X1"}:
-            parser.error("Not a registered engineering case")
-        cases = json.loads((HERE / "tasks.json").read_text()) + json.loads((HERE / "gguf_tasks.json").read_text())
-        case, = [t for t in cases
-                 if not t.get("holdout") and t["id"] == args.task]
+    for manifest in ("gguf8", "development8", "type"):
+        subprocess.run(["shasum", "-a", "256", "-c", HERE / f"revisions/{manifest}.sha256"],
+                       cwd=PROJECT, check=True, stdout=subprocess.DEVNULL)
+    cases = json.loads((HERE / "gguf_documents.json").read_text())
+    case, = [t for t in cases if not t.get("holdout") and t["id"] == args.task and t["app"] == "TextEdit"]
     folder = ROOT / args.label / f"{args.arm}-{args.task}"
     folder.mkdir(parents=True, exist_ok=False)
     with (folder / "events.jsonl").open("x", buffering=1) as out:
         log = Journal(out)
         log("plan", task=args.task, model=MODEL, reuse=args.arm == "reuse",
-            common=sha(HERE / "frozen.sha256"), dev=sha(HERE / "revisions/development7.sha256"),
+            common=sha(HERE / "frozen.sha256"), dev=sha(HERE / "revisions/development8.sha256"),
             upstream_config=sha(UP / "config.toml"), test=sha(Path(__file__)), engine=sha(HERE / "gguf_server.py"),
-            protocol=sha(HERE / "revisions/GGUF.md"), extra=sha(HERE / "gguf_tasks.json"))
+            protocol=sha(HERE / "revisions/TYPE.md"), extra=sha(HERE / "gguf_documents.json"))
         with guest(folder) as (env, pid, window):
             log("input_check", **env.controller.verify_input())
             asyncio.run(run_task(env, pid, window, case, args.arm == "reuse", log, args.model_dir))

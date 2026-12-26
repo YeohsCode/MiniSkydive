@@ -14,7 +14,7 @@ from guest_guard import guarded
 
 
 def evaluate(app="TextEdit", bundle="com.apple.TextEdit", owner="TextEdit",
-             fixture=None, changed=False, unavailable=False):
+             fixture=None, changed=False, unavailable=False, required_bundle=None):
     front = NS(processIdentifier=lambda: 912, bundleIdentifier=lambda: bundle,
                localizedName=lambda: app, isActive=lambda: True)
     calls = [front, NS(processIdentifier=lambda: 913) if changed else front]
@@ -27,13 +27,21 @@ def evaluate(app="TextEdit", bundle="com.apple.TextEdit", owner="TextEdit",
     )
     effect = Mock()
     stream = io.StringIO()
-    code = guarded("if True:\n    effect()", fixture)
+    code = guarded("if True:\n    effect()", fixture, required_bundle=required_bundle)
     with patch.dict(sys.modules, apis), redirect_stdout(stream):
         exec(code, {"effect": effect})
     return stream.getvalue(), effect.call_count
 
 
 class GuestGuardTests(unittest.TestCase):
+    def test_narrower_constraint_cannot_override_preflight(self):
+        self.assertEqual(evaluate(required_bundle="com.apple.TextEdit")[1], 1)
+        text, posted = evaluate(app="Finder", bundle="com.apple.finder",
+                                required_bundle="com.apple.TextEdit")
+        self.assertEqual(posted, 0)
+        self.assertIn("blocked:unexpected_foreground", text)
+        self.assertEqual(evaluate(owner="SecurityAgent", required_bundle="com.apple.TextEdit")[1], 0)
+
     def test_system_or_unknown_never_posts(self):
         self.assertEqual(evaluate()[1], 1)
         for bundle in ("com.apple.UserNotificationCenter", "com.apple.SecurityAgent",

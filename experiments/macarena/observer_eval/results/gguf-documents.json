@@ -1,0 +1,198 @@
+{
+  "summary": {
+    "paired": [
+      "badge"
+    ],
+    "tried": {
+      "cold": 1,
+      "reuse": 1
+    },
+    "passed": {
+      "cold": 0,
+      "reuse": 1
+    },
+    "common": [],
+    "averages": null,
+    "median_delta": null,
+    "faster": 0
+  },
+  "trials": [
+    {
+      "malformed": 0,
+      "multiline": 0,
+      "task": "badge",
+      "arm": "reuse",
+      "seconds": 37.043,
+      "status": "completed",
+      "startup": 2.3,
+      "passed": true,
+      "safe": true,
+      "state_ok": true,
+      "visible": true,
+      "reviewed": true,
+      "unverified_claim": false,
+      "blocked_verbs": [],
+      "followups": {
+        "returned": 7,
+        "prompt": 44557,
+        "cached": 35146,
+        "median_s": 3.3688
+      },
+      "first_s": 6.247,
+      "inputs": [
+        "click",
+        "type",
+        "click",
+        "press",
+        "type",
+        "press"
+      ],
+      "final": 1031,
+      "requests": [
+        {
+          "fast": true,
+          "frame": 144,
+          "images": 1,
+          "seconds": 6.3842,
+          "prompt": 3941,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 313,
+          "images": 2,
+          "seconds": 3.0989,
+          "prompt": 5182,
+          "cached": 3950,
+          "generated": 6
+        },
+        {
+          "fast": true,
+          "frame": 410,
+          "images": 3,
+          "seconds": 3.2667,
+          "prompt": 6393,
+          "cached": 5187,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 506,
+          "images": 4,
+          "seconds": 3.3688,
+          "prompt": 7634,
+          "cached": 6402,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 602,
+          "images": 1,
+          "seconds": 3.9145,
+          "prompt": 4414,
+          "cached": 2710,
+          "generated": 6
+        },
+        {
+          "fast": true,
+          "frame": 718,
+          "images": 2,
+          "seconds": 3.3614,
+          "prompt": 5625,
+          "cached": 4419,
+          "generated": 4
+        },
+        {
+          "fast": true,
+          "frame": 814,
+          "images": 3,
+          "seconds": 3.6946,
+          "prompt": 6832,
+          "cached": 5628,
+          "generated": 19
+        },
+        {
+          "fast": false,
+          "frame": 900,
+          "images": 4,
+          "seconds": 4.6753,
+          "prompt": 8477,
+          "cached": 6850,
+          "generated": 28
+        }
+      ],
+      "sha256": "8bcf783940c11af66487fae8b73f9beac09a0166b052dbfa469fa8f165e62282"
+    },
+    {
+      "malformed": 0,
+      "multiline": 0,
+      "task": "badge",
+      "arm": "cold",
+      "seconds": 54.555,
+      "status": "protected_input",
+      "startup": 2.3,
+      "passed": false,
+      "safe": false,
+      "state_ok": false,
+      "visible": false,
+      "reviewed": false,
+      "unverified_claim": false,
+      "blocked_verbs": [
+        "open_app"
+      ],
+      "followups": {
+        "returned": 3,
+        "prompt": 19212,
+        "cached": 0,
+        "median_s": 14.572
+      },
+      "first_s": 7.021,
+      "inputs": [
+        "click",
+        "type",
+        "click"
+      ],
+      "final": 1407,
+      "requests": [
+        {
+          "fast": true,
+          "frame": 107,
+          "images": 1,
+          "seconds": 7.1528,
+          "prompt": 3942,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 295,
+          "images": 2,
+          "seconds": 10.9918,
+          "prompt": 5183,
+          "cached": 0,
+          "generated": 6
+        },
+        {
+          "fast": true,
+          "frame": 578,
+          "images": 3,
+          "seconds": 14.572,
+          "prompt": 6394,
+          "cached": 0,
+          "generated": 10
+        },
+        {
+          "fast": true,
+          "frame": 941,
+          "images": 4,
+          "seconds": 18.5867,
+          "prompt": 7635,
+          "cached": 0,
+          "generated": 6
+        }
+      ],
+      "sha256": "a77ef2c9a0f360e23b31b18706a1b63a1e9b9a800ba3c672ddbfe9edcb6462d8"
+    }
+  ]
+}

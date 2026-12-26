@@ -46,14 +46,18 @@ def preflight(front, result, fixture_pid):
         return "unavailable"
 
 
-def guarded(action, fixture_pid=None):
+def guarded(action, fixture_pid=None, *, required_bundle=None):
     if fixture_pid is not None and (type(fixture_pid) is not int or fixture_pid <= 0):
         raise ValueError("Invalid controller pid")
+    if required_bundle is not None and (type(required_bundle) is not str or not required_bundle):
+        raise ValueError("Invalid foreground constraint")
     return (
         INSPECT + "\n" + inspect.getsource(preflight)
         + "\nif 'error' not in result:\n"
         + "    result['system_dialog'] = str(attr(win, 'AXSubrole')) == 'AXSystemDialog'\n"
         + f"\nreason = preflight(front, result, {fixture_pid!r})\n"
+        + (f"if reason is None and result.get('bundle') != {required_bundle!r}:\n"
+           "    reason = 'unexpected_foreground'\n" if required_bundle else "")
         + "if reason is None:\n" + indent(action, "    ")
         + "\n    print('posted', flush=True)\n"
         + "else:\n    print('blocked:' + reason, flush=True)\n"

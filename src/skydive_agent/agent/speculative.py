@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Any, Callable
 
+from ..actions.parser import ActionLines
 from .json_fields import unique_fields
 
 HIGH_RISK_CLASSES = frozenset({"irreversible", "auth", "payment", "send", "publish", "delete"})
@@ -164,71 +165,48 @@ def is_high_risk_action(action_raw: str, risk: str) -> bool:
 
 
 def split_action_and_candidate(raw_output: str) -> tuple[str, dict[str, Any] | None]:
-    action_lines: list[str] = []
-    candidates: list[str] = []
-    for line in raw_output.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(CANDIDATE_PREFIX):
-            candidates.append(stripped[len(CANDIDATE_PREFIX):])
-        else:
-            action_lines.append(line)
-    action = "\n".join(action_lines).strip()
-    if len(candidates) != 1:
-        return action, None
-    try:
-        payload = json.loads(candidates[0], object_pairs_hook=unique_fields)
-    except (ValueError, RecursionError):
-        return action, None
-    return action, payload if isinstance(payload, dict) else None
+    stream = CandidateStreamFilter()
+    stream.feed(raw_output)
+    _, candidate, visible = stream.flush()
+    return visible, candidate
 
 
 class CandidateStreamFilter:
-    """Line-buffered SSE filter: streams action text immediately, swallows CANDIDATE lines."""
+    """Only a complete metadata line outside quoted input can schedule an action."""
 
     def __init__(self) -> None:
-        self._line_buf = ""
-        self._suppressing_line = False
+        self._lines = ActionLines()
         self._captured: list[str] = []
         self._visible_parts: list[str] = []
 
-    def feed(self, delta: str) -> str:
-        out: list[str] = []
-        for ch in delta:
-            if self._suppressing_line:
-                self._line_buf += ch
-                if ch == "\n":
-                    self._captured.append(self._line_buf.strip())
-                    self._line_buf = ""
-                    self._suppressing_line = False
-                continue
-            self._line_buf += ch
-            stripped = self._line_buf.lstrip()
+    @property
+    def invalid_type(self) -> bool:
+        return self._lines.rejected
+
+    def _filter(self, lines: list[str], ending: str) -> str:
+        out = []
+        for line in lines:
+            stripped = line.strip()
             if stripped.startswith(CANDIDATE_PREFIX):
-                self._suppressing_line = True
-                if ch == "\n":
-                    self._captured.append(self._line_buf.strip())
-                    self._line_buf = ""
-                    self._suppressing_line = False
-                continue
-            if stripped and CANDIDATE_PREFIX.startswith(stripped):
-                continue
-            out.append(self._line_buf)
-            self._visible_parts.append(self._line_buf)
-            self._line_buf = ""
+                self._captured.append(stripped[len(CANDIDATE_PREFIX):])
+            else:
+                out.append(line + ending)
+        self._visible_parts.extend(out)
         return "".join(out)
 
+    def feed(self, delta: str) -> str:
+        return self._filter(self._lines.feed(delta), "\n")
+
     def flush(self) -> tuple[str, dict[str, Any] | None, str]:
-        rest = ""
-        if self._line_buf:
-            if self._suppressing_line or self._line_buf.lstrip().startswith(CANDIDATE_PREFIX):
-                self._captured.append(self._line_buf.strip())
-            else:
-                rest = self._line_buf
-                self._visible_parts.append(self._line_buf)
-            self._line_buf = ""
-            self._suppressing_line = False
-        _, candidate = split_action_and_candidate("\n".join(self._captured))
-        return rest, candidate, "".join(self._visible_parts).strip()
+        rest = self._filter(self._lines.flush(), "")
+        visible = "".join(self._visible_parts).strip()
+        if self._lines.rejected or len(self._captured) != 1:
+            return rest, None, visible
+        try:
+            payload = json.loads(self._captured[0], object_pairs_hook=unique_fields)
+        except (ValueError, RecursionError):
+            return rest, None, visible
+        return rest, payload if isinstance(payload, dict) else None, visible
 
 
 def build_candidate(

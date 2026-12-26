@@ -48,6 +48,8 @@ def check(weights=False):
         versions.insert(0, ("fourth", ["fourth", "development6", "slides6"]))
     if (HISTORY / "stream.sha256").exists():
         versions.insert(0, ("stream", ["stream", "development7", "slides7", "gguf"]))
+    if (HISTORY / "type.sha256").exists():
+        versions.insert(0, ("type", ["type", "development8", "slides8", "gguf8", "local-slides"]))
     latest = versions[0][1][0]
     if (HERE / "frozen.sha256").read_bytes() != (HISTORY / (latest + ".sha256")).read_bytes():
         raise ValueError(f"Expected {latest} protocol")

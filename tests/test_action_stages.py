@@ -305,6 +305,22 @@ def test_batch_needs_a_guard_and_reports_only_supported_capabilities(tmp_path):
     assert "never sent" not in str(agent.memory.messages())
 
 
+@pytest.mark.parametrize("speculation", [False, True])
+def test_incomplete_paste_cannot_dispatch_or_enter_history(tmp_path, speculation):
+    desktop = Desktop()
+    model = Model(['move 25 40', 'type "uncommitted suffix', 'click 29 73', 'CANDIDATE: {"id":"bad"}'])
+    agent = batch_runtime(tmp_path, model, desktop, limit=0, speculation=speculation)
+    events = []
+    agent.on_event(events.append)
+    asyncio.run(agent.submit_text("edit"))
+    assert desktop.executed[0] == "move"
+    assert not {"type", "click"} & set(desktop.executed)
+    assert [e.data["reason"] for e in events if e.type == "action.drop"] == ["malformed_quoted_text"]
+    for material in (agent.history.history_path.read_text(), str(agent.memory.messages())):
+        assert "uncommitted suffix" not in material and "click 29 73" not in material
+        assert "move 25 40" in material
+
+
 def test_guarded_inputs_have_one_scheduler_and_a_real_limit(tmp_path):
     desktop = Desktop()
     calls = []

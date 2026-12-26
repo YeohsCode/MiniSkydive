@@ -31,7 +31,7 @@ from skydive_agent.actions.parser import parse_action_line
 from skydive_agent.agent.runtime import SkyDiveRuntime
 
 PLAN = HERE / "revisions/SLIDES.md"
-MANIFEST = HERE / "revisions/slides7.sha256"
+MANIFEST = HERE / "revisions/slides8.sha256"
 READER = ROOT / "ocr-multi"
 PILOT = "Make a one-slide presentation titled Harbor Walk. Save it in the home folder as /Users/admin/Check.pptx. Leave it visible."
 LIMIT = 900
@@ -247,7 +247,7 @@ def main():
     with (folder / "events.jsonl").open("x", buffering=1) as file:
         log = SlidesJournal(file)
         log(
-            "config", version=7, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
+            "config", version=8, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
             base=authorized_base()[1]["files"]["guest.raw"]["sha256"],
             model=MODEL, cli=subprocess.check_output([BINARY, "--version"], text=True).strip(), effort="low",
             arm=args.arm, pilot=args.pilot, instruction=instruction(args.pilot), manifest=manifest,

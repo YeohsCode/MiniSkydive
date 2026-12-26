@@ -54,6 +54,17 @@ def _parse_xy(raw_x: str, raw_y: str) -> tuple[int, int]:
 
 def _clean_line(raw: str) -> str:
     s = raw.strip()
+    # Preserve punctuation and markup *inside* pasted data. Only normalize
+    # typographic quotes when they are the delimiters of a type command.
+    paste = _PREFIX_RE.sub("", s).strip()
+    if paste[:4].lower() == "type" and paste[4:5].isspace():
+        body = paste[5:].strip().rstrip("`").rstrip()
+        if body[:1] in ("“", "„", "‘"):
+            quote, close = ("'", "’") if body[0] == "‘" else ('"', "”")
+            body = quote + body[1:]
+            if body.endswith(close):
+                body = body[:-1] + quote
+        return "type " + body
     if "<｜DSML｜" in s or "<|DSML|" in s:
         s = _DSML_INVOKE_RE.sub(r"\1 ", s)
         s = _DSML_CLOSE_RE.sub("", s).strip()
@@ -77,6 +88,33 @@ def _unquote(s: str) -> str:
             .replace("\\\\", "\\")
         )
     return t
+
+
+def _type_quote(body: str) -> str:
+    """Return the state of a quoted type argument, respecting escaped backslashes."""
+    if not body or body[0] not in "\"'":
+        return "plain"
+    escaped = False
+    for i in range(1, len(body)):
+        if escaped:
+            escaped = False
+        elif body[i] == "\\":
+            escaped = True
+        elif body[i] == body[0]:
+            return "closed" if i == len(body) - 1 else "invalid"
+    return "open"
+
+
+def _type_text(body: str) -> str:
+    state = _type_quote(body)
+    if state == "plain":
+        return body
+    if state != "closed":
+        return ""
+    # Decode exactly once. In particular, a literal backslash followed by n
+    # must survive a round trip through the desktop command channel.
+    escapes = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'"}
+    return re.sub(r"""\\([ntr\\"'])""", lambda m: escapes[m[1]], body[1:-1])
 
 
 def _strip_inline_comment(body: str) -> str:
@@ -232,7 +270,8 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
         except json.JSONDecodeError:
             pass
 
-    # Handle string-argument verbs BEFORE shlex.split so contractions (It's) or unclosed quotes never drop replies!
+    # Handle replies before shlex so contractions never drop replies. Pasted
+    # text has a stricter boundary because it mutates another application.
     parts = line.split(None, 1)
     first_verb = parts[0].lower()
     if first_verb == "done" and len(parts) == 1:
@@ -268,7 +307,9 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
             end_q = raw_arg.find(q, 1)
             if end_q > 1:
                 raw_arg = raw_arg[: end_q + 1]
-        text = _unquote(raw_arg)
+        text = _type_text(raw_arg) if first_verb == "type" else _unquote(raw_arg)
+        if first_verb == "type" and "\n" in line:
+            line = "type " + json.dumps(text, ensure_ascii=False)
         if text:
             if first_verb in ("say", "reply", "answer", "popup", "speak"):
                 norm_verb = "say"
@@ -402,10 +443,57 @@ def _dsml_block_to_line(verb: str, inner: str) -> str | None:
     return None
 
 
-class LineActionParser:
+class ActionLines:
+    """Frame commands before interpreting action, stage or candidate syntax.
+
+    A physical newline inside quoted type data is not a command boundary.
+    An unfinished quote at EOF or an ambiguous close drops the remaining turn.
+    """
+
     def __init__(self) -> None:
         self._buf = ""
+        self._pending = ""
+        self.rejected = False
+
+    def _line(self, line: str) -> str | None:
+        if self.rejected:
+            return None
+        line = self._pending + line.removesuffix("\r")
+        parts = _clean_line(line).split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "type":
+            state = _type_quote(parts[1])
+            if state == "open":
+                self._pending = line + "\n"
+                return None
+            if state == "invalid":
+                self.rejected = True
+                return None
+            if self._pending:
+                line = "type " + json.dumps(_type_text(parts[1]), ensure_ascii=False)
+        self._pending = ""
+        return line
+
+    def feed(self, chunk: str) -> list[str]:
+        lines = (self._buf + chunk).split("\n")
+        self._buf = lines.pop()
+        return [complete for line in lines if (complete := self._line(line)) is not None]
+
+    def flush(self) -> list[str]:
+        tail = self._line(self._buf) if self._buf else None
+        if self._pending:
+            self.rejected = True
+        self._buf = self._pending = ""
+        return [] if tail is None else [tail]
+
+
+class LineActionParser:
+    def __init__(self) -> None:
+        self._lines = ActionLines()
         self._dsml_buf = ""
+
+    @property
+    def invalid_type(self) -> bool:
+        return self._lines.rejected
 
     def _consume_line(self, line: str) -> list[ActionCommand]:
         s = line.strip()
@@ -429,18 +517,12 @@ class LineActionParser:
         return [cmd] if cmd is not None else []
 
     def feed(self, chunk: str) -> list[ActionCommand]:
-        self._buf += chunk
-        out: list[ActionCommand] = []
-        while "\n" in self._buf:
-            line, self._buf = self._buf.split("\n", 1)
-            out.extend(self._consume_line(line))
-        return out
+        return [cmd for line in self._lines.feed(chunk) for cmd in self._consume_line(line)]
 
     def flush(self) -> list[ActionCommand]:
         out: list[ActionCommand] = []
-        if self._buf.strip():
-            out.extend(self._consume_line(self._buf))
-            self._buf = ""
+        for line in self._lines.flush():
+            out.extend(self._consume_line(line))
         if self._dsml_buf.strip():
             for m in _DSML_BLOCK_INVOKE_RE.finditer(self._dsml_buf):
                 synthesized = _dsml_block_to_line(m.group(1), m.group(2))

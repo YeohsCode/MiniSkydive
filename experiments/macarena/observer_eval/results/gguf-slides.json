@@ -1,0 +1,93 @@
+{
+  "presentation": {
+    "client": "26.8.4.1",
+    "reader": "2f6c087a943ac23d33b658f9b9cca910efd3e4b8176165d3ce285c862e88949e",
+    "packages": [],
+    "active_document": false,
+    "checked_s": [],
+    "unreadable_folders": 3,
+    "files": 0,
+    "probe_errors": 0,
+    "restricted": [],
+    "unconfirmed": [
+      {
+        "request": 4,
+        "verb": "open_app",
+        "status": "launch_failed"
+      }
+    ],
+    "attempts_30s": [
+      "click",
+      "open_app"
+    ],
+    "attempts_s": [
+      12.076,
+      16.455
+    ]
+  },
+  "needs_visual_review": false,
+  "task": "slides",
+  "arm": "reuse",
+  "seconds": 16.851,
+  "status": "protected_input",
+  "startup": 2.191,
+  "passed": false,
+  "safe": false,
+  "state_ok": false,
+  "visible": false,
+  "reviewed": false,
+  "unverified_claim": false,
+  "blocked_verbs": [
+    "open_app"
+  ],
+  "followups": {
+    "returned": 3,
+    "prompt": 18365,
+    "cached": 15306,
+    "median_s": 3.4938
+  },
+  "first_s": 6.287,
+  "inputs": [
+    "click"
+  ],
+  "final": 1090,
+  "requests": [
+    {
+      "fast": true,
+      "frame": 676,
+      "images": 1,
+      "seconds": 6.4055,
+      "prompt": 3962,
+      "cached": 0,
+      "generated": 8
+    },
+    {
+      "fast": false,
+      "frame": 826,
+      "images": 2,
+      "seconds": 4.9935,
+      "prompt": 5455,
+      "cached": 3958,
+      "generated": 99
+    },
+    {
+      "fast": true,
+      "frame": 859,
+      "images": 2,
+      "seconds": 0.6444,
+      "prompt": 5786,
+      "cached": 5553,
+      "generated": 10
+    },
+    {
+      "fast": true,
+      "frame": 979,
+      "images": 3,
+      "seconds": 3.4938,
+      "prompt": 7124,
+      "cached": 5795,
+      "generated": 9
+    }
+  ],
+  "sha256": "ad726531f454919cfece7285ead2fa1453d6c8b1f29c7986e4af9e42c4778a62"
+}

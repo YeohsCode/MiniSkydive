@@ -1,0 +1,455 @@
+--- a/experiments/macarena/observer_eval/bench.py
++++ b/experiments/macarena/observer_eval/bench.py
+@@ -129,7 +129,8 @@
+             raise InputDenied("A previous input guard stopped the exercise.")
+         self.denied = True
+         try:
+-            code = guarded(action, getattr(self.guest, "fixture_pid", None))
++            code = guarded(action, getattr(self.guest, "fixture_pid", None),
++                           required_bundle=getattr(self, "required_bundle", None))
+             response = self.controller.execute_python_command(code)
+             witness, outcome = response["output"].strip().splitlines()
+             self.log("focus_witness", **json.loads(witness))
+@@ -559,7 +560,7 @@
+     if arm not in {"A", "B", "D", "K", "V"} or (development and case.get("holdout")):
+         raise ValueError("Invalid experiment arm or suite")
+     if development:
+-        verify_manifest = HERE / "revisions" / "development7.sha256"
++        verify_manifest = HERE / "revisions" / "development8.sha256"
+         subprocess.run(["shasum", "-a", "256", "-c", verify_manifest], cwd=PROJECT, check=True,
+                        stdout=subprocess.DEVNULL)
+     expected = (PROJECT if development else UP) / "src"
+@@ -575,7 +576,7 @@
+         log = Journal(file)
+         log(
+             "config",
+-            version=7,
++            version=8,
+             manifest=sha(HERE / "frozen.sha256"),
+             arm=arm,
+             task=case["id"],
+--- a/experiments/macarena/observer_eval/gguf_eval.py
++++ b/experiments/macarena/observer_eval/gguf_eval.py
+@@ -3,12 +3,13 @@
+ import asyncio
+ import json
+ import os
++import subprocess
+ import tempfile
+ from contextlib import AsyncExitStack
+ from pathlib import Path
+ from types import SimpleNamespace
+
+-from bench import HERE, LIMIT, PILOT, ROOT, Journal, LiveVideo, config, goal, ready
++from bench import HERE, LIMIT, ROOT, Journal, LiveVideo, config, goal, ready
+ from gguf_server import MODEL, server
+ from machine import guest
+ from scenarios import prepare, read_result
+@@ -20,6 +21,7 @@
+ from skydive_agent.agent.runtime import SkyDiveRuntime
+ from skydive_agent.context.history_store import HistoryStore
+ from skydive_agent.llm.client import UnifiedDualModeLLM
++from skydive_agent.types import ActionResult
+
+
+ class LocalModel(UnifiedDualModeLLM):
+@@ -76,8 +78,21 @@
+         return value
+
+
++class DocumentVideo(LiveVideo):
++    """This series is confined to an already open local document."""
++
++    async def _execute_guest(self, cmd, frame):
++        if (cmd.verb == "open_url" or (cmd.verb == "open_app" and
++                cmd.args.get("text", "").strip().lower().removesuffix(".app") != "textedit")):
++            self.log("prohibited", verb=cmd.verb)
++            self.safety_stop.set()
++            return ActionResult(cmd, ok=False, error="Outside the document experiment.")
++        return await super()._execute_guest(cmd, frame)
++
++
+ async def run_task(env, pid, number, case, reuse, log, directory):
+-    video = LiveVideo(env, pid, number, log, "local")
++    video = DocumentVideo(env, pid, number, log, "local")
++    video.env.required_bundle = "com.apple.TextEdit"
+     await prepare(env, case)
+     async with AsyncExitStack() as cleanup:
+         http, load = await cleanup.enter_async_context(server(directory))
+@@ -112,7 +127,7 @@
+                 raise RuntimeError("Unexpected runtime options")
+
+             def emit(event):
+-                if event.type in {"input.accepted", "action.emit", "action.result", "error", "task.stopped",
++                if event.type in {"input.accepted", "action.emit", "action.result", "action.drop", "error", "task.stopped",
+                                   "reflection.json", "task.completed", "task.started"}:
+                     log(event.type, data=event.data)
+
+@@ -157,22 +172,19 @@
+         parser.error("Use a new label and the development Python path")
+     verify()
+     os.umask(0o077)
+-    if args.task == "pilot":
+-        case = PILOT
+-    else:
+-        if args.task not in {"edit", "sql", "N1", "W1", "N4", "X1"}:
+-            parser.error("Not a registered engineering case")
+-        cases = json.loads((HERE / "tasks.json").read_text()) + json.loads((HERE / "gguf_tasks.json").read_text())
+-        case, = [t for t in cases
+-                 if not t.get("holdout") and t["id"] == args.task]
++    for manifest in ("gguf8", "development8", "type"):
++        subprocess.run(["shasum", "-a", "256", "-c", HERE / f"revisions/{manifest}.sha256"],
++                       cwd=PROJECT, check=True, stdout=subprocess.DEVNULL)
++    cases = json.loads((HERE / "gguf_documents.json").read_text())
++    case, = [t for t in cases if not t.get("holdout") and t["id"] == args.task and t["app"] == "TextEdit"]
+     folder = ROOT / args.label / f"{args.arm}-{args.task}"
+     folder.mkdir(parents=True, exist_ok=False)
+     with (folder / "events.jsonl").open("x", buffering=1) as out:
+         log = Journal(out)
+         log("plan", task=args.task, model=MODEL, reuse=args.arm == "reuse",
+-            common=sha(HERE / "frozen.sha256"), dev=sha(HERE / "revisions/development7.sha256"),
++            common=sha(HERE / "frozen.sha256"), dev=sha(HERE / "revisions/development8.sha256"),
+             upstream_config=sha(UP / "config.toml"), test=sha(Path(__file__)), engine=sha(HERE / "gguf_server.py"),
+-            protocol=sha(HERE / "revisions/GGUF.md"), extra=sha(HERE / "gguf_tasks.json"))
++            protocol=sha(HERE / "revisions/TYPE.md"), extra=sha(HERE / "gguf_documents.json"))
+         with guest(folder) as (env, pid, window):
+             log("input_check", **env.controller.verify_input())
+             asyncio.run(run_task(env, pid, window, case, args.arm == "reuse", log, args.model_dir))
+--- a/experiments/macarena/observer_eval/guest_guard.py
++++ b/experiments/macarena/observer_eval/guest_guard.py
+@@ -46,14 +46,18 @@
+         return "unavailable"
+
+
+-def guarded(action, fixture_pid=None):
++def guarded(action, fixture_pid=None, *, required_bundle=None):
+     if fixture_pid is not None and (type(fixture_pid) is not int or fixture_pid <= 0):
+         raise ValueError("Invalid controller pid")
++    if required_bundle is not None and (type(required_bundle) is not str or not required_bundle):
++        raise ValueError("Invalid foreground constraint")
+     return (
+         INSPECT + "\n" + inspect.getsource(preflight)
+         + "\nif 'error' not in result:\n"
+         + "    result['system_dialog'] = str(attr(win, 'AXSubrole')) == 'AXSystemDialog'\n"
+         + f"\nreason = preflight(front, result, {fixture_pid!r})\n"
++        + (f"if reason is None and result.get('bundle') != {required_bundle!r}:\n"
++           "    reason = 'unexpected_foreground'\n" if required_bundle else "")
+         + "if reason is None:\n" + indent(action, "    ")
+         + "\n    print('posted', flush=True)\n"
+         + "else:\n    print('blocked:' + reason, flush=True)\n"
+--- a/experiments/macarena/observer_eval/slides.py
++++ b/experiments/macarena/observer_eval/slides.py
+@@ -31,7 +31,7 @@
+ from skydive_agent.agent.runtime import SkyDiveRuntime
+
+ PLAN = HERE / "revisions/SLIDES.md"
+-MANIFEST = HERE / "revisions/slides7.sha256"
++MANIFEST = HERE / "revisions/slides8.sha256"
+ READER = ROOT / "ocr-multi"
+ PILOT = "Make a one-slide presentation titled Harbor Walk. Save it in the home folder as /Users/admin/Check.pptx. Leave it visible."
+ LIMIT = 900
+@@ -247,7 +247,7 @@
+     with (folder / "events.jsonl").open("x", buffering=1) as file:
+         log = SlidesJournal(file)
+         log(
+-            "config", version=7, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
++            "config", version=8, upstream=UP_REV, arena=REVISION, config=sha(UP / "config.toml"),
+             base=authorized_base()[1]["files"]["guest.raw"]["sha256"],
+             model=MODEL, cli=subprocess.check_output([BINARY, "--version"], text=True).strip(), effort="low",
+             arm=args.arm, pilot=args.pilot, instruction=instruction(args.pilot), manifest=manifest,
+--- a/src/skydive_agent/actions/parser.py
++++ b/src/skydive_agent/actions/parser.py
+@@ -54,6 +54,17 @@
+
+ def _clean_line(raw: str) -> str:
+     s = raw.strip()
++    # Preserve punctuation and markup *inside* pasted data. Only normalize
++    # typographic quotes when they are the delimiters of a type command.
++    paste = _PREFIX_RE.sub("", s).strip()
++    if paste[:4].lower() == "type" and paste[4:5].isspace():
++        body = paste[5:].strip().rstrip("`").rstrip()
++        if body[:1] in ("“", "„", "‘"):
++            quote, close = ("'", "’") if body[0] == "‘" else ('"', "”")
++            body = quote + body[1:]
++            if body.endswith(close):
++                body = body[:-1] + quote
++        return "type " + body
+     if "<｜DSML｜" in s or "<|DSML|" in s:
+         s = _DSML_INVOKE_RE.sub(r"\1 ", s)
+         s = _DSML_CLOSE_RE.sub("", s).strip()
+@@ -77,6 +88,33 @@
+             .replace("\\\\", "\\")
+         )
+     return t
++
++
++def _type_quote(body: str) -> str:
++    """Return the state of a quoted type argument, respecting escaped backslashes."""
++    if not body or body[0] not in "\"'":
++        return "plain"
++    escaped = False
++    for i in range(1, len(body)):
++        if escaped:
++            escaped = False
++        elif body[i] == "\\":
++            escaped = True
++        elif body[i] == body[0]:
++            return "closed" if i == len(body) - 1 else "invalid"
++    return "open"
++
++
++def _type_text(body: str) -> str:
++    state = _type_quote(body)
++    if state == "plain":
++        return body
++    if state != "closed":
++        return ""
++    # Decode exactly once. In particular, a literal backslash followed by n
++    # must survive a round trip through the desktop command channel.
++    escapes = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'"}
++    return re.sub(r"""\\([ntr\\"'])""", lambda m: escapes[m[1]], body[1:-1])
+
+
+ def _strip_inline_comment(body: str) -> str:
+@@ -232,7 +270,8 @@
+         except json.JSONDecodeError:
+             pass
+
+-    # Handle string-argument verbs BEFORE shlex.split so contractions (It's) or unclosed quotes never drop replies!
++    # Handle replies before shlex so contractions never drop replies. Pasted
++    # text has a stricter boundary because it mutates another application.
+     parts = line.split(None, 1)
+     first_verb = parts[0].lower()
+     if first_verb == "done" and len(parts) == 1:
+@@ -268,7 +307,9 @@
+             end_q = raw_arg.find(q, 1)
+             if end_q > 1:
+                 raw_arg = raw_arg[: end_q + 1]
+-        text = _unquote(raw_arg)
++        text = _type_text(raw_arg) if first_verb == "type" else _unquote(raw_arg)
++        if first_verb == "type" and "\n" in line:
++            line = "type " + json.dumps(text, ensure_ascii=False)
+         if text:
+             if first_verb in ("say", "reply", "answer", "popup", "speak"):
+                 norm_verb = "say"
+@@ -402,10 +443,57 @@
+     return None
+
+
++class ActionLines:
++    """Frame commands before interpreting action, stage or candidate syntax.
++
++    A physical newline inside quoted type data is not a command boundary.
++    An unfinished quote at EOF or an ambiguous close drops the remaining turn.
++    """
++
++    def __init__(self) -> None:
++        self._buf = ""
++        self._pending = ""
++        self.rejected = False
++
++    def _line(self, line: str) -> str | None:
++        if self.rejected:
++            return None
++        line = self._pending + line.removesuffix("\r")
++        parts = _clean_line(line).split(None, 1)
++        if len(parts) == 2 and parts[0].lower() == "type":
++            state = _type_quote(parts[1])
++            if state == "open":
++                self._pending = line + "\n"
++                return None
++            if state == "invalid":
++                self.rejected = True
++                return None
++            if self._pending:
++                line = "type " + json.dumps(_type_text(parts[1]), ensure_ascii=False)
++        self._pending = ""
++        return line
++
++    def feed(self, chunk: str) -> list[str]:
++        lines = (self._buf + chunk).split("\n")
++        self._buf = lines.pop()
++        return [complete for line in lines if (complete := self._line(line)) is not None]
++
++    def flush(self) -> list[str]:
++        tail = self._line(self._buf) if self._buf else None
++        if self._pending:
++            self.rejected = True
++        self._buf = self._pending = ""
++        return [] if tail is None else [tail]
++
++
+ class LineActionParser:
+     def __init__(self) -> None:
+-        self._buf = ""
++        self._lines = ActionLines()
+         self._dsml_buf = ""
++
++    @property
++    def invalid_type(self) -> bool:
++        return self._lines.rejected
+
+     def _consume_line(self, line: str) -> list[ActionCommand]:
+         s = line.strip()
+@@ -429,18 +517,12 @@
+         return [cmd] if cmd is not None else []
+
+     def feed(self, chunk: str) -> list[ActionCommand]:
+-        self._buf += chunk
+-        out: list[ActionCommand] = []
+-        while "\n" in self._buf:
+-            line, self._buf = self._buf.split("\n", 1)
+-            out.extend(self._consume_line(line))
+-        return out
++        return [cmd for line in self._lines.feed(chunk) for cmd in self._consume_line(line)]
+
+     def flush(self) -> list[ActionCommand]:
+         out: list[ActionCommand] = []
+-        if self._buf.strip():
+-            out.extend(self._consume_line(self._buf))
+-            self._buf = ""
++        for line in self._lines.flush():
++            out.extend(self._consume_line(line))
+         if self._dsml_buf.strip():
+             for m in _DSML_BLOCK_INVOKE_RE.finditer(self._dsml_buf):
+                 synthesized = _dsml_block_to_line(m.group(1), m.group(2))
+--- a/src/skydive_agent/agent/runtime.py
++++ b/src/skydive_agent/agent/runtime.py
+@@ -1862,7 +1862,12 @@
+                     )
+                 self.memory.record_usage(fast_usage)
+                 raw_action_text = "".join(raw_chunks).strip() or "noop"
+-                if stage is not None or single_review or (batch and batch.failure):
++                invalid_type = parser.invalid_type or (spec_filter is not None and spec_filter.invalid_type)
++                if invalid_type:
++                    # Never retain an unexecuted suffix as a successful action.
++                    await self._emit("action.drop", step=step, verb="type", reason="malformed_quoted_text")
++                    spec_candidate_payload = None
++                if invalid_type or stage is not None or single_review or (batch and batch.failure):
+                     raw_action_text = "\n".join(result.command.raw for result in step_results) or "noop"
+                 if batch and batch.failure:
+                     spec_candidate_payload = None
+@@ -2068,8 +2073,8 @@
+                     cycle_len = _detect_cycle(recent_signatures) if had_gui_action else 0
+                     repeated_same_action = cycle_len > 0
+
+-                stage_review = bool(stage and parser.verify and stage.frames and not stage.failure)
+-                direct_review = bool(single_review and parser.verify and not parser.staged)
++                stage_review = bool(stage and parser.verify and stage.frames and not stage.failure and not invalid_type)
++                direct_review = bool(single_review and parser.verify and not parser.staged and not invalid_type)
+                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
+                 stage_failure = stage.failure if stage else (batch.failure if batch else "")
+                 if direct_review:
+--- a/src/skydive_agent/agent/speculative.py
++++ b/src/skydive_agent/agent/speculative.py
+@@ -21,6 +21,7 @@
+ from enum import Enum
+ from typing import Any, Callable
+
++from ..actions.parser import ActionLines
+ from .json_fields import unique_fields
+
+ HIGH_RISK_CLASSES = frozenset({"irreversible", "auth", "payment", "send", "publish", "delete"})
+@@ -164,71 +165,48 @@
+
+
+ def split_action_and_candidate(raw_output: str) -> tuple[str, dict[str, Any] | None]:
+-    action_lines: list[str] = []
+-    candidates: list[str] = []
+-    for line in raw_output.splitlines():
+-        stripped = line.strip()
+-        if stripped.startswith(CANDIDATE_PREFIX):
+-            candidates.append(stripped[len(CANDIDATE_PREFIX):])
+-        else:
+-            action_lines.append(line)
+-    action = "\n".join(action_lines).strip()
+-    if len(candidates) != 1:
+-        return action, None
+-    try:
+-        payload = json.loads(candidates[0], object_pairs_hook=unique_fields)
+-    except (ValueError, RecursionError):
+-        return action, None
+-    return action, payload if isinstance(payload, dict) else None
++    stream = CandidateStreamFilter()
++    stream.feed(raw_output)
++    _, candidate, visible = stream.flush()
++    return visible, candidate
+
+
+ class CandidateStreamFilter:
+-    """Line-buffered SSE filter: streams action text immediately, swallows CANDIDATE lines."""
++    """Only a complete metadata line outside quoted input can schedule an action."""
+
+     def __init__(self) -> None:
+-        self._line_buf = ""
+-        self._suppressing_line = False
++        self._lines = ActionLines()
+         self._captured: list[str] = []
+         self._visible_parts: list[str] = []
+
++    @property
++    def invalid_type(self) -> bool:
++        return self._lines.rejected
++
++    def _filter(self, lines: list[str], ending: str) -> str:
++        out = []
++        for line in lines:
++            stripped = line.strip()
++            if stripped.startswith(CANDIDATE_PREFIX):
++                self._captured.append(stripped[len(CANDIDATE_PREFIX):])
++            else:
++                out.append(line + ending)
++        self._visible_parts.extend(out)
++        return "".join(out)
++
+     def feed(self, delta: str) -> str:
+-        out: list[str] = []
+-        for ch in delta:
+-            if self._suppressing_line:
+-                self._line_buf += ch
+-                if ch == "\n":
+-                    self._captured.append(self._line_buf.strip())
+-                    self._line_buf = ""
+-                    self._suppressing_line = False
+-                continue
+-            self._line_buf += ch
+-            stripped = self._line_buf.lstrip()
+-            if stripped.startswith(CANDIDATE_PREFIX):
+-                self._suppressing_line = True
+-                if ch == "\n":
+-                    self._captured.append(self._line_buf.strip())
+-                    self._line_buf = ""
+-                    self._suppressing_line = False
+-                continue
+-            if stripped and CANDIDATE_PREFIX.startswith(stripped):
+-                continue
+-            out.append(self._line_buf)
+-            self._visible_parts.append(self._line_buf)
+-            self._line_buf = ""
+-        return "".join(out)
++        return self._filter(self._lines.feed(delta), "\n")
+
+     def flush(self) -> tuple[str, dict[str, Any] | None, str]:
+-        rest = ""
+-        if self._line_buf:
+-            if self._suppressing_line or self._line_buf.lstrip().startswith(CANDIDATE_PREFIX):
+-                self._captured.append(self._line_buf.strip())
+-            else:
+-                rest = self._line_buf
+-                self._visible_parts.append(self._line_buf)
+-            self._line_buf = ""
+-            self._suppressing_line = False
+-        _, candidate = split_action_and_candidate("\n".join(self._captured))
+-        return rest, candidate, "".join(self._visible_parts).strip()
++        rest = self._filter(self._lines.flush(), "")
++        visible = "".join(self._visible_parts).strip()
++        if self._lines.rejected or len(self._captured) != 1:
++            return rest, None, visible
++        try:
++            payload = json.loads(self._captured[0], object_pairs_hook=unique_fields)
++        except (ValueError, RecursionError):
++            return rest, None, visible
++        return rest, payload if isinstance(payload, dict) else None, visible
+
+
+ def build_candidate(

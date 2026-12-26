@@ -2,6 +2,8 @@
 
 [本地 35B 跨请求缓存实测与双工方案](LOCAL35.md)单独比较同一个主模型开启和关闭缓存的效果。没有更改应用默认模型或原版 A/B 分数。
 
+开发版 v8 的[输入边界修复和独立文档协议](revisions/TYPE.md)单独冻结。资料中的 v7 本地实验可在提交 `c672c37` 上复核。
+
 [结论与逐题结果](RESULTS.md) · [三页 PPT 的效果和耗时](SLIDES.md) · [开工计划](PLAN.md) · [冻结题面](tasks.json) · [首次协议](PROTOCOL.md) · [交叉复测](revisions/SECOND.md) · [开发分支单步验收](revisions/REVIEW.md) · [故障复核](revisions/INCIDENTS.md) · [本地 4B 的单独检查](../../MLX_CACHE.md)
 
 针对旧题优化和样例偏向，见[提交记录、敏感性分析与迁移检查](GENERALIZATION.md)。主对照只涉及 A、B，D 单独考察传输。开发分支与上游分开报告。当前开发代码与已计时版本的区别见[第六版说明](revisions/FOURTH.md)、[单窗口工程检查](revisions/WINDOW.md)和[第七版媒体时间检查](revisions/STREAM.md)。
@@ -102,7 +104,7 @@ python3 "$d/replication.py"
 
 严格复跑旧协议需在独立实验副本中恢复以下版本，不应改动正在采集数据的工作区。
 
-1. 当前版本 7 以 `revisions/stream.sha256`、`revisions/development7.sha256` 和 `revisions/slides7.sha256` 核对。按 `check_revisions.py` 在临时副本中只还原清单内的文件。逆向应用 `stream.patch` 得到第六版，用 `fourth.sha256`、`development6.sha256` 和 `slides6.sha256` 核对。开发分支与上游分开验证加载路径。旧版还原只用于离线核对，不要用缺少权限拦截的适配器发输入。
+1. 当前版本 8 核对 `revisions` 下的 `type.sha256`、`development8.sha256`、`slides8.sha256`、`gguf8.sha256` 和 `local-slides.sha256`。按 `check_revisions.py` 在临时副本中只还原清单内的文件。逆向应用 `type.patch` 并切换到 `stream.sha256`，以 `development7.sha256`、`slides7.sha256` 和 `gguf.sha256` 核对第七版。逆向应用 `stream.patch` 得到第六版，用 `fourth.sha256`、`development6.sha256` 和 `slides6.sha256` 核对。开发分支与上游分开验证加载路径。旧版还原只用于离线核对，不要用缺少权限拦截的适配器发输入。
 2. 再逆向应用 `fourth.patch`，选择 `safe.sha256`，得到 K/V 主体使用的版本 5。再逆向应用 `safe.patch`，选择 `third.sha256`，得到第一场 K 与演示题使用的版本 3。这两版的开发源码都用 `development.sha256` 核对。
 3. 逆向应用 `third.patch`，选择 `second.sha256`，得到两次交叉回归使用的版本。检查 L/R 时还需核验 `revisions/local.sha256`。
 4. 逆向应用 `second.patch`，选择 `scoring.sha256`，得到首轮取证勘误后的版本。再逆向应用 `calculator.patch`，选择 `initial.sha256`，得到首轮初始版本。

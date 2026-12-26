@@ -1862,7 +1862,12 @@ class SkyDiveRuntime:
                     )
                 self.memory.record_usage(fast_usage)
                 raw_action_text = "".join(raw_chunks).strip() or "noop"
-                if stage is not None or single_review or (batch and batch.failure):
+                invalid_type = parser.invalid_type or (spec_filter is not None and spec_filter.invalid_type)
+                if invalid_type:
+                    # Never retain an unexecuted suffix as a successful action.
+                    await self._emit("action.drop", step=step, verb="type", reason="malformed_quoted_text")
+                    spec_candidate_payload = None
+                if invalid_type or stage is not None or single_review or (batch and batch.failure):
                     raw_action_text = "\n".join(result.command.raw for result in step_results) or "noop"
                 if batch and batch.failure:
                     spec_candidate_payload = None
@@ -2068,8 +2073,8 @@ class SkyDiveRuntime:
                     cycle_len = _detect_cycle(recent_signatures) if had_gui_action else 0
                     repeated_same_action = cycle_len > 0
 
-                stage_review = bool(stage and parser.verify and stage.frames and not stage.failure)
-                direct_review = bool(single_review and parser.verify and not parser.staged)
+                stage_review = bool(stage and parser.verify and stage.frames and not stage.failure and not invalid_type)
+                direct_review = bool(single_review and parser.verify and not parser.staged and not invalid_type)
                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
                 stage_failure = stage.failure if stage else (batch.failure if batch else "")
                 if direct_review:

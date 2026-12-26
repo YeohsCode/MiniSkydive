@@ -1,0 +1,25 @@
+{
+  "checks": [
+    {
+      "bundle": "com.apple.TextEdit",
+      "first": 108,
+      "away": 147,
+      "rejected": 164,
+      "final": 180,
+      "name": "TextEdit",
+      "elapsed": 0.709
+    },
+    {
+      "bundle": "org.libreoffice.script",
+      "first": 702,
+      "away": 724,
+      "rejected": 741,
+      "final": 777,
+      "name": "LibreOffice",
+      "elapsed": 1.547
+    }
+  ],
+  "sha256": "9ddb19ffab93139fc0ba31a074c7bfeddb6886d4ce22fdeb8d409dfa20eefba3",
+  "code": "c398351e12a8a2b58df20ff568477aef062700b43953db49b148d1f8df3e3168",
+  "base": "da9cc233b9d7d8335579bebf11c7b667f0f65534b8d75cd55f65eaca564a244c"
+}
