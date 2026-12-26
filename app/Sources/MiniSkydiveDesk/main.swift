@@ -150,6 +150,12 @@ func verifyUI(_ url: URL) throws {
         "active": "com.apple.TextEdit", "apps": ["com.apple.TextEdit"], "detail": "等待指令",
     ])
     precondition(desktop.export.isEnabled && !desktop.stop.isEnabled)
+    desktop.visible = true
+    desktop.submitText("a\n\"b\"")
+    precondition(events.last?["op"] as? String == "manual")
+    precondition(events.last?["command"] as? String == "type \"a\\n\\\"b\\\"\"")
+    desktop.undoGuest()
+    precondition(events.last?["command"] as? String == "press cmd+z")
     desktop.hide()
     precondition(!desktop.visible && events.last?["show"] as? Bool == false)
     let view = desktop.base

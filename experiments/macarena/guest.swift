@@ -29,7 +29,14 @@ func configure(_ folder: URL) throws -> VZVirtualMachineConfiguration {
     vm.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment:disk)]
     let graphics = VZMacGraphicsDeviceConfiguration()
     let display = (config["Display"] as! [[String:Any]])[0]
+    #if PRIVATE_DESKTOP
+    // Match the video surface exactly. Double downsampling made small text
+    // illegible, and made the visual and input grids disagree.
+    graphics.displays = [VZMacGraphicsDisplayConfiguration(
+        widthInPixels: 1280, heightInPixels: 800, pixelsPerInch: display["PixelsPerInch"] as! Int)]
+    #else
     graphics.displays = [VZMacGraphicsDisplayConfiguration(widthInPixels:display["WidthPixels"] as! Int, heightInPixels:display["HeightPixels"] as! Int, pixelsPerInch: display["PixelsPerInch"] as! Int)]
+    #endif
     vm.graphicsDevices = [graphics]
     vm.keyboards = [VZMacKeyboardConfiguration()]
     vm.pointingDevices = [VZMacTrackpadConfiguration()]

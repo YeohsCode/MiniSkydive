@@ -52,6 +52,8 @@ def check(weights=False):
         versions.insert(0, ("type", ["type", "development8", "slides8", "gguf8", "local-slides"]))
     if (HISTORY / "desk.sha256").exists():
         versions.insert(0, ("desk", ["desk"]))
+    if (HISTORY / "native_size.sha256").exists():
+        versions.insert(0, ("native_size", ["native_size"]))
     latest = versions[0][1][0]
     if (HERE / "frozen.sha256").read_bytes() != (HISTORY / (latest + ".sha256")).read_bytes():
         raise ValueError(f"Expected {latest} protocol")

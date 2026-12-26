@@ -25,8 +25,8 @@ from stream_decision.web_run import network
 
 HERE = Path(__file__).resolve().parent
 ROOT = PROJECT / "runs/stream-decision/trials"
-MANIFEST = HERE / "workspace.sha256"
-CASES = json.loads((HERE / "workspace_tasks.json").read_text())
+MANIFEST = HERE / "native_size.sha256"
+CASES = json.loads((HERE / "native_size_tasks.json").read_text())
 
 
 def read_frame(view):

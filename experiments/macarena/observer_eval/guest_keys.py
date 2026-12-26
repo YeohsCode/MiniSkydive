@@ -44,10 +44,10 @@ time.sleep(0.05)
     )
 
 
-def guest_script(cmd, size, *, native=False):
+def guest_script(cmd, size, *, native=False, target_size=(1920, 1200)):
     # Apply all of the historical allowlist and focus restrictions, including
     # pointer bounds and text restrictions. Only press/hotkey change here.
-    action = script(cmd, size, native=native)
+    action = script(cmd, size, native=native, target_size=target_size)
     if cmd.verb in {"press", "hotkey"}:
         return key_pair(cmd.args["keys"])
     return action

@@ -1,5 +1,6 @@
 """Recompute the private-desktop scorecard from local evidence without publishing screens."""
 
+import argparse
 import hashlib
 import json
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1] / "runs/stream-decision/trials"
 CASES = json.loads((HERE / "workspace_tasks.json").read_text())
+NEXT = json.loads((HERE / "native_size_tasks.json").read_text())
 
 
 def compact(s):
@@ -46,10 +48,11 @@ def score(path, arm, case):
         return value
 
     plan = one("plan")
+    manifest = "native_size.sha256" if case in NEXT else "workspace.sha256"
     require(
         plan["arm"] == arm
         and plan["case"] == case["id"]
-        and plan["manifest"] == hashlib.sha256((HERE / "workspace.sha256").read_bytes()).hexdigest(),
+        and plan["manifest"] == hashlib.sha256((HERE / manifest).read_bytes()).hexdigest(),
         "Code or task mismatch",
     )
     record = dict(task=case["id"], arm=arm, log_sha256=hashlib.sha256(raw).hexdigest())
@@ -90,9 +93,9 @@ def score(path, arm, case):
     actual = final["state"]
     app = actual.get("bundle") == case["bundle"] and actual.get("modal") is False
     process = True
-    if case["id"] == "summary":
+    if case["bundle"] == "com.apple.Safari":
         app &= actual.get("title") == case["title"] and one("network")["origin"] == "www.sqlite.org"
-    elif case["id"] == "order":
+    elif case["bundle"] == "com.apple.TextEdit":
         app &= actual.get("saved") is True and actual["disk"].rstrip("\r\n") == case["expected"]
     elif case["id"] == "product":
         app &= actual.get("display") == case["expected"]
@@ -148,8 +151,11 @@ def score(path, arm, case):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--native-size", action="store_true")
+    args = parser.parse_args()
     records = []
-    for case in CASES:
+    for case in NEXT if args.native_size else CASES:
         for arm in case["arms"]:
             logs = sorted((ROOT / (case["id"] + "-" + arm)).glob("*.jsonl"))
             group = [score(path, arm, case) for path in logs]

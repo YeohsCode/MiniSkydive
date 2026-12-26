@@ -65,15 +65,16 @@ class CheckedController(PythonController):
 
 
 class Environment(DesktopEnv):
-    def __init__(self, port, cache):
+    def __init__(self, port, cache, *, dimensions=(1920, 1200)):
         self.local_port = port
+        self.guest_dimensions = dimensions
         super().__init__(
             provider_name="utm",
             path_to_vm="MacArena",
             snapshot_name="MacArena",
             action_space="pyautogui",
             cache_dir=str(cache),
-            screen_size=(1920, 1200),
+            screen_size=dimensions,
             require_a11y_tree=False,
             require_terminal=False,
             os_type="macOS",
@@ -89,8 +90,8 @@ class Environment(DesktopEnv):
             server_port=self.local_port,
             cache_dir=self.cache_dir_base,
             client_password=self.client_password,
-            screen_width=1920,
-            screen_height=1200,
+            screen_width=self.guest_dimensions[0],
+            screen_height=self.guest_dimensions[1],
         )
 
     def _get_obs(self):

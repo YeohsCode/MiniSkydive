@@ -21,6 +21,8 @@ final class Desktop: NSObject, NSWindowDelegate {
     let export = NSButton()
     let paste = NSButton()
     let save = NSButton()
+    let insert = NSButton()
+    let undoEdit = NSButton()
     let zone = ReturnZone(frame: NSRect(x: 18, y: 268, width: 168, height: 42))
     var tiles: [AppTile] = []
     var ready = false
@@ -116,17 +118,36 @@ final class Desktop: NSObject, NSWindowDelegate {
             NSRect(x: 99, y: 487, width: 91, height: 38))
         paste.toolTip = "使用独立桌面的剪贴板"
         button(
+            insert, "输入", "keyboard", #selector(typeGuest),
+            NSRect(x: 14, y: 527, width: 87, height: 38))
+        button(
+            undoEdit, "撤销", "arrow.uturn.backward", #selector(undoGuest),
+            NSRect(x: 99, y: 527, width: 91, height: 38))
+        undoEdit.toolTip = "在独立桌面执行一次撤销。可用保存按钮保留还原后的内容。"
+        let commands = NSMenu()
+        commands.autoenablesItems = false
+        for (title, command) in [
+            ("全选", "cmd+a"), ("复制到独立剪贴板", "cmd+c"), ("粘贴", "cmd+v"),
+            ("撤销", "cmd+z"), ("保存", "cmd+s"),
+        ] {
+            let item = commands.addItem(
+                withTitle: title, action: #selector(editorMenu(_:)), keyEquivalent: "")
+            item.representedObject = command
+            item.target = self
+        }
+        surface.menu = commands
+        button(
             export, "导出已保存副本", "square.and.arrow.up", #selector(exportGuest),
-            NSRect(x: 14, y: 528, width: 176, height: 40))
+            NSRect(x: 14, y: 566, width: 176, height: 40))
         label(
-            NSRect(x: 26, y: 604, width: 152, height: 68), "临时桌面\n隐藏后继续工作，退出前请导出文稿。", size: 12, color: muted)
+            NSRect(x: 26, y: 622, width: 152, height: 68), "临时桌面\n隐藏后继续工作，退出前请导出文稿。", size: 12, color: muted)
         surface.receiveURL = { [weak self] in self?.drop($0) ?? false }
         surface.registerForDraggedTypes([.fileURL])
         surface.manual = { [weak self] line, frame in
             guard let self else { return }
             if running { interrupt() } else { sink(["op": "manual", "frame": frame, "command": line]) }
         }
-        surface.toolTip = "任务运行时点画面可打断。空闲时可点击和滚动。"
+        surface.toolTip = "任务运行时点画面可打断。空闲时可点击、滚动，右键可操作文稿。"
         base.addSubview(surface)
         label(
             NSRect(x: 212, y: 584, width: 790, height: 23), "正在准备独立桌面…", size: 13, color: muted,
@@ -153,6 +174,9 @@ final class Desktop: NSObject, NSWindowDelegate {
         submit.title = running ? "改指令" : "开始"
         save.isEnabled = ready && !running && active == appNames.first?.0
         paste.isEnabled = save.isEnabled
+        insert.isEnabled = save.isEnabled
+        undoEdit.isEnabled = save.isEnabled
+        surface.menu?.items.forEach { $0.isEnabled = save.isEnabled }
         if !ready { export.isEnabled = false }
         didUpdate?()
     }
@@ -193,6 +217,37 @@ final class Desktop: NSObject, NSWindowDelegate {
     @objc func exportGuest() { sink(["op": "export"]) }
     @objc func saveGuest() { surface.manual?("press cmd+s", surface.frameID) }
     @objc func pasteGuest() { surface.manual?("press cmd+v", surface.frameID) }
+    @objc func undoGuest() { surface.manual?("press cmd+z", surface.frameID) }
+    @objc func editorMenu(_ sender: NSMenuItem) {
+        guard save.isEnabled, let chord = sender.representedObject as? String else { return }
+        surface.manual?("press " + chord, surface.frameID)
+    }
+    func submitText(_ text: String) {
+        guard insert.isEnabled && visible && !text.isEmpty else { return }
+        guard text.unicodeScalars.count <= 1024, !text.contains("\0"),
+            let bytes = try? JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed]),
+            let json = String(data: bytes, encoding: .utf8)
+        else {
+            status.stringValue = "每次可输入 1 至 1024 个字符"
+            return
+        }
+        surface.manual?("type " + json, surface.frameID)
+    }
+    @objc func typeGuest() {
+        guard insert.isEnabled && visible else { return }
+        let dialog = NSAlert()
+        dialog.messageText = "输入到独立桌面"
+        dialog.informativeText = "文字会通过来宾剪贴板插入文稿的光标位置，或替换选中的文字。"
+        dialog.addButton(withTitle: "输入")
+        dialog.addButton(withTitle: "取消")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 345, height: 30))
+        field.placeholderString = "要输入的文字"
+        dialog.accessoryView = field
+        dialog.window.initialFirstResponder = field
+        dialog.beginSheetModal(for: panel) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.submitText(field.stringValue) }
+        }
+    }
     func add(_ bundle: String) {
         guard ready else { return }
         sink(["op": "add", "bundle": bundle])

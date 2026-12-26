@@ -82,8 +82,8 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
                 device.generation,
             )
         )
-        x = round((geometry["X"] + geometry["Width"] * 0.5) * 1000 / 1919)
-        y = round((geometry["Y"] + geometry["Height"] * 0.5) * 1000 / 1199)
+        x = round((geometry["X"] + geometry["Width"] * 0.5) * 1000 / 1279)
+        y = round((geometry["Y"] + geometry["Height"] * 0.5) * 1000 / 799)
 
         def point(x, y):
             return parse(f"click {x} {y}", {"id": "check", "app": "TextEdit"})
@@ -93,7 +93,7 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
         report["inside_click"] = True
         outside = 5 if geometry["X"] > 20 else 995
         require(
-            outside * 1.919 < geometry["X"] or outside * 1.919 > geometry["X"] + geometry["Width"],
+            outside * 1.279 < geometry["X"] or outside * 1.279 > geometry["X"] + geometry["Width"],
             "No free space for boundary test",
         )
         try:

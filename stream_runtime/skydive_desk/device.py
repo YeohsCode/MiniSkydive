@@ -22,6 +22,7 @@ BROWSER = "com.apple.Safari"
 CALCULATOR = "com.apple.calculator"
 APPS = {EDITOR: "TextEdit", BROWSER: "Safari", CALCULATOR: "Calculator"}
 MAX_TEXT = 32_768
+SIZE = (1280, 800)
 ROOT = "/Users/admin/SkydiveDesk"
 VERIFY = """
 import subprocess, pathlib, sys
@@ -60,7 +61,7 @@ def hidden_surface(pid, number):
     )
 
 
-def action_code(cmd, bundle, allowed_site=None, file=None):
+def action_code(cmd, bundle, allowed_page=None, file=None):
     """Generate code for the clone only. Never pass model text as executable code."""
     if bundle not in APPS:
         raise ValueError("未选择应用")
@@ -70,9 +71,9 @@ def action_code(cmd, bundle, allowed_site=None, file=None):
         dest = urlsplit(url)
         if (
             bundle != BROWSER
-            or not allowed_site
+            or not allowed_page
             or dest.scheme != "https"
-            or dest.netloc != allowed_site
+            or url != allowed_page
             or dest.username is not None
             or dest.query
             or dest.fragment
@@ -81,7 +82,7 @@ def action_code(cmd, bundle, allowed_site=None, file=None):
             raise ValueError("未授权网址")
         action = f"subprocess.run(['open','-b',{BROWSER!r},{url!r}],check=True)"
     elif cmd.verb in {"type", "press", "hotkey", "scroll", "click", "double_click"}:
-        action = guest_script(cmd, (1280, 800), native=True)
+        action = guest_script(cmd, SIZE, native=True, target_size=SIZE)
         if cmd.verb == "type" and bundle != EDITOR:
             raise ValueError("仅可向工作区文稿输入文本")
         if bundle == EDITOR and cmd.verb in ("press", "hotkey", "type"):
@@ -89,8 +90,7 @@ def action_code(cmd, bundle, allowed_site=None, file=None):
         if "x" in cmd.args:
             # The focused app can be frontmost even if the point hits the
             # wallpaper, a second app, a notification or a floating dialog.
-            x = round(cmd.args["x"] * 1919 / 1279)
-            y = round(cmd.args["y"] * 1199 / 799)
+            x, y = int(cmd.args["x"]), int(cmd.args["y"])
             check += f"""
 err,hit=AX.AXUIElementCopyElementAtPosition(AX.AXUIElementCreateSystemWide(),{x},{y},None)
 if err or hit is None: sys.exit(77)
@@ -276,7 +276,7 @@ print(answer)
         if save:
             commands.append("press cmd+s")
         for command in commands:
-            action = guest_script(parse_action_line(command), (1280, 800), native=True)
+            action = guest_script(parse_action_line(command), SIZE, native=True, target_size=SIZE)
             check = (
                 ""
                 if scope != "field" or not command.startswith("type ")

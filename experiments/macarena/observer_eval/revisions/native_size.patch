@@ -1,0 +1,107 @@
+diff --git a/experiments/macarena/actions.py b/experiments/macarena/actions.py
+index 3b9b9f1..0652c61 100644
+--- a/experiments/macarena/actions.py
++++ b/experiments/macarena/actions.py
+@@ -39,7 +39,7 @@ def paste(value):
+     return f"import subprocess,base64; subprocess.run(['/usr/bin/pbcopy'],input=base64.b64decode('{encoded}'),check=True); pyautogui.hotkey('command','v',interval=0.05)"
+
+
+-def script(cmd, size, *, native=False):
++def script(cmd, size, *, native=False, target_size=(1920, 1200)):
+     a = cmd.args
+     verb = cmd.verb
+
+@@ -47,7 +47,7 @@ def script(cmd, size, *, native=False):
+         x, y = int(a["x" + suffix]), int(a["y" + suffix])
+         if not 0 <= x < size[0] or not 0 <= y < size[1]:
+             raise ValueError("Pointer outside guest")
+-        return round(x * 1919 / (size[0] - 1)), round(y * 1199 / (size[1] - 1))
++        return tuple(round(p * (dst - 1) / (src - 1)) for p, src, dst in zip((x, y), size, target_size, strict=True))
+
+     if verb in (
+         "click",
+diff --git a/experiments/macarena/environment.py b/experiments/macarena/environment.py
+index ad2ce2a..b658b1d 100644
+--- a/experiments/macarena/environment.py
++++ b/experiments/macarena/environment.py
+@@ -65,15 +65,16 @@ class CheckedController(PythonController):
+
+
+ class Environment(DesktopEnv):
+-    def __init__(self, port, cache):
++    def __init__(self, port, cache, *, dimensions=(1920, 1200)):
+         self.local_port = port
++        self.guest_dimensions = dimensions
+         super().__init__(
+             provider_name="utm",
+             path_to_vm="MacArena",
+             snapshot_name="MacArena",
+             action_space="pyautogui",
+             cache_dir=str(cache),
+-            screen_size=(1920, 1200),
++            screen_size=dimensions,
+             require_a11y_tree=False,
+             require_terminal=False,
+             os_type="macOS",
+@@ -89,8 +90,8 @@ class Environment(DesktopEnv):
+             server_port=self.local_port,
+             cache_dir=self.cache_dir_base,
+             client_password=self.client_password,
+-            screen_width=1920,
+-            screen_height=1200,
++            screen_width=self.guest_dimensions[0],
++            screen_height=self.guest_dimensions[1],
+         )
+
+     def _get_obs(self):
+diff --git a/experiments/macarena/guest.swift b/experiments/macarena/guest.swift
+index 24b8d6d..b0b828d 100644
+--- a/experiments/macarena/guest.swift
++++ b/experiments/macarena/guest.swift
+@@ -29,7 +29,14 @@ func configure(_ folder: URL) throws -> VZVirtualMachineConfiguration {
+     vm.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment:disk)]
+     let graphics = VZMacGraphicsDeviceConfiguration()
+     let display = (config["Display"] as! [[String:Any]])[0]
++    #if PRIVATE_DESKTOP
++    // Match the video surface exactly. Double downsampling made small text
++    // illegible, and made the visual and input grids disagree.
++    graphics.displays = [VZMacGraphicsDisplayConfiguration(
++        widthInPixels: 1280, heightInPixels: 800, pixelsPerInch: display["PixelsPerInch"] as! Int)]
++    #else
+     graphics.displays = [VZMacGraphicsDisplayConfiguration(widthInPixels:display["WidthPixels"] as! Int, heightInPixels:display["HeightPixels"] as! Int, pixelsPerInch: display["PixelsPerInch"] as! Int)]
++    #endif
+     vm.graphicsDevices = [graphics]
+     vm.keyboards = [VZMacKeyboardConfiguration()]
+     vm.pointingDevices = [VZMacTrackpadConfiguration()]
+diff --git a/experiments/macarena/machine.py b/experiments/macarena/machine.py
+index 4b1423a..6b0fcb0 100644
+--- a/experiments/macarena/machine.py
++++ b/experiments/macarena/machine.py
+@@ -184,7 +184,8 @@ def guest(folder, *, private_desktop=False):
+                     time.sleep(2)
+             else:
+                 raise TimeoutError("No guest service")
+-            if (size["width"], size["height"]) != (1920, 1200):
++            dimensions = (1280, 800) if private_desktop else (1920, 1200)
++            if (size["width"], size["height"]) != dimensions:
+                 raise RuntimeError(f"Unexpected guest display {size}")
+-            env = Environment(local, folder / "cache")
++            env = Environment(local, folder / "cache", dimensions=dimensions)
+             yield env, vm.pid, window
+diff --git a/experiments/macarena/observer_eval/guest_keys.py b/experiments/macarena/observer_eval/guest_keys.py
+index 8ffc76e..7bb0075 100644
+--- a/experiments/macarena/observer_eval/guest_keys.py
++++ b/experiments/macarena/observer_eval/guest_keys.py
+@@ -44,10 +44,10 @@ time.sleep(0.05)
+     )
+
+
+-def guest_script(cmd, size, *, native=False):
++def guest_script(cmd, size, *, native=False, target_size=(1920, 1200)):
+     # Apply all of the historical allowlist and focus restrictions, including
+     # pointer bounds and text restrictions. Only press/hotkey change here.
+-    action = script(cmd, size, native=native)
++    action = script(cmd, size, native=native, target_size=target_size)
+     if cmd.verb in {"press", "hotkey"}:
+         return key_pair(cmd.args["keys"])
+     return action

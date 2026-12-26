@@ -26,6 +26,7 @@ func box(_ rect: NSRect, radius: CGFloat, color: NSColor) {
 
 class Layer: NSView {
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 final class DeskBackground: Layer {

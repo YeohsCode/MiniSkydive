@@ -62,7 +62,7 @@ async def bound_socket(interface, ipv4):
         raise
 
 
-def initialize(system, *, editor=False):
+def initialize(system, *, editor=False, browser=False):
     tool = dict(
         name="desktop_step",
         description="Execute one MiniSkydive action in the displayed macOS guest.",
@@ -86,6 +86,15 @@ def initialize(system, *, editor=False):
         },
     )
     tools = [tool, finish]
+    if browser:
+        tools.insert(
+            0,
+            dict(
+                name="open_page",
+                description="Open exactly the HTTPS URL provided by the user in Safari.",
+                parameters={"type": "object", "properties": {}, "additionalProperties": False},
+            ),
+        )
     if editor:
         tools.insert(
             0,
@@ -147,6 +156,8 @@ def action_of(msg):
             return None
     if not isinstance(args, dict):
         return None
+    if call.get("name") == "open_page" and not args:
+        return "open_page"
     if call.get("name") == "edit_text" and set(args) == {"scope", "text", "save"}:
         if (
             args["scope"] not in ("field", "selection")
@@ -172,7 +183,7 @@ async def send(ws, message):
 
 
 @contextlib.asynccontextmanager
-async def session(system, log, *, approved, interface=None, ipv4=None, editor=False):
+async def session(system, log, *, approved, interface=None, ipv4=None, editor=False, browser=False):
     if not approved or bool(interface) != bool(ipv4):
         raise ValueError("Explicit ModelBest consent required. Supply both route parameters or neither.")
     auth = {"Authorization": "Bearer " + private_key()}
@@ -191,7 +202,7 @@ async def session(system, log, *, approved, interface=None, ipv4=None, editor=Fa
         except InvalidStatus as exc:
             raise RuntimeError(f"ModelBest HTTP {exc.response.status_code}") from None
         try:
-            await send(ws, initialize(system, editor=editor))
+            await send(ws, initialize(system, editor=editor, browser=browser))
             async with asyncio.timeout(40):
                 while True:
                     reply = json.loads(await ws.recv())

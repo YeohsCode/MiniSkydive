@@ -39,7 +39,7 @@ def paste(value):
     return f"import subprocess,base64; subprocess.run(['/usr/bin/pbcopy'],input=base64.b64decode('{encoded}'),check=True); pyautogui.hotkey('command','v',interval=0.05)"
 
 
-def script(cmd, size, *, native=False):
+def script(cmd, size, *, native=False, target_size=(1920, 1200)):
     a = cmd.args
     verb = cmd.verb
 
@@ -47,7 +47,7 @@ def script(cmd, size, *, native=False):
         x, y = int(a["x" + suffix]), int(a["y" + suffix])
         if not 0 <= x < size[0] or not 0 <= y < size[1]:
             raise ValueError("Pointer outside guest")
-        return round(x * 1919 / (size[0] - 1)), round(y * 1199 / (size[1] - 1))
+        return tuple(round(p * (dst - 1) / (src - 1)) for p, src, dst in zip((x, y), size, target_size, strict=True))
 
     if verb in (
         "click",

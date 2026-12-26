@@ -184,7 +184,8 @@ def guest(folder, *, private_desktop=False):
                     time.sleep(2)
             else:
                 raise TimeoutError("No guest service")
-            if (size["width"], size["height"]) != (1920, 1200):
+            dimensions = (1280, 800) if private_desktop else (1920, 1200)
+            if (size["width"], size["height"]) != dimensions:
                 raise RuntimeError(f"Unexpected guest display {size}")
-            env = Environment(local, folder / "cache")
+            env = Environment(local, folder / "cache", dimensions=dimensions)
             yield env, vm.pid, window

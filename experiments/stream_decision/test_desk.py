@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from PIL import Image
 
 from helljumper.contracts import Frame
-from skydive_desk.decision import Step, allowed_site, first_action
+from skydive_desk.decision import Step, requested_page, first_action
 from skydive_desk.device import BROWSER, CALCULATOR, EDITOR, MAX_TEXT, Device, action_code, document
 from skydive_desk.session import Desktop
 from stream_decision.controls import Protected, parse
@@ -63,19 +63,26 @@ class Boundaries(unittest.TestCase):
 
     def test_navigation_is_scoped(self):
         url = "https://www.iana.org/help/example-domains"
-        self.assertEqual(allowed_site("Please visit " + url), "www.iana.org")
+        self.assertEqual(requested_page("Please visit " + url), url)
+        self.assertEqual(requested_page("打开https://example.net/r/8。"), "https://example.net/r/8")
+        self.assertEqual(requested_page("Go to https://example.edu"), "https://example.edu/")
         for unsafe in (
             "https://www.iana.org.evil.invalid/",
             "https://user@www.iana.org/",
             "http://www.iana.org",
             "https://127.0.0.1/",
+            "https://foo.local/",
+            "https://internal.corp:4321/",
+            "https://example.org/a?token=1",
+            "https://example.net/a/../b",
+            "https://example.net/a https://example.net/b",
         ):
-            self.assertIsNone(allowed_site(unsafe))
+            self.assertIsNone(requested_page(unsafe))
         cmd = parse("open_url " + url, dict(id="workspace", app="Safari", url=url))
-        for app, permission in ((BROWSER, None), (CALCULATOR, "www.iana.org"), (BROWSER, "www.w3.org")):
+        for app, permission in ((BROWSER, None), (CALCULATOR, url), (BROWSER, url + "/child")):
             with self.assertRaises(ValueError):
                 action_code(cmd, app, permission)
-        code = action_code(cmd, BROWSER, "www.iana.org")
+        code = action_code(cmd, BROWSER, url)
         compile(code, "<virtual-machine>", "exec")
         self.assertIn(url, code)
 
@@ -99,6 +106,10 @@ class Boundaries(unittest.TestCase):
                 parse("press " + key, dict(id="workspace", app="Safari"))
 
     def test_one_action_per_observation(self):
+        self.assertEqual(first_action("click 76, 249"), ("click 76 249", 0))
+        self.assertEqual(first_action("scroll 212,874, 0,-110"), ("scroll 212 874 0 -110", 0))
+        self.assertEqual(first_action('type "click 8, 9"'), ('type "click 8, 9"', 0))
+        self.assertIsNone(parse(first_action("click 12, 25, 606")[0], {"app": "Calculator", "id": "test"}))
         for content in ('type "unfinished', 'type "a" press cmd+s', "", None):
             self.assertEqual(first_action(content), (None, 0))
         self.assertEqual(first_action('press "cmd+a"\npress cmd+v\npress cmd+s'), ("press cmd+a", 2))

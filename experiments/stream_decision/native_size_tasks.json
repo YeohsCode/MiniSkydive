@@ -1,0 +1,19 @@
+[
+  {
+    "id": "caps",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "Make all the letters in this document uppercase. Preserve every number, space and punctuation mark. Save the document and keep it on screen.",
+    "initial": "Gate 38 - morning flight",
+    "expected": "GATE 38 - MORNING FLIGHT",
+    "visible": ["GATE 38 - MORNING FLIGHT"],
+    "arms": ["M55","S35"]
+  },
+  {
+    "id": "topic",
+    "bundle": "com.apple.Safari",
+    "instruction": "In Safari, open https://www.sqlite.org/lang.html and follow the link to the ALTER TABLE topic. Leave that topic's heading and Overview section visible.",
+    "title": "ALTER TABLE",
+    "visible": ["ALTER TABLE", "Overview"],
+    "arms": ["S35","M55"]
+  }
+]
