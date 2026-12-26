@@ -50,6 +50,34 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 
 本地 **1/3**，双工 **0/3**。各有一次文件和编辑器完全一致但改错内容。只有一个明确地址的网页任务成功，没有共同成功的题，不能计算相对提速或据此推断谁更智能。两侧均看到宽 800 的画面，原始来宾桌面宽 1920，采集经过 1280。小字损失是待测因素。六次事前隔离测试中，每次各 14 个采样点，真实鼠标位置、前台进程和通用剪贴板变更计数均未观察到变化。没有读本机剪贴板内容。
 
+## 把来宾显示与视频源对齐
+
+提交 `21af863` 使用 1280×800 的虚拟显示，消除原本从 1920×1200 到 1280×800 的一次缩放。虚拟设备和点击检查在同一分辨率下工作。原有上游组维持原始分辨率。额外修正无歧义的坐标分隔符，并把固定网址清单换成由用户指令授权的单一地址。它们在[冻结说明](NATIVE_SIZE.md)中列为同时改变的因素。
+
+在真实 TextEdit 中生成六行新的短语和数字，轮换三个宽度的先后顺序。每次从自己的实时流读取，模型看不到底稿。[18 次严格转写](readability-results.jsonl)全部正确。下表为每组中位数。读字用时从订阅实时画面开始，含半秒积累、写入与生成，不含载入模型。没有执行编辑任务。
+
+| 宽度 | 写入视觉 token | 首次写入秒 | 读字秒 |
+|---|---:|---:|---:|
+| 800 | 400 | 1.05 | 2.47 |
+| 960 | 570 | 1.52 | 3.46 |
+| 1280 | 1000 | 2.80 | 6.08 |
+
+保留 800 宽，随后执行[额外两道新题](native_size-results.json)。两条路线各 **0/2**，无共同成功用时。S35 的文稿题 10.17 秒，重复点击，没有编辑。M55 在 21.90 秒停止，错误地修改了单词、数字和标点，没有有效完成确认。网页题要求从索引跟进指定链接，S35 在 17.78 秒结束，进入相邻的 ANALYZE 页面。M55 在 19.84 秒结束，仍然是索引页。转写、点击、理解任务和检查结果需分别看待。
+
+## 三页演示文稿与输入检查
+
+[独立桌面回归](../macarena/observer_eval/SLIDES.md)沿用公开的世界模型题，只能作为回归。两组均未交付合格 PPTX。本地 35B 在 9.94 秒、双工 5.5 在 3.27 秒因输入被拦截而停止。环境准备分别用时 63.82 和 60.71 秒。没有整题完成用时。不可读目录、末帧和回执见[实测摘要](presentation-results.json)。
+
+另开来宾做[点位诊断](presentation_hit_probe.py)。同一屏幕上的可访问性查询可能返回 `-25208`，表示应用未实现对应查询。模板选择界面 80 个采样点中，47 个出现该错误但经 [AppKit 鼠标命中检查](https://developer.apple.com/documentation/appkit/nswindow/windownumber%28at%3Abelowwindowwithwindownumber%3A%29) 属于 Impress。仅在此错误下，允许进一步核对来宾单屏、鼠标目标窗号、可见性、普通图层、进程和前台状态。不能以矩形相交认定归属。
+
+在模板选择和后续两次文稿界面，每个命中分类各取一个位置检查。15 次检查均符合归属，Safari、通知中心和访达均被拒绝。在模板中一个原本不可查询的位置进行了一次真实点击，随后画面更新、前台仍为 Impress。双工组首次点击的位置在新模板界面复现了上述错误。未证明本地组最后一次点击受阻的具体原因。这里的点位只用于诊断，修复后没有改写正式成绩。[诊断数据](desk-results.json)中 targets 的三项依次为实际鼠标目标、可访问性结果和从前到后第一个相交的窗口。
+
+## 工作区的隔离与打断
+
+[真实工作区检查](../../stream_runtime/skydive_desk/check.py)使用随机文稿、一个真实模型任务和另一个正在发送输入的操作序列。来宾指针移动，剪贴板写入、读回、恢复。隔离阶段宿主采样 14 次，整轮首尾另取两次，指针位置、通用剪贴板变更计数与前台进程号均无变化。没有读取宿主剪贴板内容。采样无法排除间隙中的瞬时变化，用户操作也可改变这些计数。
+
+隐藏时来宾继续收到 67 帧回调，预览没有转发。在重新显示后核验导出的副本，文本相符。模型任务打断耗时 0.243 秒，打断后派发 0 次。另一次打断时全选按键已发出，未执行后续粘贴。计入等待后续画面的上界为 0.594 秒。以上为单次结果。还用打包的程序做了隐藏启动、实时预览、加入、移出和退出联调。拖放通过屏外事件处理测试，未操纵用户鼠标做人工拖放。
+
 ## 复核
 
 用仓库根目录运行以下命令。首轮在修正重叠调用之前冻结，必须回到相应版本核对。原始事件、密钥、模型文件和虚拟机均留在本机。这里只提交脱敏摘要及其原始日志哈希。
@@ -62,4 +90,12 @@ python3 experiments/stream_decision/report.py | cmp - experiments/stream_decisio
 git archive dab25f4 | tar -xf - -C "$tmp"
 (cd "$tmp" && shasum -a 256 -c experiments/stream_decision/workspace.sha256)
 python3 experiments/stream_decision/workspace_report.py | cmp - experiments/stream_decision/workspace-results.json
+git archive 21af863 | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/native_size.sha256)
+python3 experiments/stream_decision/workspace_report.py --native-size | cmp - experiments/stream_decision/native_size-results.json
+git archive 7daaa06 | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/presentation.sha256)
+python3 experiments/stream_decision/presentation_report.py | cmp - experiments/stream_decision/presentation-results.json
+w=runs/observer26/stream35
+python3 experiments/stream_decision/desk_report.py "$w/check-desk7.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-results.json
 ```

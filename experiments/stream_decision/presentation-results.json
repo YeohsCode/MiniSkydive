@@ -1,0 +1,113 @@
+[
+  {
+    "arm": "S35",
+    "source_sha256": "8c90cc38f33c50024b35d4a044ae0279eedf15449d4376a2fc9f1e9bf6852893",
+    "version": "26.8.4.1",
+    "prepare_s": 63.821,
+    "startup_s": 2.048,
+    "steps": [
+      {
+        "verb": "click",
+        "at_s": 3.974,
+        "received": true,
+        "point": [
+          807,
+          660
+        ],
+        "video_s": 4.633,
+        "title": "Untitled 1"
+      },
+      {
+        "verb": "click",
+        "at_s": 6.271,
+        "received": true,
+        "point": [
+          767,
+          410
+        ],
+        "video_s": 6.91,
+        "title": "Tip of the Day: 1/224"
+      },
+      {
+        "verb": "click",
+        "at_s": 7.881,
+        "received": true,
+        "point": [
+          848,
+          453
+        ],
+        "video_s": 8.49,
+        "title": "Untitled 1"
+      },
+      {
+        "verb": "click",
+        "at_s": 9.473,
+        "received": false,
+        "point": [
+          567,
+          290
+        ]
+      }
+    ],
+    "status": "error",
+    "stop_s": 9.938,
+    "checked_s": 11.06,
+    "failure": [
+      [
+        "InputDenied"
+      ]
+    ],
+    "title": "Untitled 1",
+    "frame": 876,
+    "frame_sha256": "2efb6a17dec7feff427178fdbc81a4bd43e939663990567cb20cc590264bca6d",
+    "placeholder": true,
+    "listed": 0,
+    "unavailable": [
+      "Desktop",
+      "Documents",
+      "Downloads"
+    ],
+    "packages": 0,
+    "verified_pages": 0,
+    "eligible_for_review": false
+  },
+  {
+    "arm": "M55",
+    "source_sha256": "0b7654e247e9033b7fa56bacfc2fc209b89639e7140b67e81df80bbc5c397cae",
+    "version": "26.8.4.1",
+    "prepare_s": 60.709,
+    "startup_s": 0.526,
+    "steps": [
+      {
+        "verb": "click",
+        "at_s": 1.997,
+        "received": false,
+        "point": [
+          764,
+          322
+        ]
+      }
+    ],
+    "status": "error",
+    "stop_s": 3.266,
+    "checked_s": 4.45,
+    "failure": [
+      [
+        "InputDenied"
+      ]
+    ],
+    "title": "Select a Template",
+    "frame": 728,
+    "frame_sha256": "7c5ff453eb1b179e1294d6de3aca145927831bc706ed36327455947711fe4591",
+    "placeholder": false,
+    "listed": 0,
+    "unavailable": [
+      "Desktop",
+      "Documents",
+      "Downloads"
+    ],
+    "packages": 0,
+    "verified_pages": 0,
+    "eligible_for_review": false
+  }
+]

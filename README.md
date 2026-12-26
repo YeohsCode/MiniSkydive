@@ -8,6 +8,10 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 
 > This README matches the current code on branch `codex/terra-stream-ablation`. Build and run from source.
 
+On a configured Apple Silicon Mac, `./start_app.sh` opens a [private macOS desktop](DESK.md) with its own pointer, focus and pasteboard. Add TextEdit, Safari or Calculator as an independent guest instance. Watch, hide or interrupt from the menu bar. Host windows, sign-ins and unsaved state stay on the host. Export saved text before closing the temporary desktop.
+
+The desktop starts with a local 35B model. `./start_app.sh --desk --modelbest` sends guest video, task text, tool events and silent audio to ModelBest for MiniCPM-o 5.5 to make the decisions. See the [two independent trials](experiments/stream_decision/RESULTS.md). The voice, server and shortcut sections below describe the existing client.
+
 For the macOS single-window experiment, see [setup and data flow](STREAM.md) before running `./start_app.sh --visual-terra --window 123`. This sends the instruction and image history of the selected window to Terra. It starts in read-only mode with the local observer off. Add `--observer efficientstream-mlx` for continuous change detection. The older route without `--visual-terra` can wait for local grounding and is ineligible as an upstream baseline.
 
 The [paired desktop trials](experiments/macarena/observer_eval/RESULTS.md) have yet to establish an end-to-end benefit from the 0.8B observer. No [three-slide trial](experiments/macarena/observer_eval/SLIDES.md) met all criteria. See the [generalization audit](experiments/macarena/observer_eval/GENERALIZATION.md) for limitations of earlier timing results.
@@ -138,7 +142,7 @@ To run fully offline on Apple Silicon Macs (16 GB+ unified memory) without a clo
 
 These figures measure time to first token. End-to-end time includes further turns, actions and verification. Image trimming, a changed prefix or the cache limit can affect reuse. Starting the server alone supplies no live video to `/v1/stream/frame`. See the [long-context measurements](experiments/MLX_CACHE.md) and [controlled upstream desktop comparison](experiments/macarena/observer_eval/README.md).
 
-Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. On this branch, `start_app.sh` delegates to `start_stream.sh` for a separate [window experiment](STREAM.md) using the signed-in CLI.
+Submit server tasks in the [local console](http://127.0.0.1:8790/console). Never commit `.env.local`. The `start_app.sh` launcher opens the [private desktop](DESK.md) by default. Supply `--window` for the [read-only window experiment](STREAM.md).
 
 Grant **Accessibility** and **Screen Recording** to the controlling process in *System Settings → Privacy & Security*. Microphone access is only needed for voice input.
 

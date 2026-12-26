@@ -68,10 +68,32 @@ def pointer_guard(cmd):
         return ""
     x, y = int(cmd.args["x"]), int(cmd.args["y"])
     return f"""
+import Quartz as q
+pid=front.processIdentifier()
+if not AX.AXIsProcessTrusted(): sys.exit(77)
 err,hit=AX.AXUIElementCopyElementAtPosition(AX.AXUIElementCreateSystemWide(),{x},{y},None)
-if err or hit is None: sys.exit(77)
-err,owner=AX.AXUIElementGetPid(hit,None)
-if err or owner!=front.processIdentifier(): sys.exit(77)
+if err==AX.kAXErrorNotImplemented:
+    # Some apps don't expose accessible objects over their drawing canvas.
+    # Test the actual mouse-down destination, including transparent panels.
+    agent=AppKit.NSApplication.sharedApplication()
+    agent.setActivationPolicy_(AppKit.NSApplicationActivationPolicyProhibited)
+    if agent.activationPolicy()!=AppKit.NSApplicationActivationPolicyProhibited: sys.exit(77)
+    screens=AppKit.NSScreen.screens()
+    if len(screens)!=1 or tuple(screens[0].frame().size)!={SIZE!r}: sys.exit(77)
+    target=AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_(({x}+.5,{SIZE[1]}-{y}-.5),0)
+    if not target or target<=0: sys.exit(77)
+    windows=q.CGWindowListCopyWindowInfo(q.kCGWindowListOptionIncludingWindow,target)
+    if not windows or len(windows)!=1: sys.exit(77)
+    w=windows[0]
+    if (w.get('kCGWindowNumber')!=target or not w.get('kCGWindowIsOnscreen')
+            or w.get('kCGWindowOwnerPID')!=pid or w.get('kCGWindowLayer')!=0): sys.exit(77)
+elif err or hit is None:
+    sys.exit(77)
+else:
+    err,owner=AX.AXUIElementGetPid(hit,None)
+    if err or owner!=pid: sys.exit(77)
+active=AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+if active is None or active.processIdentifier()!=pid or not active.isActive(): sys.exit(77)
 """
 
 

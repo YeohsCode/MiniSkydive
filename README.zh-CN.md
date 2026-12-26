@@ -8,6 +8,10 @@
 
 > 当前文档与分支 `codex/terra-stream-ablation` 的真实代码保持一致，请从源码构建运行。
 
+本分支运行 `./start_app.sh` 打开[独立桌面](DESK.md)。已配置的 Apple Silicon Mac 也可双击 `app/build/MiniSkydiveDesk.app`。拖入受支持的应用可打开独立实例，来宾拥有自己的鼠标、焦点和剪贴板。菜单栏可查看、隐藏或打断任务。原窗口、登录态和未保存内容留在本机。当前支持文本编辑、Safari 与计算器，文稿请在退出前导出。
+
+桌面默认使用本地 35B。`./start_app.sh --desk --modelbest` 将来宾画面、指令、工具事件和静音音轨发给 ModelBest，由 MiniCPM-o 5.5 承担决策。两条路线的[实测与限制](experiments/stream_decision/RESULTS.md)分开报告。下面的语音、服务端和快捷键说明适用于原有客户端。
+
 在 macOS 单窗口里测试 MiniSkydive 视觉主循环可用 `./start_app.sh --visual-terra --window 123`。请先阅读[启动和数据范围](STREAM.md)。该选项会把任务与所选窗口的图像历史交给 Terra，默认只读、无本地观察器。加 `--observer efficientstream-mlx` 只增加连续变化观察。没有 `--visual-terra` 的旧入口仍可能等待本地定位，不能作为原版对照。
 
 [同题实测](experiments/macarena/observer_eval/RESULTS.md)未验证 0.8B 带来整题增益。[三页 PPT](experiments/macarena/observer_eval/SLIDES.md)没有合规完成样本。[过拟合检查](experiments/macarena/observer_eval/GENERALIZATION.md)说明历史结果的适用范围。
@@ -138,7 +142,7 @@ cp -n .env.example .env.local
 
 上述数字只计首字。真实任务还包括多轮取图、执行与验收。图片裁剪、前缀变更或超过复用上限都会影响延迟。单独启动服务不会向 `/v1/stream/frame` 持续送帧。参见[长上下文实测](experiments/MLX_CACHE.md)与[原版单变量桌面对照](experiments/macarena/observer_eval/README.md)。
 
-打开 [本地控制台](http://127.0.0.1:8790/console) 提交任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 转发到 `start_stream.sh`，属于独立的[本地流式实验](STREAM.md)，不是上述 API Key 入口。
+打开[本地控制台](http://127.0.0.1:8790/console)提交服务端任务。请勿提交 `.env.local`。当前分支的 `start_app.sh` 默认打开[独立桌面](DESK.md)，显式指定 `--window` 时转到[单窗口只读预览](STREAM.md)。
 
 在 **系统设置 → 隐私与安全性** 中授予实际控制桌面的进程 **辅助功能** 和 **屏幕录制** 权限。只有使用语音输入才需要麦克风权限。
 

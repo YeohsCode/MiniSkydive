@@ -110,6 +110,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     @objc func toggle() {
         if desk.visible { desk.hide() } else { desk.show() }
     }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !verifying && !shuttingDown && !desk.visible { desk.show() }
+        return true
+    }
     @objc func stop() { desk.interrupt() }
     @objc func endSession() { NSApp.terminate(nil) }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

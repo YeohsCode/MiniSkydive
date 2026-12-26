@@ -54,6 +54,8 @@ def check(weights=False):
         versions.insert(0, ("desk", ["desk"]))
     if (HISTORY / "native_size.sha256").exists():
         versions.insert(0, ("native_size", ["native_size"]))
+    if (HISTORY / "private_input.sha256").exists():
+        versions.insert(0, ("private_input", ["private_input"]))
     latest = versions[0][1][0]
     if (HERE / "frozen.sha256").read_bytes() != (HISTORY / (latest + ".sha256")).read_bytes():
         raise ValueError(f"Expected {latest} protocol")

@@ -1,5 +1,7 @@
 # MiniSkydive 的 macOS 单窗口入口
 
+`./start_app.sh` 现在默认打开[独立桌面](DESK.md)。这里保留指定个人窗口的只读预览。`start_stream.sh` 拒绝 `--execute`，需要实际输入请在独立桌面中打开对应应用。
+
 macOS 14 以上，Apple Silicon，Python 3.12，Swift 6，已登录且可调用 `gpt-6.1-terra` 的 Codex CLI。这个分支使用原生 MiniSkydive 浮窗。上游 DMG、HTTP 接口、API Key、旧的安装脚本均不用于这个分支的流式入口。
 
 ## 从源码启动
@@ -18,7 +20,6 @@ uv pip install -r requirements-stream.lock
 - 在浮窗输入指令。首次启动需要系统屏幕录制权限，实际采集进程是 Python。
 - 开启语音前运行 `./start_app.sh --fetch silero-vad sensevoice-int8`。默认不录音，按住麦克风录音，松开才提交完整语音。首次授权后重新按住；按 Esc 或超过 20 秒会取消本次录音。
 - `--once --instruction '…'` 只跑一题。只读模式可用 `--region X Y W H` 限制窗口区域。坐标采用窗口相对坐标。默认每题最多 8 次主请求，最长 120 秒。
-- `--execute` 允许对指定的前台窗口发送真实 Quartz 输入，要求辅助功能权限。现阶段定位不稳定，建议保留默认只读。已发出的输入无法撤回。后续视频必须确认输入结果。
 - `--record-model-text` 会把模型文字及语音转写写到标准输出，仅在测试页面开启。不要公开含个人信息的日志。
 
 ## 主模型与可选的连续观察
@@ -39,7 +40,7 @@ uv pip install -r requirements-stream.lock
 
 观察器按 4 FPS、500 毫秒一批消费连续窗口视频。有相同来源和像素证据的变化可以提醒主模型，或拦下尚未派发的输入。无需观察器给出坐标。完成要求主模型确认，且审核图像来自最后一次操作之后的视频，有可见变化。这个检查仍可能误判，重要结果需要独立核对。[实测](experiments/macarena/observer_eval/RESULTS.md)没有证明观察器能稳定提速。
 
-`--execute` 限于所选前台窗口中的点击、短文本及少量按键。全遮、窗口变化或无法确认前台时停止或拒绝派发。`--execute --once --one-click` 最多允许一次鼠标点击。矩形遮挡估计可能漏掉系统界面，焦点检查之后仍可能出现弹窗。不要用此模式处理敏感数据、授权、对外发送或不可撤销的操作。
+旧实验代码里的前台输入通道仍供复核，直接运行历史入口可能影响个人窗口。这些旧通道没有独立的指针或剪贴板。
 
 ## 接入位置
 

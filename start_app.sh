@@ -1,6 +1,9 @@
 #!/bin/bash
 # A desktop is independent by default. Existing window previews remain available.
 set -euo pipefail
+if [[ "${SKIP_APP:-0}" == 1 && $# == 0 ]]; then
+    exit 0
+fi
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     exec "$(dirname "$0")/start_desk.sh" --help
 fi

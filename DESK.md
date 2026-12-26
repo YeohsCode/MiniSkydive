@@ -1,0 +1,65 @@
+# 独立桌面
+
+本分支在 Apple Silicon Mac 上把电脑操作交给临时 macOS 虚拟机。它有独立的登录会话、窗口、键盘、指针和剪贴板。打开工作区能看到实时画面，隐藏后任务继续。宿主不接收模型产生的按键、粘贴或点击。桌面和主模型的实测分开报告，见[隔离与任务结果](experiments/stream_decision/RESULTS.md)。
+
+## 使用
+
+在已配置的工作树里双击 `app/build/MiniSkydiveDesk.app` 或运行以下命令。应用依赖这份工作树和本地磁盘，请保留在 `app/build` 里。
+
+```sh
+./start_app.sh
+./start_app.sh --desk --hidden
+```
+
+两条命令任选一条。第二条只在菜单栏显示图标。单击重叠窗口图标切换显示和隐藏，右键可打断或结束桌面。首次准备要启动临时系统，主窗口可以先收起。一次只开一个工作区。
+
+1. 点左侧的文本编辑、Safari 或计算器，也可把访达里的对应 `.app` 拖到画面中。只传应用标识，在独立系统里打开对应实例。把已经加入的图标拖到左侧移出区，会打断当前任务、撤销操作权并隐藏来宾里的应用。重新加入可以继续使用。移出后仍有可能保留来宾中的数据，结束临时桌面时才会清除。
+2. 在指令框输入任务，点击开始。一次只授权当前应用。Safari 可按用户指令里的单个 HTTPS 地址直接打开一页，也可以点页面上的链接。直接打开只接受简单域名和路径，拒绝登录信息、端口、IP、查询参数和片段。此限制只针对直接导航命令，来宾通过 NAT 联网，网页本身的请求和跳转不受这个 URL 解析器过滤。
+3. 点击打断、在任务运行中点击画面、提交新指令或从菜单栏打断。先让旧指令失效，已发往来宾的一次操作可能完成。切换或移出应用前也会先打断。面板隐藏时可以从菜单栏打断，无需先调出预览。
+4. 空闲时在画面内点击、滚动。编辑文稿可用输入、撤销、粘贴或保存。右键画面能全选或复制到来宾剪贴板。没有全局快捷键。预览过期、目标应用不在前台或指向别的进程时会拒绝输入。宿主上的正常复制粘贴只服务于用户自己操作的应用。
+5. 拖入 UTF-8 的 `.txt` 或 `.md` 文件可编辑副本，最多 32 KiB。请在打开文本编辑之前拖入，否则该会话已有空白文稿。每个桌面目前一份。原文件不会被覆盖。先保存，再点「导出已保存副本」，在宿主选择一个新文件名。导出只读这份已保存的副本，输出为纯文本。模型无权操作宿主文件选择器。磁盘和编辑器一致只说明保存状态，仍需核对内容。
+6. 关闭窗口只隐藏，右键菜单里的「结束临时桌面」会要求确认。退出、异常中断或主进程被终止可能丢失未导出的内容。请先导出成果。异常退出也可能留下一次性磁盘或临时目录。
+
+普通 [macOS 空间](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)可以移动窗口，同一会话的[通用剪贴板](https://developer.apple.com/documentation/appkit/nspasteboard/general)由应用共享。这里采用独立系统，不能跨系统搬运正在运行的应用进程、未保存的窗口或登录状态。来宾没有共享个人目录、宿主剪贴板、USB、麦克风或摄像头。预览通过 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/sccontentfilter) 绑定指定来宾窗口，核实 PID、图层和尺寸。渲染层低于壁纸，不接收用户的鼠标事件，不捕获系统组合键。画面或来宾失效时不接管宿主。虚拟机和模型仍共用本机算力和内存。
+
+## 选择模型
+
+默认本地运行。一个任务使用一个 Qwen3.6-35B-A3B 实例和一份持续视频上下文。需要 [GGUF 目录](https://huggingface.co/lmstudio-community/Qwen3.6-35B-A3B-GGUF/tree/main)中的 `Qwen3.6-35B-A3B-Q4_K_M.gguf` 与 `mmproj-Qwen3.6-35B-A3B-BF16.gguf`。检查过的[权重摘要](experiments/macarena/observer_eval/LOCAL35.md)和实测设备见原记录。启动器会查找用户和外接盘上的标准模型目录。找不到唯一匹配时可显式指定。
+
+```sh
+./start_app.sh --desk --model-dir "$VISION_GGUF_HOME"
+```
+
+以下选项会使用可能计费的 [ModelBest MiniCPM-o 5.5 实时接口](https://platform.modelbest.cn/console/docs/api/o5_5)。只在运行任务时发送指令、整张来宾画面、工具状态和静音音轨。即使隐藏面板，正在运行的任务仍继续发送。请勿在这种模式下导入敏感内容或在画面里留下私人资料。没有自动切换后端。
+
+```sh
+./start_app.sh --desk --modelbest
+```
+
+密钥保存在项目根目录 `.env.dev` 的 `MODELBEST_API_KEY` 字段，文件权限 `0600`。该文件不应加入 Git、日志或应用包。仅访问官方 WSS 域名，拒绝重定向。网络确需指定出口时，可显式提供 `--interface` 和 `--ipv4`，两项须同时出现，仅作用于该连接，仍校验官方域名证书。此参数不处理 Safari 的网络问题。
+
+## 从源码准备
+
+实测环境为 Apple Silicon、macOS 15、Python 3.12、Swift 6、Homebrew 的 llama.cpp 12359、pkg-config 和 sshpass。使用[配对环境](experiments/paired/README.md)的 `.local/pairenv` 与[已获授权的 MacArena 底盘](experiments/macarena/README.md)和 `.local/arenaenv`。依赖固定版本的干净 MacArena 和相邻上游工作树，以便复核实验。`ARENA_STORAGE` 指向已配置的 APFS 存储根。没有已核验的底盘时不会尝试安装系统、修改权限或回到个人桌面。系统可能需要用户授予捕获窗口权限。工作区不使用宿主辅助功能来发送操作。
+
+```sh
+./start_app.sh --desk --package
+./start_app.sh --desk --verify
+./start_app.sh --desk --verify-live
+```
+
+打包只构建本地启动应用。第二条构建独立来宾程序与本地推理进程、核验工作树和基础盘，并在屏外检查空面板。第三条实启一个临时系统，不显示宿主窗口，不调用模型，核对实际视频传输、应用加入、移出和退出。启动时若出现 MacArena 的可选代理列表缺失日志，工作区不会使用该代理池。
+
+使用已准备好的本地模型核对输入隔离、文稿和打断。诊断只采样宿主鼠标位置、前台进程号和剪贴板变化计数，只报告变化次数。用户同时工作会让数字变化。
+
+```sh
+d=experiments/macarena/observer_eval
+export PYTHONPATH="$PWD/src:$PWD/stream_runtime:$PWD/experiments:$PWD/experiments/macarena:$PWD/$d"
+export NO_PROXY=localhost,127.0.0.1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+.local/pairenv/bin/python -m unittest discover -s experiments/stream_decision
+.local/pairenv/bin/python -m skydive_desk.check --model-dir "$VISION_GGUF_HOME"
+```
+
+## 范围
+
+新桌面采用独立输入通道。旧单窗口脚本和 `skydive_agent.stream_session` 命令行保留[只读预览](STREAM.md)，拒绝 `--execute`。原版 API、MCP、历史实验和过去构建的应用仍可能操作个人桌面。隔离保证只适用于这里的独立桌面。Impress 在一次性评测环境单独安装，尚未加入可拖入的产品清单。

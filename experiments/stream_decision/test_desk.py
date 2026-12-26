@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import sys
 import threading
 import time
 import unittest
@@ -13,7 +14,16 @@ from PIL import Image
 
 from helljumper.contracts import Frame
 from skydive_desk.decision import Step, requested_page, first_action
-from skydive_desk.device import BROWSER, CALCULATOR, EDITOR, MAX_TEXT, Device, action_code, document
+from skydive_desk.device import (
+    BROWSER,
+    CALCULATOR,
+    EDITOR,
+    MAX_TEXT,
+    Device,
+    action_code,
+    document,
+    pointer_guard,
+)
 from skydive_desk.session import Desktop
 from stream_decision.controls import Protected, parse
 
@@ -39,6 +49,70 @@ def fixture():
 
 
 class Boundaries(unittest.TestCase):
+    def test_hit_test_only_falls_back_on_unimplemented_accessibility(self):
+        # Run the exact guest check against fake frameworks. No events are sent.
+        cmd = parse("click 160 250", {"app": "Safari", "id": "workspace"})
+        script = compile(pointer_guard(cmd), "<guest-check>", "exec")
+        ax, app, quartz, front = Mock(), Mock(), Mock(), Mock()
+        front.processIdentifier.return_value = 33
+        ax.kAXErrorNotImplemented = -25208
+        ax.AXIsProcessTrusted.return_value = True
+        ax.AXUIElementGetPid.return_value = (0, 33)
+        app.NSApplicationActivationPolicyProhibited = 2
+        agent = app.NSApplication.sharedApplication.return_value
+        agent.activationPolicy.return_value = 2
+        screen = Mock()
+        screen.frame.return_value.size = (1280, 800)
+        app.NSScreen.screens.return_value = [screen]
+        window = app.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_
+        window.return_value = 67
+        active = app.NSWorkspace.sharedWorkspace.return_value.frontmostApplication
+        active.return_value = front
+        front.isActive.return_value = True
+        records = quartz.CGWindowListCopyWindowInfo
+        own = dict(kCGWindowOwnerPID=33, kCGWindowIsOnscreen=True, kCGWindowNumber=67, kCGWindowLayer=0)
+        records.return_value = [own]
+
+        def check(error, allowed):
+            ax.AXUIElementCopyElementAtPosition.return_value = (error, None if error else 42)
+            with patch.dict(sys.modules, {"Quartz": quartz}):
+                scope = dict(AX=ax, AppKit=app, sys=sys, front=front)
+                if allowed:
+                    exec(script, scope)
+                else:
+                    with self.assertRaises(SystemExit) as halt:
+                        exec(script, scope)
+                    self.assertEqual(halt.exception.code, 77)
+
+        check(0, True)
+        for invalid in (-25204, -25202, -25211):
+            check(invalid, False)
+        ax.AXUIElementGetPid.return_value = (0, 55)
+        check(0, False)
+        ax.AXIsProcessTrusted.return_value = False
+        check(-25208, False)
+        window.assert_not_called()
+        ax.AXIsProcessTrusted.return_value = True
+        check(-25208, True)
+        # 0..1000 coordinates became (205, 200) in the 1280x800 guest.
+        window.assert_called_once_with((205.5, 599.5), 0)
+        for invalid in (
+            [],
+            [own, own],
+            [dict(own, kCGWindowOwnerPID=77)],
+            [dict(own, kCGWindowIsOnscreen=False)],
+            [dict(own, kCGWindowLayer=2)],
+            [dict(own, kCGWindowNumber=68)],
+        ):
+            records.return_value = invalid
+            check(-25208, False)
+        records.return_value = [own]
+        active.return_value = None
+        check(-25208, False)
+        active.return_value = front
+        window.return_value = 0
+        check(-25208, False)
+
     def test_file_limits(self):
         for contents in (b"", "山 水\n".encode(), b"z" * MAX_TEXT):
             self.assertEqual(document(encode(contents)), encode(contents))

@@ -28,6 +28,14 @@ finally:
     sys.path.pop(0)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS stream entry point")
+def test_direct_stream_entry_rejects_host_execution_before_opening_window():
+    args = stream_session.parse_args(["--client", "unused", "--window", "927", "--execute"])
+    with patch.object(stream_session, "window_by_id") as inspect, pytest.raises(SystemExit, match="--desk"):
+        asyncio.run(stream_session.main(args))
+    inspect.assert_not_called()
+
+
 def view(number=1, color="white", **kw):
     defaults = dict(callback_ns=time.monotonic_ns(), window=927)
     return Frame(number, number * 250, Image.new("RGB", (151, 97), color), **{**defaults, **kw})

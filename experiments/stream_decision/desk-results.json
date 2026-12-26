@@ -1,0 +1,180 @@
+{
+  "desk": {
+    "hidden_callbacks": 67,
+    "hidden_preview_frames": 0,
+    "host": {
+      "focus_changes": 0,
+      "pasteboard_changes": 0,
+      "pointer_changes": 0,
+      "samples": 2
+    },
+    "inflight_actions": [
+      "press"
+    ],
+    "inflight_drain_upper_s": 0.594,
+    "inside_click": true,
+    "interrupt_drain_s": 0.243,
+    "isolation": {
+      "guest": {
+        "moved": true,
+        "own_board": true,
+        "restored": true,
+        "same_board": true
+      },
+      "host": {
+        "focus_changes": 0,
+        "pasteboard_changes": 0,
+        "pointer_changes": 0,
+        "samples": 14
+      }
+    },
+    "outside_click_refused": true,
+    "posted_after_interrupt": 0,
+    "removed": true,
+    "saved_copy_matches": true,
+    "stale_generation_refused": true
+  },
+  "desk_sha256": "d9630cf601ed2dc181069171708e2c7cb0e0f5f2c3151e293f2633c22755174c",
+  "probe": [
+    {
+      "checks": {
+        "Finder / other": false,
+        "Notification Center / other": false,
+        "Safari / other": false,
+        "own / AX -25208": true,
+        "own / own": true
+      },
+      "click_frame": 581,
+      "grid": {
+        "Finder / other": 7,
+        "Notification Center / other": 2,
+        "Safari / other": 9,
+        "own / AX -25208": 47,
+        "own / own": 15
+      },
+      "modal": false,
+      "state": "Select a Template",
+      "targets": {
+        "M55-682": [
+          "own",
+          "AX -25208",
+          "Notification Center"
+        ],
+        "S35-721": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-774": [
+          "own",
+          "AX -25208",
+          "Notification Center"
+        ],
+        "S35-812": [
+          "own",
+          "AX -25208",
+          "Notification Center"
+        ],
+        "S35-849": [
+          "own",
+          "AX -25208",
+          "Notification Center"
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "checks": {
+        "Finder / other": false,
+        "Notification Center / other": false,
+        "Safari / other": false,
+        "own / AX -25208": true,
+        "own / own": true
+      },
+      "grid": {
+        "Finder / other": 8,
+        "Notification Center / other": 2,
+        "Safari / other": 15,
+        "own / AX -25208": 17,
+        "own / own": 38
+      },
+      "modal": false,
+      "state": "Untitled 1",
+      "targets": {
+        "M55-682": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-721": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-774": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-812": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-849": [
+          "own",
+          "own",
+          "Notification Center"
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "checks": {
+        "Finder / other": false,
+        "Notification Center / other": false,
+        "Safari / other": false,
+        "own / AX -25208": true,
+        "own / own": true
+      },
+      "grid": {
+        "Finder / other": 8,
+        "Notification Center / other": 2,
+        "Safari / other": 15,
+        "own / AX -25208": 17,
+        "own / own": 38
+      },
+      "modal": false,
+      "state": "Untitled 1",
+      "targets": {
+        "M55-682": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-721": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-774": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-812": [
+          "own",
+          "own",
+          "Notification Center"
+        ],
+        "S35-849": [
+          "own",
+          "own",
+          "Notification Center"
+        ]
+      },
+      "unchanged": true
+    }
+  ],
+  "probe_sha256": "a1586106d51027f7b698a77639f8e9093a75ff79bcfa008122deda41a120bc1c"
+}

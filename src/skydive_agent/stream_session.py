@@ -595,6 +595,8 @@ class EndTask(Exception):
 
 
 async def main(args, replay=None):
+    if args.execute:
+        raise SystemExit("个人窗口只读。请运行 ./start_app.sh --desk，在独立桌面执行任务。")
     window_by_id(args.window)
     env = {
         k: os.environ[k]
@@ -641,7 +643,7 @@ def parse_args(argv=None):
     mode.add_argument(
         "--execute",
         action="store_true",
-        help="Allow guarded input into the focused selected window",
+        help="Disabled. Run ./start_app.sh --desk for isolated input.",
     )
     mode.add_argument(
         "--plan-only", action="store_true", help="Stop at first plan, before grounding"
@@ -649,7 +651,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--one-click",
         action="store_true",
-        help="Restrict execution to one verified click in this session",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--once", action="store_true", help="Exit after the first task")
     parser.add_argument("--max-calls", type=int, default=8)
