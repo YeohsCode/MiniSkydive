@@ -44,6 +44,7 @@ class Desktop:
         self.job = None
         self.last_shown = None
         self.shown_id = None
+        self.preview_lock = asyncio.Lock()
         self.detail = "正在准备独立桌面…"
 
     def state(self, detail=None):
@@ -72,22 +73,45 @@ class Desktop:
         elif event == "observation_error" and self.job:
             self.job.cancel()
 
+    async def publish(self, *, settle=False):
+        """Send a recent frame before acknowledging a switch or manual edit.
+
+        The normal preview loop may still be encoding the old surface. Serialize
+        both writers so its JPEG cannot replace the new input reference.
+        """
+        async with self.preview_lock:
+            if not self.visible:
+                return
+            view = self.device.current()
+            if settle:
+                self.last_shown = self.shown_id = None
+                # Give short window or selection animations a chance to finish.
+                # Continuously changing views retain the ordinary stale-input check.
+                for _ in range(4):
+                    await asyncio.sleep(0.08)
+                    newer = self.device.current()
+                    stable = newer.pixels is view.pixels or newer.pixels == view.pixels
+                    view = newer
+                    if stable:
+                        break
+            elif self.last_shown is view.pixels or self.last_shown == view.pixels:
+                return
+            data = await asyncio.to_thread(jpeg, view.pixels)
+            if self.visible and self.send("preview", frame=view.frame, image=data):
+                self.last_shown = view.pixels
+                self.shown_id = view.frame
+
     async def preview(self):
         while True:
             if self.visible:
                 try:
-                    view = self.device.current()
+                    await self.publish()
                 except RuntimeError:
                     if self.last_shown is not None:
                         self.last_shown = self.shown_id = None
                         self.send("paused")
                     await asyncio.sleep(0.25)
                     continue
-                if self.last_shown is not view.pixels:
-                    data = await asyncio.to_thread(jpeg, view.pixels)
-                    if self.visible and self.send("preview", frame=view.frame, image=data):
-                        self.last_shown = view.pixels
-                        self.shown_id = view.frame
             else:
                 self.last_shown = None
             await asyncio.sleep(0.12)
@@ -156,6 +180,7 @@ class Desktop:
         if op == "add":
             bundle = msg.get("bundle")
             await d.launch(bundle, msg.get("data"))
+            await self.publish(settle=True)
             self.state("已切到 " + APPS[bundle])
         elif op == "remove":
             await d.remove(msg.get("bundle"))
@@ -193,6 +218,7 @@ class Desktop:
             if not cmd or cmd.verb not in {"click", "double_click", "scroll", "press", "type", "hotkey"}:
                 raise ValueError("此输入暂不支持")
             await d.execute(cmd, view)
+            await self.publish(settle=True)
             self.state("已送到独立桌面")
         else:
             raise ValueError("未知操作")

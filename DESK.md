@@ -28,6 +28,8 @@
 
 ## 选择模型
 
+连续给本地模型派任务时，可执行 `./start_app.sh --desk --keep-warm`。这会在当前桌面保留本地模型权重最多 30 秒，复用期间占用统一内存。首次任务仍需载入。每次结束重置注意力缓存、循环状态和采样器，新任务重新观察。中断或读取失败时丢弃进程。默认不保留权重。该选项不能与 `--modelbest` 同时使用。
+
 默认本地运行。一个任务使用一个 Qwen3.6-35B-A3B 实例和一份持续视频上下文。需要 [GGUF 目录](https://huggingface.co/lmstudio-community/Qwen3.6-35B-A3B-GGUF/tree/main)中的 `Qwen3.6-35B-A3B-Q4_K_M.gguf` 与 `mmproj-Qwen3.6-35B-A3B-BF16.gguf`。检查过的[权重摘要](experiments/macarena/observer_eval/LOCAL35.md)和实测设备见原记录。启动器会查找用户和外接盘上的标准模型目录。找不到唯一匹配时可显式指定。
 
 ```sh

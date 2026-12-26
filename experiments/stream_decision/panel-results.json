@@ -1,0 +1,38 @@
+[
+  {
+    "ok": false,
+    "seconds": 15.982,
+    "host": {
+      "samples": 695,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    },
+    "sha256": "cd7929eb042edf612dffc9ecdf68cb11ff62e57147aca7dd899592247e06d680",
+    "settle": false
+  },
+  {
+    "ok": true,
+    "seconds": 34.421,
+    "host": {
+      "samples": 1514,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    },
+    "sha256": "a6ceae4ae3a7054b56794ae6d7fc2fb4faf774a18f686fd9b92715b39cd2670b",
+    "settle": true
+  },
+  {
+    "ok": true,
+    "seconds": 38.478,
+    "host": {
+      "samples": 1669,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    },
+    "sha256": "e2ddd3449c44ad68a239db647e22e6ca6a975f6eb5af5dd3cddb87f941a1ccf1",
+    "settle": true
+  }
+]

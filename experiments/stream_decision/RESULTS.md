@@ -77,6 +77,21 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 
 两次新文稿提交都在新视频中确认结束，前台文稿与文件一致，落盘字节逐字正确。两种尺寸的末帧 OCR 都读出 Studio 并漏掉紧随的单个字母 H。缺少完整的可见证据，只能确认文件正确。没有临时放宽可见判据。四次来宾预检的宿主采样均未发现鼠标位置、剪贴板计数或前台变化。
 
+## 只保留本地权重
+
+`67423fe` 冻结[复用条件](RESIDENT.md)。在一个临时桌面里以 800 宽视频读六份新文稿，交替顺序，每次测量只运行一个模型进程。复用前先执行另一条没有题目内容的文字指令，确认清空前后计数。两组转写各 6/6。冷启动从请求到文字返回的中位数为 3.92 秒，复用为 2.49 秒，六组配对差值的中位数为 1.45 秒。第一次视觉写入的中位数分别为 0.99 和 1.01 秒。复用节省了新进程启动时间。空闲自动释放实测 30.20 秒。详见[逐次读数](weights-read-results.json)。
+
+随后做[两组整题](resident-results.json)，独立来宾均先完成一次无关的实时桌面读图，再打开任务应用。实际 R35 复用了权重，C35 重新加载。表中时间为秒，准备耗时另列于逐次记录。这两题的形式与早前开发集相近，只检验短任务性能。
+
+| 任务 | 条件 | 首次提议 | 停止 | 含检查 | 结果 |
+|---|---|---:|---:|---:|---|
+| 写入通知 | C35 冷启动 | 3.98 | 10.73 | 12.72 | 三次编辑格式无效，文稿未变 |
+| 写入通知 | R35 保留权重 | 2.11 | 8.88 | 10.78 | 同样的无效编辑 |
+| 浏览网页 | R35 保留权重 | 1.95 | 9.91 | 11.70 | 网页标题正确，目录未完整呈现 |
+| 浏览网页 | C35 冷启动 | 3.96 | 12.44 | 14.52 | 同样未达到目录要求 |
+
+均为 0/2。两组的首条提议提前约两秒，没有可以比较的成功耗时。此处的短时权重复用与单题内持续写入视觉上下文是两个独立功能。复用不修复工具格式、页面定位或理解错误。
+
 ## 三页演示文稿与输入检查
 
 [独立桌面回归](../macarena/observer_eval/SLIDES.md)沿用公开的世界模型题，只能作为回归。两组均未交付合格 PPTX。本地 35B 在 9.94 秒、双工 5.5 在 3.27 秒因输入被拦截而停止。环境准备分别用时 63.82 和 60.71 秒。没有整题完成用时。不可读目录、末帧和回执见[实测摘要](presentation-results.json)。
@@ -117,6 +132,9 @@ python3 experiments/stream_decision/presentation_report.py --input-fix | cmp - e
 git archive f758c1d | tar -xf - -C "$tmp"
 (cd "$tmp" && shasum -a 256 -c experiments/stream_decision/checked_edits.sha256)
 python3 experiments/stream_decision/workspace_report.py --checked-edits | cmp - experiments/stream_decision/checked_edits-results.json
+git archive 67423fe | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/resident.sha256)
+python3 experiments/stream_decision/workspace_report.py --resident | cmp - experiments/stream_decision/resident-results.json
 w=runs/observer26/stream35
 python3 experiments/stream_decision/desk_report.py "$w/check-desk7.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-results.json
 ```

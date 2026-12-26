@@ -5,7 +5,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     let service = Service()
     let arguments = Array(CommandLine.arguments.dropFirst())
     var verifying: Bool { arguments == ["--verify-live"] }
-    var phase = 0
+    let liveCheck = LiveCheck()
     var status: NSStatusItem!
     var menu = NSMenu()
     let interrupt = NSMenuItem(title: "打断当前任务", action: #selector(stop), keyEquivalent: "")
@@ -27,6 +27,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             // Exercise the real pipe and live guest without raising any host window.
             desk.visible = true
             service.send(["op": "visible", "show": true])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
+                self?.service.send(["op": "quit"])
+            }
         } else if !arguments.contains("--hidden") {
             desk.show()
         }
@@ -36,10 +39,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
         guard let event else {
             if verifying {
                 print(
-                    phase == 3
-                        ? "Verified live preview, app selection, removal and teardown"
-                        : "Workspace verification failed")
-                exit(phase == 3 ? 0 : 1)
+                    liveCheck.complete
+                        ? "Verified live preview, app selection, guest copy and paste, saved text, removal and teardown"
+                        : "Workspace verification failed at \(liveCheck.stage)")
+                exit(liveCheck.complete ? 0 : 1)
             } else if shuttingDown {
                 NSApp.reply(toApplicationShouldTerminate: true)
             } else if !service.failed {
@@ -47,28 +50,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        desk.receive(event)
+        // Verification consumes its generated copy in memory, without a host file panel.
+        if !verifying || event["kind"] as? String != "export" { desk.receive(event) }
         if event["kind"] as? String == "error" { service.failed = true }
-        guard verifying else { return }
-        switch phase {
-        case 0 where desk.ready && desk.surface.image != nil:
-            phase = 1
-            guard let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appNames[0].0),
-                desk.drop(editor)
-            else {
-                service.send(["op": "quit"])
-                return
-            }
-        case 1 where desk.active == appNames[0].0:
-            phase = 2
-            desk.zone.remove?(appNames[0].0)
-        case 2 where desk.ready && desk.active.isEmpty && !desk.tiles[0].joined:
-            desk.hide()
-            phase = 3
-            service.send(["op": "quit"])
-        default:
-            if service.failed || desk.status.stringValue.hasPrefix("操作未完成") { service.send(["op": "quit"]) }
-        }
+        if verifying { liveCheck.advance(event, desk) }
     }
 
     func installMenu() {

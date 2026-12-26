@@ -1,0 +1,164 @@
+[
+  {
+    "task": "workshop",
+    "arm": "C35",
+    "log_sha256": "9989cfee1903f922b39bc470d916fa8cfd5272e20737357fcaeeb14c1e6b5aa4",
+    "prepare_s": 25.907,
+    "passed": false,
+    "original_rejected": 0,
+    "disk_unchanged": true,
+    "wrong_write": false,
+    "weights_reused": false,
+    "previous_load_s": 1.801,
+    "status": "repeated",
+    "first_proposal_s": 3.98,
+    "startup_s": 1.853,
+    "stop_s": 10.732,
+    "verified_s": 12.719,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 3.984,
+        "after_s": 4.646
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 6,
+    "merged": 46,
+    "invalid": 3,
+    "vetoes": 0,
+    "discarded": 6,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "workshop",
+    "arm": "R35",
+    "log_sha256": "bb6e005a2089907ed4c843c86cff4fc31b0fb0f9c9b80518b2df5c2aa17ab2c7",
+    "prepare_s": 26.593,
+    "passed": false,
+    "original_rejected": 0,
+    "disk_unchanged": true,
+    "wrong_write": false,
+    "weights_reused": true,
+    "previous_load_s": 1.812,
+    "status": "repeated",
+    "first_proposal_s": 2.109,
+    "startup_s": 0.002,
+    "stop_s": 8.877,
+    "verified_s": 10.781,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 2.114,
+        "after_s": 2.75
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 6,
+    "merged": 48,
+    "invalid": 3,
+    "vetoes": 0,
+    "discarded": 6,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "quirks",
+    "arm": "R35",
+    "log_sha256": "9327070e878349ee2a1b772ae62586aec38e5405367d18c45dd7ed00ca1e8486",
+    "prepare_s": 21.6,
+    "passed": false,
+    "weights_reused": true,
+    "previous_load_s": 1.811,
+    "status": "claimed",
+    "first_proposal_s": 1.95,
+    "startup_s": 0.0,
+    "stop_s": 9.912,
+    "verified_s": 11.696,
+    "actions": [
+      {
+        "verb": "open_url",
+        "sent_s": 1.954,
+        "after_s": 2.378
+      }
+    ],
+    "app": true,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": true,
+    "frames": 6,
+    "merged": 36,
+    "invalid": 1,
+    "vetoes": 0,
+    "discarded": 1,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "quirks",
+    "arm": "C35",
+    "log_sha256": "22586ac6581df587f1051006f9c42cf002e71b46d36460772620da1778f1c7ab",
+    "prepare_s": 24.809,
+    "passed": false,
+    "weights_reused": false,
+    "previous_load_s": 1.902,
+    "status": "claimed",
+    "first_proposal_s": 3.962,
+    "startup_s": 1.972,
+    "stop_s": 12.439,
+    "verified_s": 14.52,
+    "actions": [
+      {
+        "verb": "open_url",
+        "sent_s": 3.966,
+        "after_s": 4.436
+      }
+    ],
+    "app": true,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": true,
+    "frames": 6,
+    "merged": 41,
+    "invalid": 0,
+    "vetoes": 2,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  }
+]

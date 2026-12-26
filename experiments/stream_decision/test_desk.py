@@ -369,6 +369,24 @@ class Interruptions(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(panel.shown_id)
         d.execute.assert_awaited_once()
 
+    async def test_ack_uses_settled_preview_and_skips_identical_repaints(self, _):
+        d = fixture()
+        panel = Desktop(Mock(return_value=True), SimpleNamespace(modelbest=False))
+        panel.device = d
+        panel.visible = True
+        await panel.publish()
+        self.assertEqual(panel.shown_id, 1)
+        d.latest = frame(2)
+        await panel.publish()
+        self.assertEqual(panel.shown_id, 1)
+        d.latest = frame(3, "yellow")
+        loop = asyncio.get_running_loop()
+        loop.call_later(0.02, setattr, d, "latest", frame(4, "orange"))
+        await panel.publish(settle=True)
+        self.assertEqual(panel.shown_id, 4)
+        self.assertEqual(panel.send.call_count, 2)
+        self.assertEqual(panel.last_shown, d.latest.pixels)
+
     async def test_unauthorized_import_and_removal(self, _):
         d = fixture()
         for name, data in ((EDITOR, encode(b"text")), (CALCULATOR, encode(b"hi")), ("new", None)):
