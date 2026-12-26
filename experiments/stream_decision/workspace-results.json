@@ -1,0 +1,234 @@
+[
+  {
+    "task": "order",
+    "arm": "S35",
+    "log_sha256": "3501dfe9846b377feb3d2a5f3674d5ab836eeef5db4ee3e242a8788b8004e8b6",
+    "prepare_s": 22.72,
+    "passed": false,
+    "status": "saved",
+    "first_proposal_s": 7.589,
+    "startup_s": 5.492,
+    "stop_s": 15.749,
+    "verified_s": 18.031,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 7.595,
+        "after_s": 8.364
+      },
+      {
+        "verb": "edit_text",
+        "sent_s": 10.371,
+        "after_s": 12.663
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": true,
+    "claim_without_proof": false,
+    "frames": 6,
+    "merged": 56,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 2,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "order",
+    "arm": "M55",
+    "log_sha256": "d0648c30a30489ca09efd1739dea156465e1154b1c70c69436e180df903b270e",
+    "prepare_s": 20.974,
+    "passed": false,
+    "status": "saved",
+    "first_proposal_s": 6.248,
+    "startup_s": 0.695,
+    "stop_s": 18.58,
+    "verified_s": 20.774,
+    "actions": [
+      {
+        "verb": "edit_text",
+        "sent_s": 6.251,
+        "after_s": 8.26
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": true,
+    "claim_without_proof": false,
+    "frames": 14,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "summary",
+    "arm": "M55",
+    "log_sha256": "d1620dcd934e4d0c62d163ca24a297222a9bee71898a3b7db54c32ab1f9cb576",
+    "prepare_s": 28.717,
+    "passed": false,
+    "status": "error",
+    "first_proposal_s": 3.365,
+    "startup_s": 0.499,
+    "stop_s": 11.198,
+    "verified_s": 12.873,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 3.37,
+        "after_s": 4.074
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 10,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 3,
+    "failure": [
+      [
+        "RuntimeError"
+      ]
+    ],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "summary",
+    "arm": "S35",
+    "log_sha256": "956d0debda20c0932ff190974e26dd445951331b5143977e9fd920c2cf878c9f",
+    "prepare_s": 22.914,
+    "passed": true,
+    "status": "claimed",
+    "first_proposal_s": 5.104,
+    "startup_s": 3.324,
+    "stop_s": 12.138,
+    "verified_s": 14.146,
+    "actions": [
+      {
+        "verb": "open_url",
+        "sent_s": 5.108,
+        "after_s": 5.576
+      }
+    ],
+    "app": true,
+    "visible": true,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 6,
+    "merged": 70,
+    "invalid": 1,
+    "vetoes": 0,
+    "discarded": 1,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "product",
+    "arm": "S35",
+    "log_sha256": "518dacc4dae1367a7895607bedd9b3df773c66ebb9a4a9bdc5f8384f0b9e8d51",
+    "prepare_s": 23.447,
+    "passed": false,
+    "keys": [],
+    "operation_evidence": false,
+    "status": "repeated",
+    "first_proposal_s": 3.719,
+    "startup_s": 1.868,
+    "stop_s": 4.832,
+    "verified_s": 6.687,
+    "actions": [],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 1,
+    "merged": 0,
+    "invalid": 3,
+    "vetoes": 0,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "product",
+    "arm": "M55",
+    "log_sha256": "dd2a28d773c56b680ba4cb20023854c93ac3fc9f2e5b7dd7cc1197b4bec9180b",
+    "prepare_s": 17.593,
+    "passed": false,
+    "keys": [],
+    "operation_evidence": false,
+    "status": "error",
+    "first_proposal_s": 2.145,
+    "startup_s": 0.46,
+    "stop_s": 3.42,
+    "verified_s": 5.291,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 2.148
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": true,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 2,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 1,
+    "failure": [
+      [
+        "InputDenied"
+      ]
+    ],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  }
+]
