@@ -47,13 +47,14 @@ class VideoState:
     an image, trigger screen capture, or reconstruct the prior chat history.
     """
 
-    def __init__(self, model, system, *, mode="full", width=512, hz=4, log=None, reserve=2304):
+    def __init__(self, model, system, *, mode="full", width=512, hz=4, log=None, reserve=2304, grammar=None):
         if mode not in ("full", "delta", "last") or not 1 <= hz <= 24 or not 192 <= width <= 1280:
             raise ValueError("Invalid video settings")
         self.model, self.system, self.mode = model, system, mode
         self.width, self.period = width, 1 / hz
         self.log = log or (lambda *_args, **_kw: None)
         self.reserve = reserve
+        self.grammar = grammar
         self.pending = self.latest = self.applied = self.basis = None
         self.window = None
         self.changed = self.gaps = self.overwritten = self.duplicates = 0
@@ -222,7 +223,8 @@ class VideoState:
                 view = self.latest
             before = self.model.used
             begin = time.monotonic_ns()
-            answer, prompt, output, tail = await self.model.decide(text, limit)
+            kwargs = {"grammar": self.grammar} if self.grammar is not None else {}
+            answer, prompt, output, tail = await self.model.decide(text, limit, **kwargs)
             if prompt.visual or output.visual or tail.visual:
                 raise RuntimeError("Decision path injected an image")
             self.basis = view

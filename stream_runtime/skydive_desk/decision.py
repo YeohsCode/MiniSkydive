@@ -10,7 +10,7 @@ from stream_decision import fc55
 from stream_decision.controls import Controller, LOCAL_SYSTEM, SYSTEM, SYNTAX, BOUNDARY, obsolete
 from stream_decision.engine import literal, local_model
 from stream_decision.stream import VideoState
-from .editing import Edit, SourceMismatch, mutating_input
+from .editing import EDITOR_ACTIONS, Edit, SourceMismatch, mutating_input
 from .device import APPS, BROWSER, EDITOR, CALCULATOR
 
 
@@ -243,8 +243,17 @@ async def drive_host(device, goal, generation, config, system, steps, *, editor=
                 raise ValueError("未配置本地视觉模型，请设置 VISION_GGUF_HOME")
             session = device.weights.session() if device.weights else local_model(config.model_dir)
             async with session as worker:
-                device.log("engine", model="S35", startup=worker.startup, reused=worker.reused)
-                state = VideoState(worker, system, width=800, log=device.log)
+                constrained = editor and getattr(config, "constrain_editor", True)
+                device.log(
+                    "engine",
+                    model="S35",
+                    startup=worker.startup,
+                    reused=worker.reused,
+                    constrained=constrained,
+                )
+                state = VideoState(
+                    worker, system, width=800, log=device.log, grammar=EDITOR_ACTIONS if constrained else None
+                )
                 await state.start()
                 device.check(generation)
                 dispatch = steps(device, state, generation, goal)

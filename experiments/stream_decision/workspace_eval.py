@@ -28,8 +28,8 @@ from stream_decision.web_run import network
 
 HERE = Path(__file__).resolve().parent
 ROOT = PROJECT / "runs/stream-decision/trials"
-MANIFEST = HERE / "resident.sha256"
-CASES = json.loads((HERE / "resident_tasks.json").read_text())
+MANIFEST = HERE / "syntax.sha256"
+CASES = json.loads((HERE / "syntax_tasks.json").read_text())
 
 
 async def previous_task(device, args, log):
@@ -175,7 +175,7 @@ def run_one(args, case):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("task", choices=[t["id"] for t in CASES])
-    p.add_argument("arm", choices=("M55", "S35", "C35", "R35"))
+    p.add_argument("arm", choices=("M55", "S35", "C35", "R35", "G35"))
     p.add_argument("--model-dir", type=Path)
     p.add_argument("--modelbest", action="store_true")
     p.add_argument("--interface")
@@ -183,6 +183,7 @@ if __name__ == "__main__":
     p.add_argument("--web-interface")
     p.add_argument("--web-ipv4")
     args = p.parse_args()
+    args.constrain_editor = args.arm == "G35"
     (case,) = [q for q in CASES if q["id"] == args.task]
     if args.arm not in case["arms"]:
         p.error("Host not in this task's frozen order")

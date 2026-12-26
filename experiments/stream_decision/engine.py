@@ -1,4 +1,5 @@
 """Private multimodal worker. Frame writes and decision reads use distinct messages."""
+
 from __future__ import annotations
 
 import asyncio
@@ -57,11 +58,15 @@ class Worker:
                 if not 0 <= int(n) <= 1024 * 8192:
                     raise ValueError("Invalid message size")
                 text = (await self.proc.stdout.readexactly(int(n))).decode("utf-8")
-                row = Reading(int(used), int(pos), int(added), int(visual), float(seconds), float(first), text)
+                row = Reading(
+                    int(used), int(pos), int(added), int(visual), float(seconds), float(first), text
+                )
                 if header == "reset":
                     if row.used or row.pos:
                         raise RuntimeError("Incomplete reset")
-                elif row.used != self.used + row.added or not self.pos <= row.pos <= row.used <= self.capacity:
+                elif (
+                    row.used != self.used + row.added or not self.pos <= row.pos <= row.used <= self.capacity
+                ):
                     raise RuntimeError("Context position mismatch")
                 self.used, self.pos = row.used, row.pos
                 return row
@@ -81,7 +86,9 @@ class Worker:
     async def reset(self, system):
         async with self.lock:
             await self.call("reset")
-            return await self.append("<|im_start|>system\n" + literal(system) + "<|im_end|>\n<|im_start|>user\n")
+            return await self.append(
+                "<|im_start|>system\n" + literal(system) + "<|im_end|>\n<|im_start|>user\n"
+            )
 
     async def ingest(self, label: str, image: Image.Image):
         if image.mode != "RGB":
@@ -90,11 +97,20 @@ class Worker:
         async with self.lock:
             return await self.call(f"frame {len(data)} {image.width} {image.height}", data + image.tobytes())
 
-    async def decide(self, question, limit=96):
+    async def decide(self, question, limit=96, *, grammar=None):
         # No image argument. The worker samples directly from the resident state.
+        rules = grammar.encode("utf-8") if grammar is not None else b""
+        if grammar is not None and (not 1 <= len(rules) <= 16384 or b"\0" in rules):
+            raise ValueError("Invalid grammar")
         async with self.lock:
-            prompt = await self.append(literal(question) + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
-            result = await self.call(f"generate {limit}")
+            prompt = await self.append(
+                literal(question) + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            )
+            result = (
+                await self.call(f"constrain {limit} {len(rules)}", rules)
+                if rules
+                else await self.call(f"generate {limit}")
+            )
             if result.added >= limit or not result.text.strip():
                 self.closed = True
                 raise RuntimeError("Truncated or empty decision")
@@ -109,8 +125,12 @@ async def local_model(directory: Path, capacity=16384):
         raise FileNotFoundError("Build worker and supply the two local GGUF files")
     started = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
-        *map(str, paths), str(capacity), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, limit=65536,
+        *map(str, paths),
+        str(capacity),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=65536,
     )
     try:
         line = await asyncio.wait_for(proc.stdout.readline(), 150)

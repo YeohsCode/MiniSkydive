@@ -1,0 +1,20 @@
+[
+  {
+    "id": "schedule",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "Make a three-line timetable in the current empty document. Use exactly these entries, one per line, with no bullets or extra blank lines: 08:30 Arrival, 09:15 Registration, 10:20 Breakfast. Save it and leave it visible.",
+    "initial": "",
+    "expected": "08:30 Arrival\n09:15 Registration\n10:20 Breakfast",
+    "visible": ["08:30 Arrival", "09:15 Registration", "10:20 Breakfast"],
+    "arms": ["S35", "G35"]
+  },
+  {
+    "id": "inventory",
+    "bundle": "com.apple.TextEdit",
+    "instruction": "The number of spare lamps in the open note has doubled. Update just the quantity to the new count. Preserve the rest of the line exactly, then save and leave the note open.",
+    "initial": "Spare lamps: 14",
+    "expected": "Spare lamps: 28",
+    "visible": ["Spare lamps: 28"],
+    "arms": ["G35", "S35"]
+  }
+]

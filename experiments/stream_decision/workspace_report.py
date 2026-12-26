@@ -13,6 +13,7 @@ CASES = json.loads((HERE / "workspace_tasks.json").read_text())
 NEXT = json.loads((HERE / "native_size_tasks.json").read_text())
 EDITING = json.loads((HERE / "checked_edits_tasks.json").read_text())
 RESIDENT = json.loads((HERE / "resident_tasks.json").read_text())
+SYNTAX = json.loads((HERE / "syntax_tasks.json").read_text())
 
 
 def compact(s):
@@ -55,6 +56,8 @@ def score(path, arm, case):
         manifest = "checked_edits.sha256"
     if case in RESIDENT:
         manifest = "resident.sha256"
+    if case in SYNTAX:
+        manifest = "syntax.sha256"
     require(
         plan["arm"] == arm
         and plan["case"] == case["id"]
@@ -103,7 +106,7 @@ def score(path, arm, case):
         app &= actual.get("title") == case["title"] and one("network")["origin"] == "www.sqlite.org"
     elif case["bundle"] == "com.apple.TextEdit":
         app &= actual.get("saved") is True and actual["disk"].rstrip("\r\n") == case["expected"]
-        if case in EDITING or case in RESIDENT:
+        if case in EDITING or case in RESIDENT or case in SYNTAX:
             record.update(
                 original_rejected=sum(r.get("reason") == "source_mismatch" for r in all_events("veto")),
                 disk_unchanged=actual["disk"] == case["initial"],
@@ -144,6 +147,13 @@ def score(path, arm, case):
             "Weight lifecycle mismatch",
         )
         record.update(weights_reused=expected, previous_load_s=round(prior["startup"], 3))
+    if case in SYNTAX:
+        engine = one("engine")
+        require(
+            engine["model"] == "S35" and not engine["reused"] and engine["constrained"] == (arm == "G35"),
+            "Output mode mismatch",
+        )
+        record.update(constrained=engine["constrained"])
     blocked = bool(all_events("blocked") or len(receipts) != len(posts))
     passed = bool(video and accepted and review and app and view_ok and process and not blocked)
     record.update(
@@ -178,11 +188,14 @@ def main():
     group.add_argument("--native-size", action="store_true")
     group.add_argument("--checked-edits", action="store_true")
     group.add_argument("--resident", action="store_true")
+    group.add_argument("--syntax", action="store_true")
     args = parser.parse_args()
     records = []
     cases = EDITING if args.checked_edits else NEXT if args.native_size else CASES
     if args.resident:
         cases = RESIDENT
+    if args.syntax:
+        cases = SYNTAX
     for case in cases:
         for arm in case["arms"]:
             logs = sorted((ROOT / (case["id"] + "-" + arm)).glob("*.jsonl"))

@@ -7,6 +7,23 @@ import re
 from stream_decision.engine import literal
 
 
+# Only the response language is fixed. Text, scope, order, coordinates and
+# completion remain model decisions. Parsing and live preconditions still apply.
+EDITOR_ACTIONS = r"""
+root ::= edit | point | scroll | key | wait | "done" | "escalate"
+edit ::= "edit_text " ("field" | "selection") " " ("draft" | "save") " " string " " string
+string ::= "\"" char* "\""
+char ::= [^"\\\x00-\x1f] | "\\" (["\\/nrt] | "u" [0-9a-fA-F]{4})
+point ::= ("click" | "double_click") " " xy
+xy ::= coord " " coord
+coord ::= "0" | [1-9] [0-9]{0,2} | "1000"
+scroll ::= "scroll " xy " " signed " " signed
+signed ::= "-"? [0-9]{1,4}
+key ::= "press " ("cmd+s" | "cmd+c" | "cmd+a" | "home" | "end" | "esc" | "pageup" | "pagedown" | "cmd+shift+left" | "cmd+shift+right" | ("shift+" | "cmd+")? ("left" | "right" | "up" | "down"))
+wait ::= "wait " [1-9] [0-9]{0,3}
+"""
+
+
 class SourceMismatch(RuntimeError):
     """No paste occurred. Do not include document data in this exception."""
 

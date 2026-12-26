@@ -137,6 +137,25 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await worker.call("again")
 
+    async def test_grammar_applies_to_one_decision_without_changing_frame_protocol(self):
+        from unittest.mock import AsyncMock
+        from skydive_desk.editing import EDITOR_ACTIONS
+
+        worker = Worker(None, 16384, 0)
+        worker.call = AsyncMock(return_value=SimpleNamespace(added=1, text="done"))
+        await worker.decide("next", 77, grammar=EDITOR_ACTIONS)
+        self.assertEqual(
+            worker.call.await_args_list[1].args,
+            (f"constrain 77 {len(EDITOR_ACTIONS.encode())}", EDITOR_ACTIONS.encode()),
+        )
+        await worker.decide("unrelated", 22)
+        self.assertEqual(worker.call.await_args_list[4].args, ("generate 22",))
+        worker.call.reset_mock()
+        for grammar in ("", "\0", "x" * 16385):
+            with self.assertRaises(ValueError):
+                await worker.decide("next", grammar=grammar)
+        worker.call.assert_not_awaited()
+
     def test_crop_without_task_knowledge(self):
         before = sample(0).pixels
         after = before.copy()

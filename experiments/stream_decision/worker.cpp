@@ -107,14 +107,29 @@ static int loop(const char *path, const char *projector, int capacity) {
             pos = next;
             used += n;
             count = n;
-        } else if (op == "generate") {
+        } else if (op == "generate" || op == "constrain") {
             int limit;
             if (!have_logits || !(in >> limit) || limit < 1 || limit > 1024 || used + limit > capacity)
                 throw runtime_error("invalid generation");
+            // Bind the grammar to one answer. Never carry sampler progress or
+            // a previous app's tool scope into the next answer.
+            auto chain = own<llama_sampler_free>(llama_sampler_chain_init(llama_sampler_chain_default_params()));
+            llama_sampler *active = sampler.get();
+            if (op == "constrain") {
+                size_t n;
+                if (!(in >> n) || n == 0 || n > 16384) throw runtime_error("invalid grammar size");
+                const std::string rules = read_exact(n);
+                auto grammar = own<llama_sampler_free>(
+                    llama_sampler_init_grammar(vocab, rules.c_str(), "root"));
+                auto greedy = own<llama_sampler_free>(llama_sampler_init_greedy());
+                llama_sampler_chain_add(chain.get(), grammar.release());
+                llama_sampler_chain_add(chain.get(), greedy.release());
+                active = chain.get();
+            }
             have_logits = false;
             std::vector<char> piece(8192);
             for (; count < limit; ++count) {
-                llama_token token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
+                llama_token token = llama_sampler_sample(active, ctx.get(), -1);
                 if (!count) first = seconds(start);
                 if (llama_vocab_is_eog(vocab, token)) break;
                 const int n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, true);
