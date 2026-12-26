@@ -22,6 +22,10 @@
 
 普通 [macOS 空间](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)可以移动窗口，同一会话的[通用剪贴板](https://developer.apple.com/documentation/appkit/nspasteboard/general)由应用共享。这里采用独立系统，不能跨系统搬运正在运行的应用进程、未保存的窗口或登录状态。来宾没有共享个人目录、宿主剪贴板、USB、麦克风或摄像头。预览通过 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/sccontentfilter) 绑定指定来宾窗口，核实 PID、图层和尺寸。渲染层低于壁纸，不接收用户的鼠标事件，不捕获系统组合键。画面或来宾失效时不接管宿主。虚拟机和模型仍共用本机算力和内存。
 
+## 模型怎样编辑文稿
+
+模型从视频读出准备替换的原文，并同时提交原文和新内容。工作区在选中全文和粘贴前都会重新核对。原文不符时不粘贴，不把文件内容返回给模型。模型只能再尝试一次。手动输入和撤销仍由用户控制。原文一致只能证明选中了所描述的文字，无法保证新内容正确。请在导出前核对画面。
+
 ## 选择模型
 
 默认本地运行。一个任务使用一个 Qwen3.6-35B-A3B 实例和一份持续视频上下文。需要 [GGUF 目录](https://huggingface.co/lmstudio-community/Qwen3.6-35B-A3B-GGUF/tree/main)中的 `Qwen3.6-35B-A3B-Q4_K_M.gguf` 与 `mmproj-Qwen3.6-35B-A3B-BF16.gguf`。检查过的[权重摘要](experiments/macarena/observer_eval/LOCAL35.md)和实测设备见原记录。启动器会查找用户和外接盘上的标准模型目录。找不到唯一匹配时可显式指定。

@@ -16,6 +16,7 @@ def summarize(desk, probe):
         "hidden_callbacks",
         "hidden_preview_frames",
         "saved_copy_matches",
+        "misread_refused",
         "removed",
         "interrupt_drain_s",
         "stale_generation_refused",

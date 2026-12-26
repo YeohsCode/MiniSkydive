@@ -1,0 +1,177 @@
+[
+  {
+    "task": "sign",
+    "arm": "S35",
+    "log_sha256": "612cb3cf50227daa38886532921266533b49b208fe176fd7e60da6badef0d4a7",
+    "prepare_s": 22.362,
+    "passed": false,
+    "original_rejected": 1,
+    "disk_unchanged": false,
+    "wrong_write": false,
+    "status": "saved",
+    "first_proposal_s": 4.592,
+    "startup_s": 2.158,
+    "stop_s": 20.478,
+    "verified_s": 22.761,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 4.598,
+        "after_s": 5.464
+      },
+      {
+        "verb": "edit_text",
+        "sent_s": 11.49,
+        "after_s": 13.978
+      },
+      {
+        "verb": "press",
+        "sent_s": 16.341,
+        "after_s": 17.045
+      }
+    ],
+    "app": true,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": true,
+    "frames": 11,
+    "merged": 111,
+    "invalid": 0,
+    "vetoes": 1,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "sign",
+    "arm": "M55",
+    "log_sha256": "d4077d8e16a70b8dbb583f2818f3ffae6c5a299cfe472ab02295c8b04e20b523",
+    "prepare_s": 21.87,
+    "passed": false,
+    "original_rejected": 0,
+    "disk_unchanged": false,
+    "wrong_write": false,
+    "status": "saved",
+    "first_proposal_s": 2.925,
+    "startup_s": 0.469,
+    "stop_s": 12.113,
+    "verified_s": 14.335,
+    "actions": [
+      {
+        "verb": "edit_text",
+        "sent_s": 3.148,
+        "after_s": 5.374
+      },
+      {
+        "verb": "press",
+        "sent_s": 6.874,
+        "after_s": 7.508
+      }
+    ],
+    "app": true,
+    "visible": false,
+    "review": true,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": true,
+    "frames": 11,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 0,
+    "discarded": 1,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "relocation",
+    "arm": "M55",
+    "log_sha256": "899c651cc17cd21cb5cb17a2cfa62690bafeff196e1d6bd48a554b19bb107998",
+    "prepare_s": 24.14,
+    "passed": false,
+    "original_rejected": 1,
+    "disk_unchanged": true,
+    "wrong_write": false,
+    "status": "unconfirmed",
+    "first_proposal_s": 4.944,
+    "startup_s": 0.496,
+    "stop_s": 25.377,
+    "verified_s": 27.61,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 13.842,
+        "after_s": 14.504
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 24,
+    "merged": 0,
+    "invalid": 0,
+    "vetoes": 1,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  },
+  {
+    "task": "relocation",
+    "arm": "S35",
+    "log_sha256": "ea66b9f0946caf07a5c040ed5f0ecf39954b5125c0b78f6ffde953ffac1f5933",
+    "prepare_s": 28.869,
+    "passed": false,
+    "original_rejected": 2,
+    "disk_unchanged": true,
+    "wrong_write": false,
+    "status": "source_mismatch",
+    "first_proposal_s": 3.814,
+    "startup_s": 1.909,
+    "stop_s": 9.274,
+    "verified_s": 11.317,
+    "actions": [
+      {
+        "verb": "click",
+        "sent_s": 3.818,
+        "after_s": 4.47
+      }
+    ],
+    "app": false,
+    "visible": false,
+    "review": false,
+    "blocked": false,
+    "contradicted_claim": false,
+    "claim_without_proof": false,
+    "frames": 4,
+    "merged": 30,
+    "invalid": 0,
+    "vetoes": 2,
+    "discarded": 0,
+    "failure": [],
+    "host_probe": {
+      "samples": 14,
+      "pointer_changes": 0,
+      "pasteboard_changes": 0,
+      "focus_changes": 0
+    }
+  }
+]

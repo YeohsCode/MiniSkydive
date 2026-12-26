@@ -64,6 +64,19 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 
 保留 800 宽，随后执行[额外两道新题](native_size-results.json)。两条路线各 **0/2**，无共同成功用时。S35 的文稿题 10.17 秒，重复点击，没有编辑。M55 在 21.90 秒停止，错误地修改了单词、数字和标点，没有有效完成确认。网页题要求从索引跟进指定链接，S35 在 17.78 秒结束，进入相邻的 ANALYZE 页面。M55 在 19.84 秒结束，仍然是索引页。转写、点击、理解任务和检查结果需分别看待。
 
+## 新文稿与原文保护
+
+`f758c1d` 冻结[原文核对与两道新题](CHECKED_EDITS.md)。[逐次结果](checked_edits-results.json)显示双方各 **0/2**。磁盘写错均为零。一次未写入和一次写对但缺少完整画面证据，均未给分。只有一次实际写入，不宜推断错误率。此次测量没有使用权重常驻。
+
+| 任务 | 主模型 | 来宾准备秒 | 首次派发秒 | 停止秒 | 含检查秒 | 结果 |
+|---|---|---:|---:|---:|---:|---|
+| 空白文稿写两行 | 本地 35B | 22.36 | 4.60 | 20.48 | 22.76 | 拒绝一次原文，后续保存正确 |
+| 空白文稿写两行 | 双工 5.5 | 21.87 | 3.15 | 12.11 | 14.34 | 保存正确 |
+| 只改城市 | 双工 5.5 | 24.14 | 13.84 | 25.38 | 27.61 | 拒绝一次原文，未确认，文件未变 |
+| 只改城市 | 本地 35B | 28.87 | 3.82 | 9.27 | 11.32 | 拒绝两次原文，停止，文件未变 |
+
+两次新文稿提交都在新视频中确认结束，前台文稿与文件一致，落盘字节逐字正确。两种尺寸的末帧 OCR 都读出 Studio 并漏掉紧随的单个字母 H。缺少完整的可见证据，只能确认文件正确。没有临时放宽可见判据。四次来宾预检的宿主采样均未发现鼠标位置、剪贴板计数或前台变化。
+
 ## 三页演示文稿与输入检查
 
 [独立桌面回归](../macarena/observer_eval/SLIDES.md)沿用公开的世界模型题，只能作为回归。两组均未交付合格 PPTX。本地 35B 在 9.94 秒、双工 5.5 在 3.27 秒因输入被拦截而停止。环境准备分别用时 63.82 和 60.71 秒。没有整题完成用时。不可读目录、末帧和回执见[实测摘要](presentation-results.json)。
@@ -71,6 +84,8 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 另开来宾做[点位诊断](presentation_hit_probe.py)。同一屏幕上的可访问性查询可能返回 `-25208`，表示应用未实现对应查询。模板选择界面 80 个采样点中，47 个出现该错误但经 [AppKit 鼠标命中检查](https://developer.apple.com/documentation/appkit/nswindow/windownumber%28at%3Abelowwindowwithwindownumber%3A%29) 属于 Impress。仅在此错误下，允许进一步核对来宾单屏、鼠标目标窗号、可见性、普通图层、进程和前台状态。不能以矩形相交认定归属。
 
 在模板选择和后续两次文稿界面，每个命中分类各取一个位置检查。15 次检查均符合归属，Safari、通知中心和访达均被拒绝。在模板中一个原本不可查询的位置进行了一次真实点击，随后画面更新、前台仍为 Impress。双工组首次点击的位置在新模板界面复现了上述错误。未证明本地组最后一次点击受阻的具体原因。这里的点位只用于诊断，修复后没有改写正式成绩。[诊断数据](desk-results.json)中 targets 的三项依次为实际鼠标目标、可访问性结果和从前到后第一个相交的窗口。
+
+修复后[单独冻结的回归](presentation-input-results.json)仍然各 0/1。本地组 97.18 秒后停在文件权限框前，写入了一页标题和过长的正文。双工组 21.86 秒，两个点击提议未形成有效操作。没有授权系统权限。环境准备和逐步证据见[回归明细](../macarena/observer_eval/SLIDES.md#修复点位归属后的额外回归)。
 
 ## 工作区的隔离与打断
 
@@ -96,6 +111,12 @@ python3 experiments/stream_decision/workspace_report.py --native-size | cmp - ex
 git archive 7daaa06 | tar -xf - -C "$tmp"
 (cd "$tmp" && shasum -a 256 -c experiments/stream_decision/presentation.sha256)
 python3 experiments/stream_decision/presentation_report.py | cmp - experiments/stream_decision/presentation-results.json
+git archive e6b6f89 | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/presentation_input.sha256)
+python3 experiments/stream_decision/presentation_report.py --input-fix | cmp - experiments/stream_decision/presentation-input-results.json
+git archive f758c1d | tar -xf - -C "$tmp"
+(cd "$tmp" && shasum -a 256 -c experiments/stream_decision/checked_edits.sha256)
+python3 experiments/stream_decision/workspace_report.py --checked-edits | cmp - experiments/stream_decision/checked_edits-results.json
 w=runs/observer26/stream35
 python3 experiments/stream_decision/desk_report.py "$w/check-desk7.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-results.json
 ```
