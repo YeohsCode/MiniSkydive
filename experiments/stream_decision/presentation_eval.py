@@ -28,7 +28,7 @@ from stream_decision.isolation import verify_guest
 
 HERE = Path(__file__).resolve().parent
 ROOT = PROJECT / "runs/stream-decision/presentations"
-MANIFEST = HERE / "presentation.sha256"
+MANIFEST = HERE / "presentation_input.sha256"
 NAMES = {"LibreOffice": BUNDLE, "Safari": BROWSER}
 MEDIA = {
     "commons.wikimedia.org",
@@ -231,7 +231,8 @@ def main():
         subprocess.run(
             ["shasum", "-a", "256", "-c", MANIFEST], cwd=PROJECT, check=True, stdout=subprocess.DEVNULL
         )
-    path = ROOT / args.arm
+    # Keep all original attempts. The post-fix regression has its own immutable ledger.
+    path = ROOT.parent / "presentation-input" / args.arm
     path.mkdir(parents=True, exist_ok=True)
     for prior in path.glob("*/events.jsonl"):
         if any(json.loads(s)["event"] == "begin" for s in prior.read_text().splitlines()):

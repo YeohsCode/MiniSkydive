@@ -1,5 +1,6 @@
 """Audit actual Impress attempts from local logs. Never grant a visual pass automatically."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ def require(value, msg):
         raise ValueError(msg)
 
 
-def score(path):
+def score(path, manifest):
     raw = path.read_bytes()
     rows = list(map(json.loads, raw.splitlines()))
 
@@ -27,7 +28,7 @@ def score(path):
 
     plan = one("plan")
     require(
-        plan["manifest"] == hashlib.sha256((HERE / "presentation.sha256").read_bytes()).hexdigest(),
+        plan["manifest"] == hashlib.sha256(manifest.read_bytes()).hexdigest(),
         "Unexpected measured version",
     )
     result = dict(arm=plan["arm"], source_sha256=hashlib.sha256(raw).hexdigest())
@@ -107,9 +108,14 @@ def score(path):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-fix", action="store_true")
+    args = parser.parse_args()
+    root = ROOT.parent / "presentation-input" if args.input_fix else ROOT
+    manifest = HERE / ("presentation_input.sha256" if args.input_fix else "presentation.sha256")
     data = []
     for arm in ("S35", "M55"):
-        series = [score(p) for p in sorted((ROOT / arm).glob("*/events.jsonl"))]
+        series = [score(p, manifest) for p in sorted((root / arm).glob("*/events.jsonl"))]
         require(
             series and "status" in series[-1] and all("preflight" in row for row in series[:-1]),
             "Repeated or missing submission",
