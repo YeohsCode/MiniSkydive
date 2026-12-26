@@ -8,7 +8,7 @@
 
 > 当前文档与分支 `codex/terra-stream-ablation` 的真实代码保持一致，请从源码构建运行。
 
-本分支运行 `./start_app.sh` 打开[独立桌面](DESK.md)。已配置的 Apple Silicon Mac 也可双击 `app/build/MiniSkydiveDesk.app`。拖入受支持的应用可打开独立实例，来宾拥有自己的鼠标、焦点和剪贴板。菜单栏可查看、隐藏或打断任务。原窗口、登录态和未保存内容留在本机。当前支持文本编辑、Safari 与计算器，文稿请在退出前导出。
+本分支运行 `./start_app.sh` 打开[独立桌面](DESK.md)。已配置的 Apple Silicon Mac 也可双击 `app/build/MiniSkydiveDesk.app`。点选文本编辑、Safari 与计算器，或拖入来宾已安装的普通应用。拖到移出区可以撤销操作权。来宾拥有自己的鼠标、焦点和剪贴板。菜单栏可查看、隐藏或打断任务。原窗口、登录态和未保存内容留在本机，文稿请在退出前导出。
 
 `./start_app.sh --hidden` 只显示菜单栏图标。短时间连续使用本地模型可加 `--keep-warm`，空闲 30 秒后释放权重，每题都会清空上下文。只有独立桌面提供这套隔离。原有服务端、MCP 和以前构建的客户端可能直接操作个人桌面。
 

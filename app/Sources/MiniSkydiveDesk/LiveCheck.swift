@@ -4,7 +4,8 @@ import AppKit
 final class LiveCheck {
     enum Stage {
         case boot, app, typing, selectAll, copy, move, paste, save, export
-        case calculator, number, copied, editor, append, saved, exported, remove, finished
+        case calculator, number, copied, editor, append, saved, exported, remove
+        case dictionary, navigation, clock, reselect, revoke, cleared, finished
     }
     private(set) var stage = Stage.boot
     var complete: Bool { stage == .finished }
@@ -13,8 +14,31 @@ final class LiveCheck {
     func advance(_ event: [String: Any], _ desk: Desktop) {
         let kind = event["kind"] as? String
         let app = appNames[0].0
+        let dictionary = "com.apple.Dictionary"
+        let clock = "com.apple.clock"
         let received = kind == "state" && event["detail"] as? String == "已送到独立桌面"
         func quit() { desk.sink(["op": "quit"]) }
+        func drop(_ bundle: String) {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+                board.writeObjects([url as NSURL]), desk.surface.accept(board)
+            else {
+                quit()
+                return
+            }
+        }
+        func dragOut(_ bundle: String) {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            guard let tile = desk.tiles.first(where: { $0.identifierString == bundle }),
+                board.setString(bundle, forType: appType),
+                !desk.zone.accept(board, from: nil), desk.zone.accept(board, from: tile)
+            else {
+                quit()
+                return
+            }
+        }
         func key(_ key: String) { desk.surface.manual?("press " + key, desk.surface.frameID) }
         func menu(_ key: String) {
             guard
@@ -33,12 +57,7 @@ final class LiveCheck {
         switch stage {
         case .boot where desk.ready && desk.surface.image != nil:
             stage = .app
-            guard let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app),
-                desk.surface.receiveURL?(editor) == true
-            else {
-                quit()
-                return
-            }
+            drop(app)
         case .app where desk.active == app && kind == "state":
             stage = .typing
             desk.submitText(String(text))
@@ -94,14 +113,38 @@ final class LiveCheck {
                 return
             }
             stage = .remove
-            desk.zone.remove?(app)
+            dragOut(app)
         case .remove where desk.ready && desk.active.isEmpty && !desk.tiles[0].joined:
+            stage = .dictionary
+            drop(dictionary)
+        case .dictionary where desk.active == dictionary && kind == "state":
+            stage = .navigation
+            key("tab")
+        case .navigation where received:
+            stage = .clock
+            drop(clock)
+        case .clock where desk.active == clock && kind == "state":
+            guard desk.tiles.count == appNames.count + 2,
+                let other = desk.tiles.first(where: { $0.identifierString == dictionary && $0.joined })
+            else {
+                quit()
+                return
+            }
+            stage = .reselect
+            other.clicked?()
+        case .reselect where desk.active == dictionary && kind == "state":
+            stage = .revoke
+            desk.tiles.first { $0.identifierString == dictionary }?.removeApp()
+        case .revoke where desk.active.isEmpty && desk.tiles.count == appNames.count + 1:
+            stage = .cleared
+            dragOut(clock)
+        case .cleared where desk.active.isEmpty && desk.tiles.count == appNames.count:
             desk.hide()
             stage = .finished
             quit()
         default:
             let detail = desk.status.stringValue
-            if detail.hasPrefix("操作未完成") || detail.hasPrefix("画面已变化") {
+            if ["操作未完成", "画面已变化", "应用未出现", "独立桌面未找到", "不支持这个应用"].contains(where: detail.hasPrefix) {
                 print("Verification stopped at \(stage) · \(detail)")
                 quit()
             }

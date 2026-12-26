@@ -23,7 +23,9 @@ final class Desktop: NSObject, NSWindowDelegate {
     let save = NSButton()
     let insert = NSButton()
     let undoEdit = NSButton()
-    let zone = ReturnZone(frame: NSRect(x: 18, y: 268, width: 168, height: 42))
+    let zone = ReturnZone(frame: NSRect(x: 18, y: 318, width: 168, height: 42))
+    let tileScroll = NSScrollView(frame: NSRect(x: 18, y: 100, width: 168, height: 203))
+    let tileList = Layer()
     var tiles: [AppTile] = []
     var ready = false
     var running = false
@@ -90,25 +92,19 @@ final class Desktop: NSObject, NSWindowDelegate {
             stop, "打断", "stop.fill", #selector(interrupt), NSRect(x: 909, y: 16, width: 108, height: 40),
             accent: .systemRed)
         label(NSRect(x: 26, y: 70, width: 146, height: 21), "工作区应用", weight: .semibold, color: muted)
-        for (i, entry) in appNames.enumerated() {
-            let tile = AppTile(frame: NSRect(x: 18, y: 100 + i * 52, width: 168, height: 46))
-            tile.identifierString = entry.0
-            tile.title = entry.1
-            tile.icon =
-                NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.0).map {
-                    NSWorkspace.shared.icon(forFile: $0.path)
-                } ?? NSImage(systemSymbolName: entry.2, accessibilityDescription: entry.1)
-            tile.clicked = { [weak self] in self?.add(entry.0) }
-            tile.toolTip = "打开独立实例。已加入的应用可向下拖动移出。"
-            tiles.append(tile)
-            base.addSubview(tile)
-        }
+        tileScroll.drawsBackground = false
+        tileScroll.hasVerticalScroller = true
+        tileScroll.scrollerStyle = .overlay
+        tileScroll.autohidesScrollers = true
+        tileScroll.documentView = tileList
+        base.addSubview(tileScroll)
+        refreshApps([])
         zone.remove = { [weak self] bundle in self?.sink(["op": "remove", "bundle": bundle]) }
         zone.registerForDraggedTypes([appType])
         base.addSubview(zone)
         label(
-            NSRect(x: 26, y: 337, width: 155, height: 98),
-            "也可从访达把上述应用或纯文本文件拖到画面中。\n\n打开独立实例，原窗口保持不变。", size: 12, color: muted)
+            NSRect(x: 26, y: 378, width: 155, height: 78),
+            "从访达拖入应用或文本文件。来宾需装有同款应用，本机窗口保持不变。", size: 12, color: muted)
         label(NSRect(x: 26, y: 464, width: 155, height: 20), "当前文稿", weight: .semibold, color: muted)
         button(
             save, "保存", "square.and.arrow.down", #selector(saveGuest),
@@ -165,6 +161,38 @@ final class Desktop: NSObject, NSWindowDelegate {
             accent: teal)
         panel.initialFirstResponder = prompt
         applyControls()
+    }
+
+    func refreshApps(_ joined: [String]) {
+        let defaults = appNames.map { $0.0 }
+        let ids = defaults + joined.filter { !defaults.contains($0) }
+        if tiles.map({ $0.identifierString }) != ids {
+            for tile in tiles { tile.removeFromSuperview() }
+            tiles.removeAll()
+            tileList.frame = NSRect(x: 0, y: 0, width: 168, height: max(203, ids.count * 52 - 6))
+            for (i, id) in ids.enumerated() {
+                let tile = AppTile(frame: NSRect(x: 0, y: i * 52, width: 168, height: 46))
+                let preset = appNames.first { $0.0 == id }
+                let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                let title = preset?.1 ?? url.map { FileManager.default.displayName(atPath: $0.path) } ?? id
+                tile.identifierString = id
+                tile.title = title.hasSuffix(".app") ? String(title.dropLast(4)) : title
+                tile.icon =
+                    url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+                    ?? NSImage(systemSymbolName: preset?.2 ?? "app", accessibilityDescription: title)
+                tile.clicked = { [weak self] in self?.add(id) }
+                tile.remove = { [weak self] in self?.zone.remove?(id) }
+                tile.toolTip = "\(tile.title) · 打开独立实例。右键或拖到移出区可移出。"
+                tiles.append(tile)
+                tileList.addSubview(tile)
+            }
+        }
+        for tile in tiles {
+            let nowActive = tile.identifierString == active
+            if nowActive && !tile.selected { tile.scrollToVisible(tile.bounds) }
+            tile.selected = nowActive
+            tile.joined = joined.contains(tile.identifierString)
+        }
     }
 
     func applyControls() {
@@ -261,7 +289,10 @@ final class Desktop: NSObject, NSWindowDelegate {
         guard ready, url.isFileURL else { return false }
         let ext = url.pathExtension.lowercased()
         if ext == "app", let bundle = Bundle(url: url)?.bundleIdentifier,
-            appNames.contains(where: { $0.0 == bundle })
+            bundle.utf8.count <= 255,
+            bundle.range(
+                of: #"^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$"#,
+                options: .regularExpression) != nil
         {
             add(bundle)
             return true
@@ -276,7 +307,7 @@ final class Desktop: NSObject, NSWindowDelegate {
             sink(["op": "add", "bundle": "com.apple.TextEdit", "data": bytes.base64EncodedString()])
             return true
         }
-        status.stringValue = "支持左侧三种应用和 32 KB 内的 UTF-8 文本文件（.txt 或 .md）"
+        status.stringValue = "请拖入独立桌面已安装的应用或 32 KB 内的 UTF-8 文本文件（.txt 或 .md）"
         return false
     }
     func saveCopy(_ data: Data) {
@@ -323,10 +354,7 @@ final class Desktop: NSObject, NSWindowDelegate {
             if active != (event["active"] as? String ?? "") { surface.point = nil }
             active = event["active"] as? String ?? ""
             let apps = event["apps"] as? [String] ?? []
-            for tile in tiles {
-                tile.selected = tile.identifierString == active
-                tile.joined = apps.contains(tile.identifierString)
-            }
+            refreshApps(apps)
             if event["kind"] as? String == "error" { surface.image = nil }
             if event["cloud"] as? Bool == true {
                 engine.stringValue = "云端 5.5   ·   任务期间向 ModelBest 发送来宾画面与指令"

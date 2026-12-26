@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 
-def summarize(desk, probe):
-    raw, grid = desk.read_bytes(), probe.read_bytes()
+def summarize(desk, probe=None):
+    raw = desk.read_bytes()
     report = json.loads(raw[raw.index(b"{\n") :])
     if set(report) - {
         "isolation",
@@ -19,6 +19,8 @@ def summarize(desk, probe):
         "misread_refused",
         "cancelled_worker_released",
         "removed",
+        "other_focus_refused",
+        "extra_app_revoked",
         "interrupt_drain_s",
         "stale_generation_refused",
         "posted_after_interrupt",
@@ -27,6 +29,10 @@ def summarize(desk, probe):
         "host",
     }:
         raise ValueError("Unreviewed desktop field")
+    summary = {"desk_sha256": hashlib.sha256(raw).hexdigest(), "desk": report}
+    if probe is None:
+        return summary
+    grid = probe.read_bytes()
     states = []
     for line in grid.splitlines():
         if not line.startswith(b"{"):
@@ -49,8 +55,7 @@ def summarize(desk, probe):
         ):
             raise ValueError("Unexpected ownership checks")
     return {
-        "desk_sha256": hashlib.sha256(raw).hexdigest(),
-        "desk": report,
+        **summary,
         "probe_sha256": hashlib.sha256(grid).hexdigest(),
         "probe": states,
     }
@@ -59,6 +64,6 @@ def summarize(desk, probe):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("desk", type=Path)
-    parser.add_argument("probe", type=Path)
+    parser.add_argument("probe", nargs="?", type=Path)
     args = parser.parse_args()
     print(json.dumps(summarize(args.desk, args.probe), indent=2, sort_keys=True))

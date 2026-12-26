@@ -129,6 +129,12 @@ M55 使用[官方接口](https://platform.modelbest.cn/console/docs/api/o5_5)请
 
 启用短时权重复用的[额外打断检查](desk-warm-results.json)中，打断用时 0.33 秒，已加载的模型进程释放，未再派发旧操作。隐藏期间视频继续，81 次画面回调、0 帧预览。原文不符的替换未改变文稿。已发出全选键时打断，后续粘贴未发出，含等待新画面的上界为 0.505 秒。
 
+### 拖入其他应用
+
+扩展到来宾已安装的普通应用后，又运行三次打包程序。在原有的跨应用剪贴板检查后，加入词典和时钟，给词典发出导航键，切换应用，再分别通过右键移出处理器和移出区撤销。三次分别采样 1,770、1,751 和 1,377 次。后两次还用私有的拖放剪贴板传递本机应用 URL 和移出标识，核对无来源的移出请求被拒绝。没有用鼠标实际拖动访达图标，也未测试各应用的业务任务。加上前四次通过的检查，共 10,508 次采样，三项宿主变化计数均为零。[记录](panel-results.json)保留了最初因预览过期而中止的一次，该次的 695 个采样没有计入总数。
+
+独立的[应用切换检查](desk-app-results.json)在字体册前台时验证导航键，切至计算器后用同一个字体册目标再次请求派发，来宾在发出按键之前拒绝了请求。移出后台的字体册后计算器仍保有操作权。同次本地模型打断用了 0.287 秒，释放进程后没有继续派发。已经开始的全选操作结束后没有粘贴。以上是工作区输入测试，未计入模型整题得分。
+
 ## 复核
 
 用仓库根目录运行以下命令。首轮在修正重叠调用之前冻结，必须回到相应版本核对。原始事件、密钥、模型文件和虚拟机均留在本机。这里只提交脱敏摘要及其原始日志哈希。
@@ -162,4 +168,5 @@ python3 experiments/stream_decision/workspace_report.py --syntax | cmp - experim
 w=runs/observer26/stream35
 python3 experiments/stream_decision/desk_report.py "$w/check-desk7.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-results.json
 python3 experiments/stream_decision/desk_report.py "$w/check-desk9.log" "$w/hit-6.log" | cmp - experiments/stream_decision/desk-warm-results.json
+python3 experiments/stream_decision/desk_report.py "$w/check-desk11.log" | cmp - experiments/stream_decision/desk-app-results.json
 ```

@@ -181,7 +181,7 @@ class Desktop:
             bundle = msg.get("bundle")
             await d.launch(bundle, msg.get("data"))
             await self.publish(settle=True)
-            self.state("已切到 " + APPS[bundle])
+            self.state("已切到 " + APPS[bundle] if bundle in APPS else "已加入独立实例，可点击、滚动和导航")
         elif op == "remove":
             await d.remove(msg.get("bundle"))
             self.state("已移出。原应用和来宾中的副本均保留")
@@ -217,7 +217,9 @@ class Desktop:
             # Only a user action in this panel may copy from these apps.
             manual_keys = {BROWSER: ("cmd+c", "cmd+a"), CALCULATOR: ("cmd+c",)}
             cmd = parse(
-                line, {"app": APPS[d.app], "id": "manual"}, additional_keys=manual_keys.get(d.app, ())
+                line,
+                {"app": APPS.get(d.app, "Generic"), "id": "manual"},
+                additional_keys=manual_keys.get(d.app, ("cmd+c",)),
             )
             if not cmd or cmd.verb not in {"click", "double_click", "scroll", "press", "type", "hotkey"}:
                 raise ValueError("此输入暂不支持")

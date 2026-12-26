@@ -8,7 +8,7 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 
 > This README matches the current code on branch `codex/terra-stream-ablation`. Build and run from source.
 
-On a configured Apple Silicon Mac, `./start_app.sh` opens a [private macOS desktop](DESK.md) with its own pointer, focus and pasteboard. Add TextEdit, Safari or Calculator as an independent guest instance. Watch, hide or interrupt from the menu bar. Host windows, sign-ins and unsaved state stay on the host. Export saved text before closing the temporary desktop.
+On a configured Apple Silicon Mac, `./start_app.sh` opens a [private macOS desktop](DESK.md) with its own pointer, focus and pasteboard. Select TextEdit, Safari or Calculator, or drag in an app already installed in the guest. Drag its icon to the removal area to revoke access. Watch, hide or interrupt from the menu bar. Host windows, sign-ins and unsaved state stay on the host. Export saved text before closing the temporary desktop.
 
 Run `./start_app.sh --hidden` for a menu-bar-only start. Add `--keep-warm` to retain local model weights for up to 30 idle seconds with a fresh context per task. Isolation covers the private desktop. The original server, MCP entry points and previously built clients can still operate the host.
 

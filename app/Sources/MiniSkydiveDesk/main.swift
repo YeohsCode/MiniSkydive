@@ -40,7 +40,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             if verifying {
                 print(
                     liveCheck.complete
-                        ? "Verified live preview, app selection, guest copy and paste, saved text, removal and teardown"
+                        ? "Verified live preview, guest clipboard, saved text, dropped apps, navigation, removal and teardown"
                         : "Workspace verification failed at \(liveCheck.stage)")
                 exit(liveCheck.complete ? 0 : 1)
             } else if shuttingDown {

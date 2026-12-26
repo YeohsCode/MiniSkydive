@@ -55,7 +55,7 @@ def requested_page(goal):
 class Step(Controller):
     def __init__(self, device, state, generation, goal):
         self.generation = generation
-        case = {"id": "workspace", "app": APPS[device.app]}
+        case = {"id": "workspace", "app": APPS.get(device.app, "Generic")}
         device.site = requested_page(goal) if device.app == BROWSER else None
         if device.site:
             case["url"] = device.site
@@ -216,6 +216,11 @@ async def operate(device, goal, generation, config):
     system = (TOOL_SYSTEM if config.modelbest else LOCAL_SYSTEM) + extra
     if editor:
         system = system.replace('type "TEXT" (JSON escapes for newlines)\n', "")
+    if device.app not in APPS:
+        system = system.replace('type "TEXT" (JSON escapes for newlines)\n', "").replace(
+            "open_url HTTPS_URL (same documentation site only)\n", ""
+        )
+        system += "\nUse clicks, scrolling and navigation keys only. You cannot type, paste or launch apps."
     return await drive_host(device, goal, generation, config, system, Step, editor=editor, browser=page)
 
 

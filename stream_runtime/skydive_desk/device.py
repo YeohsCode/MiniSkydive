@@ -15,6 +15,8 @@ from guest_keys import guest_script
 from helljumper.platforms.macos.capture import capture
 from scenarios import INSPECT
 from skydive_agent.types import ActionResult
+from stream_decision.controls import KEYS
+from .applications import Instance, inspect_instance, launch_code
 from .editing import Edit, SourceMismatch
 
 
@@ -98,10 +100,19 @@ if active is None or active.processIdentifier()!=pid or not active.isActive(): s
 """
 
 
-def action_code(cmd, bundle, allowed_page=None, file=None):
+def action_code(cmd, bundle, allowed_page=None, file=None, *, instance=None):
     """Generate code for the clone only. Never pass model text as executable code."""
     if bundle not in APPS:
-        raise ValueError("未选择应用")
+        if not isinstance(instance, Instance) or instance.bundle != bundle:
+            raise ValueError("未选择应用")
+        if cmd.verb not in ("click", "double_click", "scroll", "press", "hotkey"):
+            raise ValueError("拖入的应用仅支持指针和导航操作")
+        if cmd.verb in ("press", "hotkey"):
+            chord = "+".join(cmd.args["keys"]).replace("command+", "cmd+")
+            if chord not in KEYS and chord != "cmd+c":
+                raise ValueError("未授权该组合键")
+        action = guest_script(cmd, SIZE, native=True, target_size=SIZE)
+        return VERIFY + instance.guarded(pointer_guard(cmd) + action)
     check = "if result.get('modal') is not False: sys.exit(77)\n"
     if cmd.verb == "open_url":
         url = cmd.args["text"]
@@ -155,6 +166,7 @@ class Device:
         self.ready = False
         self.generation = self.request = 0
         self.selected = set()
+        self.instances = {}
         self.last_post = 0
 
     def check(self, generation):
@@ -178,10 +190,31 @@ class Device:
             self.check(generation)
             return result["output"].strip()
 
+    async def launch_dropped(self, bundle, generation):
+        code = launch_code(bundle)
+        self.app = None
+        path = json.loads(await self.call(VERIFY + code, generation))
+        if not path:
+            raise ValueError("独立桌面未找到唯一的同款应用，未传输本机应用")
+        for _ in range(20):
+            result = await self.call(VERIFY + inspect_instance(), generation)
+            instance = Instance.from_focus(bundle, path, result)
+            if instance:
+                await self.after(time.monotonic_ns() + 180_000_000)
+                self.check(generation)
+                self.instances[bundle] = instance
+                self.selected.add(bundle)
+                self.app = bundle
+                return
+            await asyncio.sleep(0.25)
+        raise ValueError("应用未出现可操作的普通窗口，未授权输入")
+
     async def launch(self, bundle, data=None):
-        if bundle not in APPS or (data is not None and bundle != EDITOR):
+        if type(bundle) is not str or (data is not None and bundle != EDITOR):
             raise ValueError("此应用暂不支持")
         generation = self.generation
+        if bundle not in APPS:
+            return await self.launch_dropped(bundle, generation)
         file = self.file
         if data is not None:
             data = document(data)
@@ -223,13 +256,17 @@ with pathlib.Path({file!r}).open("xb") as f:
         if bundle not in self.selected:
             raise ValueError("应用没有加入桌面")
         self.selected.remove(bundle)
+        instance = self.instances.pop(bundle, None)
         if self.app == bundle:
             self.app = None
+        if bundle not in APPS and not instance:
+            raise RuntimeError("应用身份已变化")
         await self.call(
             VERIFY
             + f"""
 import AppKit, ApplicationServices as AX, time
 for item in AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_({bundle!r}):
+    if not ({instance.hide_check() if instance else "True"}): continue
     app = AX.AXUIElementCreateApplication(item.processIdentifier())
     AX.AXUIElementSetAttributeValue(app, 'AXHidden', True)
     for _ in range(20):
@@ -406,7 +443,7 @@ if value is None or (value and attr(focus,"AXSelectedText")!=value): sys.exit(77
         return self.current()
 
     def command_code(self, cmd):
-        return action_code(cmd, self.app, self.site, self.file)
+        return action_code(cmd, self.app, self.site, self.file, instance=self.instances.get(self.app))
 
     async def execute(self, cmd, frame):
         generation = self.generation

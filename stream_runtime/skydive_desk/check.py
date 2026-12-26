@@ -197,6 +197,32 @@ print(json.dumps({str(k):float(v) for k,v in rect.items()}))
             "Cancelled suffix was posted",
         )
         require(base64.b64decode(await device.export()) == updated.encode(), "Unexpected edit during stop")
+
+        # Exercise a user-selected app outside the three fixed shortcuts. The
+        # guest itself must refuse a prepared key when another app has focus.
+        extra = "com.apple.FontBook"
+        await inputs.put(dict(op="add", bundle=extra))
+        await until(lambda: device.app == extra and extra in device.instances)
+        nav = parse("press tab", {"id": "check", "app": "Generic"})
+        code = device.command_code(nav)
+        before = device.current()
+        await device.execute(nav, before)
+        require(device.current().frame > before.frame, "No fresh frame after navigation")
+        await inputs.put(dict(op="add", bundle=CALCULATOR))
+        await until(lambda: device.app == CALCULATOR and "Calculator" in panel.detail)
+        try:
+            await device.call(code, device.generation)
+        except InputDenied:
+            report["other_focus_refused"] = True
+        else:
+            raise RuntimeError("Different process received the key")
+        await inputs.put(dict(op="remove", bundle=extra))
+        await until(lambda: panel.detail.startswith("已移出"))
+        require(
+            extra not in device.instances and extra not in device.selected and device.app == CALCULATOR,
+            "Wrong instance removed",
+        )
+        report["extra_app_revoked"] = True
         await inputs.put(dict(op="quit"))
         await service
     return report

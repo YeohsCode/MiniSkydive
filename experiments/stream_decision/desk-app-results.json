@@ -1,0 +1,42 @@
+{
+  "desk": {
+    "cancelled_worker_released": true,
+    "extra_app_revoked": true,
+    "hidden_callbacks": 79,
+    "hidden_preview_frames": 0,
+    "host": {
+      "focus_changes": 0,
+      "pasteboard_changes": 0,
+      "pointer_changes": 0,
+      "samples": 2
+    },
+    "inflight_actions": [
+      "press"
+    ],
+    "inflight_drain_upper_s": 0.532,
+    "inside_click": true,
+    "interrupt_drain_s": 0.287,
+    "isolation": {
+      "guest": {
+        "moved": true,
+        "own_board": true,
+        "restored": true,
+        "same_board": true
+      },
+      "host": {
+        "focus_changes": 0,
+        "pasteboard_changes": 0,
+        "pointer_changes": 0,
+        "samples": 14
+      }
+    },
+    "misread_refused": true,
+    "other_focus_refused": true,
+    "outside_click_refused": true,
+    "posted_after_interrupt": 0,
+    "removed": true,
+    "saved_copy_matches": true,
+    "stale_generation_refused": true
+  },
+  "desk_sha256": "77a7ae54c69298679f5295d20df406997b3828f6eafe6b9c0a0079270edb3127"
+}

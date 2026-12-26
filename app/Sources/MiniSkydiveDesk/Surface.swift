@@ -47,6 +47,7 @@ final class AppTile: Layer, NSDraggingSource {
     var joined = false { didSet { needsDisplay = true } }
     var selected = false { didSet { needsDisplay = true } }
     var clicked: (() -> Void)?
+    var remove: (() -> Void)?
     private var start: NSEvent?
 
     override func draw(_ dirtyRect: NSRect) {
@@ -54,7 +55,14 @@ final class AppTile: Layer, NSDraggingSource {
         icon?.draw(
             in: NSRect(x: 8, y: 7, width: 32, height: 32), from: .zero, operation: .sourceOver,
             fraction: 1, respectFlipped: true, hints: nil)
-        paint(title, at: NSPoint(x: 48, y: 13), size: 14, color: selected ? teal : dark, weight: .medium)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        title.draw(
+            in: NSRect(x: 48, y: 13, width: bounds.width - 76, height: 20),
+            withAttributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: .medium),
+                .foregroundColor: selected ? teal : dark, .paragraphStyle: style,
+            ])
         if joined {
             box(
                 NSRect(x: bounds.maxX - 21, y: 20, width: 7, height: 7),
@@ -65,6 +73,15 @@ final class AppTile: Layer, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) { start = event }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard joined else { return nil }
+        let menu = NSMenu()
+        menu.addItem(withTitle: "从独立桌面移出", action: #selector(removeApp), keyEquivalent: "").target = self
+        return menu
+    }
+    @objc func removeApp() {
+        if joined { remove?() }
+    }
     override func mouseUp(with event: NSEvent) {
         if start != nil && bounds.contains(convert(event.locationInWindow, from: nil)) { clicked?() }
         start = nil
@@ -112,8 +129,11 @@ final class ReturnZone: Layer {
     override func draggingExited(_ sender: NSDraggingInfo?) { hovered = false }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { hovered = false }
-        guard let tile = sender.draggingSource as? AppTile, tile.joined,
-            sender.draggingPasteboard.string(forType: appType) == tile.identifierString
+        return accept(sender.draggingPasteboard, from: sender.draggingSource)
+    }
+    func accept(_ pasteboard: NSPasteboard, from source: Any?) -> Bool {
+        guard let tile = source as? AppTile, tile.joined, tile.window === window,
+            pasteboard.string(forType: appType) == tile.identifierString
         else { return false }
         remove?(tile.identifierString)
         return true
@@ -172,8 +192,11 @@ final class Surface: Layer {
     override func draggingExited(_ sender: NSDraggingInfo?) { hovered = false }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { hovered = false }
+        return accept(sender.draggingPasteboard)
+    }
+    func accept(_ pasteboard: NSPasteboard) -> Bool {
         guard
-            let urls = sender.draggingPasteboard.readObjects(
+            let urls = pasteboard.readObjects(
                 forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
             urls.count == 1, let url = urls.first
         else { return false }
