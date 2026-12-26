@@ -1,0 +1,483 @@
+{
+  "probe": {
+    "seed": 82473,
+    "startup_s": 1.836,
+    "sha256": "a414523b98031c08c4f3f213b1f1bb8fd6fe3bb7bc88b3f11946713d3b7801a3",
+    "last": {
+      "clips": 6,
+      "strict_prior": 0,
+      "prior_in_final_pair": 0,
+      "latest": 6,
+      "median_question_s": 0.659,
+      "median_write_s": 0.767,
+      "median_tokens": 240.0
+    },
+    "full": {
+      "clips": 6,
+      "strict_prior": 2,
+      "prior_in_final_pair": 6,
+      "latest": 6,
+      "median_question_s": 0.755,
+      "median_write_s": 0.716,
+      "median_tokens": 240.0,
+      "rapid": {
+        "writes": 8,
+        "skipped": 16,
+        "current": true,
+        "prior": false
+      }
+    },
+    "delta": {
+      "clips": 6,
+      "strict_prior": 0,
+      "prior_in_final_pair": 4,
+      "latest": 6,
+      "median_question_s": 0.971,
+      "median_write_s": 0.593,
+      "median_tokens": 144.0,
+      "rapid": {
+        "writes": 15,
+        "skipped": 9,
+        "current": false,
+        "prior": false
+      }
+    }
+  },
+  "trials": [
+    {
+      "log_sha256": "37c819280785fc7300559ef7b209c4128bb47e024bc129467bd92917f2a2485f",
+      "run": "streamPilot1",
+      "arm": "M55",
+      "task": "temporal",
+      "mode": "fc",
+      "startup_s": 0.467,
+      "submitted_to_stop_s": 60.0,
+      "status": "time_limit",
+      "failure": [],
+      "first_proposal_s": 2.092,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 2.098,
+          "frame": 308,
+          "after": 329
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 8,
+      "video_units": 68,
+      "source_callbacks": 1715,
+      "acked": 2,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": false,
+      "final_frame": 1709,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": false,
+      "isolation": null
+    },
+    {
+      "log_sha256": "d29267b336b653bdf4f69dd7c7a472cb5b5b841e78cce793d6b086dc2332b802",
+      "run": "streamPilot1",
+      "arm": "S35",
+      "task": "temporal",
+      "mode": "full",
+      "startup_s": 1.912,
+      "submitted_to_stop_s": 5.651,
+      "status": "claimed",
+      "failure": [],
+      "first_proposal_s": 2.173,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 2.179,
+          "frame": 439,
+          "after": 459
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 4,
+      "video_units": 9,
+      "source_callbacks": 577,
+      "acked": 0,
+      "coalesced": 46,
+      "video_tokens": 3600,
+      "reviewed": true,
+      "final_frame": 572,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": true,
+      "isolation": null
+    },
+    {
+      "log_sha256": "f019dde95c6623c2b842dd01d73c83e9d5fd2394f51c5931bf7de6a524f8e468",
+      "run": "streamPilot2",
+      "arm": "M55",
+      "task": "temporal",
+      "mode": "fc",
+      "startup_s": 0.444,
+      "submitted_to_stop_s": 10.987,
+      "status": "failed",
+      "failure": [
+        "No further tool decision after two reminders"
+      ],
+      "first_proposal_s": 1.098,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 1.106,
+          "frame": 288,
+          "after": 309
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 8,
+      "video_units": 19,
+      "source_callbacks": 570,
+      "acked": 1,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": false,
+      "final_frame": 565,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "ed43469ceca09986d986f1c6302096441dbd8d295a7cd63a6e6cb3f7aed6ea4f",
+      "run": "streamPilot2",
+      "arm": "S35",
+      "task": "temporal",
+      "mode": "delta",
+      "startup_s": 7.827,
+      "submitted_to_stop_s": 7.898,
+      "status": "claimed",
+      "failure": [],
+      "first_proposal_s": 1.809,
+      "actions": [
+        {
+          "verb": "click",
+          "at_s": 1.817,
+          "frame": 535,
+          "after": 552
+        },
+        {
+          "verb": "type",
+          "at_s": 5.254,
+          "frame": 616,
+          "after": 637
+        },
+        {
+          "verb": "click",
+          "at_s": 7.052,
+          "frame": 657,
+          "after": 673
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 2,
+      "before_task": 8,
+      "video_units": 17,
+      "source_callbacks": 716,
+      "acked": 0,
+      "coalesced": 45,
+      "video_tokens": 2088,
+      "reviewed": true,
+      "final_frame": 711,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": true,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "c646948ddbf753286e302b4c24fb6f8702c0314b07a95a98963c08919e77e283",
+      "run": "streamPilot3",
+      "arm": "M55",
+      "task": "temporal",
+      "mode": "fc",
+      "startup_s": 0.466,
+      "submitted_to_stop_s": 10.983,
+      "status": "failed",
+      "failure": [
+        "No further tool decision after two reminders"
+      ],
+      "first_proposal_s": 1.121,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 1.128,
+          "frame": 287,
+          "after": 307
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 8,
+      "video_units": 19,
+      "source_callbacks": 568,
+      "acked": 1,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": false,
+      "final_frame": 563,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "f9f6f6109121cba98cdbc9e8ce4a5bc320c6500ffd82a9698a6046818326d58c",
+      "run": "streamPilot4",
+      "arm": "M55",
+      "task": "temporal",
+      "mode": "fc",
+      "startup_s": 0.456,
+      "submitted_to_stop_s": 3.086,
+      "status": "claimed",
+      "failure": [],
+      "first_proposal_s": 1.057,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 1.064,
+          "frame": 349,
+          "after": 369
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 8,
+      "video_units": 11,
+      "source_callbacks": 448,
+      "acked": 1,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": true,
+      "final_frame": 443,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": true,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "4042330fd294c488c5c9d8391c3cb1dde1af139ebf6857a3c4f9b58eb2a3f268",
+      "run": "streamPilot4",
+      "arm": "S35",
+      "task": "temporal",
+      "mode": "full",
+      "startup_s": 2.589,
+      "submitted_to_stop_s": 3.371,
+      "status": "claimed",
+      "failure": [],
+      "first_proposal_s": 0.825,
+      "actions": [
+        {
+          "verb": "type",
+          "at_s": 0.832,
+          "frame": 442,
+          "after": 462
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 1,
+      "before_task": 5,
+      "video_units": 9,
+      "source_callbacks": 552,
+      "acked": 0,
+      "coalesced": 25,
+      "video_tokens": 2160,
+      "reviewed": true,
+      "final_frame": 546,
+      "app_state": true,
+      "visible": true,
+      "false_completion": false,
+      "passed": true,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "9a05f9686da03f2b195f65f44b587c44a673a0896b467970b45cd4c145c383a3",
+      "run": "singlehost2",
+      "arm": "M55",
+      "task": "dispatch",
+      "mode": "fc",
+      "startup_s": 0.472,
+      "submitted_to_stop_s": 1.381,
+      "status": "failed",
+      "failure": [
+        "Overlapping or duplicate tool call"
+      ],
+      "first_proposal_s": null,
+      "actions": [],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 0,
+      "video_units": 2,
+      "source_callbacks": 168,
+      "acked": 0,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": false,
+      "final_frame": 156,
+      "app_state": false,
+      "visible": false,
+      "false_completion": false,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "6489320c650b97b5a52c1e75b88d43da2b45b8288b942bc73f2179ab8126b72d",
+      "run": "singlehost2",
+      "arm": "S35",
+      "task": "dispatch",
+      "mode": "full",
+      "startup_s": 2.634,
+      "submitted_to_stop_s": 16.812,
+      "status": "decision_limit",
+      "failure": [],
+      "first_proposal_s": 1.574,
+      "actions": [],
+      "invalid": 12,
+      "vetoes": 0,
+      "before_task": 1,
+      "video_units": 13,
+      "source_callbacks": 606,
+      "acked": 0,
+      "coalesced": 100,
+      "video_tokens": 3120,
+      "reviewed": false,
+      "final_frame": 597,
+      "app_state": false,
+      "visible": false,
+      "false_completion": false,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "8b0e3e063e208d2cee4f98681db784045c38ec0c49370b5adfea96157f67f770",
+      "run": "singlehost3",
+      "arm": "M55",
+      "task": "usage",
+      "mode": "fc",
+      "startup_s": 0.47,
+      "submitted_to_stop_s": 1.381,
+      "status": "failed",
+      "failure": [
+        "Overlapping or duplicate tool call"
+      ],
+      "first_proposal_s": null,
+      "actions": [],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 0,
+      "video_units": 2,
+      "source_callbacks": 356,
+      "acked": 0,
+      "coalesced": 0,
+      "video_tokens": null,
+      "reviewed": false,
+      "final_frame": 351,
+      "app_state": false,
+      "visible": false,
+      "false_completion": false,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 9,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    },
+    {
+      "log_sha256": "e9b7abaea5c00ab91d1336ff953f63f7322b97023a595dbd838e045cc123e4da",
+      "run": "singlehost3",
+      "arm": "S35",
+      "task": "usage",
+      "mode": "full",
+      "startup_s": 3.484,
+      "submitted_to_stop_s": 5.301,
+      "status": "claimed",
+      "failure": [],
+      "first_proposal_s": 0.332,
+      "actions": [
+        {
+          "verb": "click",
+          "at_s": 0.341,
+          "frame": 351,
+          "after": 369
+        },
+        {
+          "verb": "click",
+          "at_s": 2.633,
+          "frame": 405,
+          "after": 424
+        }
+      ],
+      "invalid": 0,
+      "vetoes": 0,
+      "before_task": 1,
+      "video_units": 5,
+      "source_callbacks": 541,
+      "acked": 0,
+      "coalesced": 12,
+      "video_tokens": 1200,
+      "reviewed": true,
+      "final_frame": 535,
+      "app_state": true,
+      "visible": false,
+      "false_completion": true,
+      "passed": false,
+      "isolation": {
+        "samples": 14,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      }
+    }
+  ]
+}
