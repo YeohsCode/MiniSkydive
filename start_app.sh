@@ -12,7 +12,7 @@ if [[ $# == 0 || "${1:-}" == "--desk" ]]; then
     exec "$(dirname "$0")/start_desk.sh" "$@"
 fi
 case "$1" in
-    --hidden|--model-dir|--model-dir=*|--keep-warm|--modelbest|--package|--verify|--verify-live)
+    --vm|--hidden|--model-dir|--model-dir=*|--keep-warm|--modelbest|--package|--verify|--verify-live)
         exec "$(dirname "$0")/start_desk.sh" "$@" ;;
 esac
 exec "$(dirname "$0")/start_stream.sh" "$@"

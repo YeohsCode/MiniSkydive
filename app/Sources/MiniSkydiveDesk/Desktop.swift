@@ -104,7 +104,8 @@ final class Desktop: NSObject, NSWindowDelegate {
         base.addSubview(zone)
         label(
             NSRect(x: 26, y: 378, width: 155, height: 78),
-            "从访达拖入应用或文本文件。来宾需装有同款应用，本机窗口保持不变。", size: 12, color: muted)
+            nativeDesk ? "拖入已打开的应用，将它的当前窗口移到扩展屏。移出后恢复原位置。" : "从访达拖入应用或文本文件。来宾需装有同款应用，本机窗口保持不变。", size: 12,
+            color: muted)
         label(NSRect(x: 26, y: 464, width: 155, height: 20), "当前文稿", weight: .semibold, color: muted)
         button(
             save, "保存", "square.and.arrow.down", #selector(saveGuest),
@@ -133,20 +134,25 @@ final class Desktop: NSObject, NSWindowDelegate {
         }
         surface.menu = commands
         button(
-            export, "导出已保存副本", "square.and.arrow.up", #selector(exportGuest),
+            export, nativeDesk ? "复制选中文字" : "导出已保存副本", "square.and.arrow.up", #selector(exportGuest),
             NSRect(x: 14, y: 566, width: 176, height: 40))
         label(
-            NSRect(x: 26, y: 622, width: 152, height: 68), "临时桌面\n隐藏后继续工作，退出前请导出文稿。", size: 12, color: muted)
+            NSRect(x: 26, y: 622, width: 152, height: 68),
+            nativeDesk ? "操作本机真实窗口。\n隐藏后继续工作，移出前请检查修改。" : "临时桌面\n隐藏后继续工作，退出前请导出文稿。", size: 12, color: muted)
         surface.receiveURL = { [weak self] in self?.drop($0) ?? false }
         surface.registerForDraggedTypes([.fileURL])
         surface.manual = { [weak self] line, frame in
             guard let self else { return }
-            if running { interrupt() } else { sink(["op": "manual", "frame": frame, "command": line]) }
+            if running {
+                interrupt()
+            } else {
+                sink(["op": "manual", "frame": frame, "command": line, "bundle": active])
+            }
         }
         surface.toolTip = "任务运行时点画面可打断。空闲时可点击、滚动，右键可复制到独立剪贴板。"
         base.addSubview(surface)
         label(
-            NSRect(x: 212, y: 584, width: 790, height: 23), "正在准备独立桌面…", size: 13, color: muted,
+            NSRect(x: 212, y: 584, width: 790, height: 23), "正在准备工作区…", size: 13, color: muted,
             existing: status)
         prompt.frame = NSRect(x: 209, y: 620, width: 677, height: 42)
         prompt.font = .systemFont(ofSize: 16)
@@ -182,7 +188,7 @@ final class Desktop: NSObject, NSWindowDelegate {
                     ?? NSImage(systemSymbolName: preset?.2 ?? "app", accessibilityDescription: title)
                 tile.clicked = { [weak self] in self?.add(id) }
                 tile.remove = { [weak self] in self?.zone.remove?(id) }
-                tile.toolTip = "\(tile.title) · 打开独立实例。右键或拖到移出区可移出。"
+                tile.toolTip = nativeDesk ? "把后台窗口移入扩展屏，右键移出并恢复位置" : "\(tile.title) · 打开独立实例。右键或拖到移出区可移出。"
                 tiles.append(tile)
                 tileList.addSubview(tile)
             }
@@ -200,16 +206,21 @@ final class Desktop: NSObject, NSWindowDelegate {
         prompt.isEnabled = ready && !active.isEmpty
         submit.isEnabled = prompt.isEnabled
         submit.title = running ? "改指令" : "开始"
-        save.isEnabled = ready && !running && active == appNames.first?.0
-        paste.isEnabled = save.isEnabled
-        insert.isEnabled = save.isEnabled
-        undoEdit.isEnabled = save.isEnabled
+        let editing = ready && !running && !active.isEmpty
+        save.isEnabled =
+            editing && (nativeDesk ? active == "com.microsoft.Powerpoint" : active == appNames.first?.0)
+        paste.isEnabled = nativeDesk ? editing : save.isEnabled
+        insert.isEnabled = nativeDesk ? editing : save.isEnabled
+        undoEdit.isEnabled = nativeDesk ? editing : save.isEnabled
         for item in surface.menu?.items ?? [] {
             let key = item.representedObject as? String
             let copy = (key == "cmd+c" && !active.isEmpty) || (key == "cmd+a" && active == "com.apple.Safari")
-            item.isEnabled = save.isEnabled || (copy && ready && !running)
+            item.isEnabled =
+                nativeDesk
+                ? (editing && (key != "cmd+s" || save.isEnabled))
+                : save.isEnabled || (copy && ready && !running)
         }
-        if !ready { export.isEnabled = false }
+        if nativeDesk { export.isEnabled = editing } else if !ready { export.isEnabled = false }
         didUpdate?()
     }
     func show() {
@@ -243,10 +254,12 @@ final class Desktop: NSObject, NSWindowDelegate {
             status.stringValue = "请缩短指令"
             return
         }
-        sink(["op": "submit", "text": text])
+        sink(["op": "submit", "text": text, "bundle": active])
         prompt.stringValue = ""
     }
-    @objc func exportGuest() { sink(["op": "export"]) }
+    @objc func exportGuest() {
+        if nativeDesk { surface.manual?("press cmd+c", surface.frameID) } else { sink(["op": "export"]) }
+    }
     @objc func saveGuest() { surface.manual?("press cmd+s", surface.frameID) }
     @objc func pasteGuest() { surface.manual?("press cmd+v", surface.frameID) }
     @objc func undoGuest() { surface.manual?("press cmd+z", surface.frameID) }
@@ -270,7 +283,7 @@ final class Desktop: NSObject, NSWindowDelegate {
         guard insert.isEnabled && visible else { return }
         let dialog = NSAlert()
         dialog.messageText = "输入到独立桌面"
-        dialog.informativeText = "文字会通过来宾剪贴板插入文稿的光标位置，或替换选中的文字。"
+        dialog.informativeText = nativeDesk ? "写入工作区中已聚焦的文本选区，不使用系统剪贴板。" : "文字会通过来宾剪贴板插入文稿的光标位置，或替换选中的文字。"
         dialog.addButton(withTitle: "输入")
         dialog.addButton(withTitle: "取消")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 345, height: 30))
@@ -296,6 +309,10 @@ final class Desktop: NSObject, NSWindowDelegate {
         {
             add(bundle)
             return true
+        }
+        if nativeDesk {
+            status.stringValue = "请拖入正在运行的应用图标。文稿请在本机应用里打开。"
+            return false
         }
         if ["txt", "md"].contains(ext),
             let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
@@ -351,12 +368,17 @@ final class Desktop: NSObject, NSWindowDelegate {
         case "state", "error":
             ready = event["ready"] as? Bool ?? false
             running = event["running"] as? Bool ?? false
-            if active != (event["active"] as? String ?? "") { surface.point = nil }
+            if active != (event["active"] as? String ?? "") {
+                surface.point = nil
+                if nativeDesk && (event["active"] as? String ?? "").isEmpty { surface.image = nil }
+            }
             active = event["active"] as? String ?? ""
             let apps = event["apps"] as? [String] ?? []
             refreshApps(apps)
             if event["kind"] as? String == "error" { surface.image = nil }
-            if event["cloud"] as? Bool == true {
+            if nativeDesk {
+                engine.stringValue = "本机扩展屏   ·   本地 35B   ·   窗口定向操作"
+            } else if event["cloud"] as? Bool == true {
                 engine.stringValue = "云端 5.5   ·   任务期间向 ModelBest 发送来宾画面与指令"
             } else if event["warm"] as? Bool == true {
                 engine.stringValue = "本地 35B   ·   权重保留 30 秒   ·   鼠标和剪贴板独立"

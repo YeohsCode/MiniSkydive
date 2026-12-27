@@ -8,11 +8,11 @@ A real-time, full-duplex macOS desktop agent (Apple Silicon first). Supports **v
 
 > This README matches the current code on branch `codex/terra-stream-ablation`. Build and run from source.
 
-On a configured Apple Silicon Mac, `./start_app.sh` opens a [private macOS desktop](DESK.md) with its own pointer, focus and pasteboard. Select TextEdit, Safari or Calculator, or drag in an app already installed in the guest. Drag its icon to the removal area to revoke access. Watch, hide or interrupt from the menu bar. Host windows, sign-ins and unsaved state stay on the host. Export saved text before closing the temporary desktop.
+On a configured Apple Silicon Mac, `./start_app.sh` now opens a [native workspace](DESK.md) in the current login session. Drag a running application's icon into the panel to move its actual background window to an extended display. Remove the icon to restore the window. The same files and sign-ins remain in use. Test with a disposable document. The workspace has a software pointer and private text buffer. Applications can still activate themselves. Full input isolation and [end-to-end PowerPoint completion](experiments/stream_decision/NATIVE_PPT.md) are unverified.
 
-Run `./start_app.sh --hidden` for a menu-bar-only start. Add `--keep-warm` to retain local model weights for up to 30 idle seconds with a fresh context per task. Isolation covers the private desktop. The original server, MCP entry points and previously built clients can still operate the host.
+Run `./start_app.sh --hidden` for a menu-bar-only start. Add `--keep-warm` to retain local model weights for up to 30 idle seconds with a fresh context per task. This workspace only uses the local 35B model. The original server, MCP and legacy clients have separate input policies.
 
-The desktop starts with a local 35B model. `./start_app.sh --desk --modelbest` sends guest video, task text, tool events and silent audio to ModelBest for MiniCPM-o 5.5 to make the decisions. See the [two independent trials](experiments/stream_decision/RESULTS.md). The voice, server and shortcut sections below describe the existing client.
+The [earlier ModelBest and local trials](experiments/stream_decision/RESULTS.md) used disposable [virtual machines](VM_EXPERIMENT.md), now available through `./start_app.sh --vm`. The voice, server and shortcut sections below describe the existing client.
 
 For the macOS single-window experiment, see [setup and data flow](STREAM.md) before running `./start_app.sh --visual-terra --window 123`. This sends the instruction and image history of the selected window to Terra. It starts in read-only mode with the local observer off. Add `--observer efficientstream-mlx` for continuous change detection. The older route without `--visual-terra` can wait for local grounding and is ineligible as an upstream baseline.
 

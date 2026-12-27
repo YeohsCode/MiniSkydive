@@ -1,0 +1,266 @@
+"""One opt-in real PowerPoint attempt. No alternate browser, global events or API edits."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+import time
+import zipfile
+from urllib.parse import unquote, urlparse
+from xml.etree import ElementTree as ET
+
+import AppKit as A
+import ApplicationServices as X
+import Quartz as Q
+from helljumper.platforms.macos.desktop import attr, bounds
+from scenarios import ocr
+from skydive_native.display import Display, screens
+from skydive_native.engine import Channel
+from skydive_native.windows import PPT, Target, set_rect, place
+from skydive_native.session import explanation
+from stream_decision.isolation import Witness
+
+
+class Stop(Exception):
+    pass
+
+
+def ensure(test, message):
+    if not test:
+        raise Stop(message)
+
+
+def instances():
+    return A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(PPT)
+
+
+def observe(document, started):
+    """Read only a file this new document just saved. Never change the score based on a receipt."""
+    uri = attr(document, "AXDocument") or ""
+    url = urlparse(str(uri))
+    if url.scheme != "file" or url.netloc not in ("", "localhost"):
+        return None
+    path = Path(unquote(url.path))
+    if (
+        path.suffix.lower() != ".pptx"
+        or not path.is_file()
+        or path.is_symlink()
+        or path.stat().st_birthtime < started
+    ):
+        return None
+    with zipfile.ZipFile(path) as z:
+        pages = [p for p in z.namelist() if p.startswith("ppt/slides/slide") and p.endswith(".xml")]
+        tree = [ET.fromstring(z.read(p)) for p in pages]
+        return dict(
+            slides=len(pages),
+            editable=[len(t.findall(".//{*}t")) for t in tree],
+            pictures=[len(t.findall(".//{*}pic")) for t in tree],
+        )
+
+
+def original():
+    file = Path(__file__).resolve().parents[1] / "macarena/observer_eval/revisions/SLIDES.md"
+    (goal,) = [s[2:] for s in file.read_text().splitlines() if s.startswith("> ")]
+    return goal
+
+
+class Trial:
+    def __init__(self):
+        self.start = time.monotonic()
+        self.submitted = None
+        self.app = self.win = self.root = self.task = None
+        self.screen = Display()
+        self.focus = False
+        self.gallery = False
+        self.witness = Witness()
+        self.events = []
+        self.host = None
+
+    def log(self, event, **kw):
+        if event == "proposal":
+            cmd = kw.get("action", "")
+            kw = dict(step=kw["step"], verb=cmd.split(" ", 1)[0] if cmd else None)
+        elif event not in {
+            "attempt",
+            "posted",
+            "engine",
+            "decision",
+            "feedback",
+            "veto",
+            "verified",
+            "stop",
+            "begin",
+            "end",
+            "prepared",
+            "cleanup",
+            "rejected",
+        }:
+            return
+        now = time.monotonic()
+        row = dict(event=event, wall=round(now - self.start, 3), **kw)
+        if self.submitted:
+            row["elapsed"] = round(now - self.submitted, 3)
+        self.events.append(row)
+        print(json.dumps(row, ensure_ascii=False), flush=True)
+
+    def focus_check(self):
+        if (
+            self.focus
+            or str(A.NSWorkspace.sharedWorkspace().frontmostApplication().bundleIdentifier()) == PPT
+        ):
+            self.focus = True
+            raise Stop("PowerPoint took focus")
+
+    async def watch(self):
+        while True:
+            A.NSRunLoop.currentRunLoop().runUntilDate_(A.NSDate.dateWithTimeIntervalSinceNow_(0.001))
+            self.witness.check()
+            if self.host:
+                self.host.check()
+            try:
+                self.focus_check()
+            except Stop:
+                self.task.cancel()
+                return
+            await asyncio.sleep(0.015)
+
+    async def prepare(self):
+        ensure(not instances(), "PowerPoint already running")
+        ensure(X.AXIsProcessTrusted() and Q.CGPreflightScreenCaptureAccess(), "permissions unavailable")
+        await self.screen.start()
+        ensure(not instances(), "PowerPoint opened elsewhere")
+        proc = await asyncio.create_subprocess_exec(
+            "/usr/bin/open", "-g", "-j", "-a", "/Applications/Microsoft PowerPoint.app"
+        )
+        ensure(await proc.wait() == 0, "launch failed")
+        async with asyncio.timeout(25):
+            while not instances():
+                await asyncio.sleep(0.1)
+            (self.app,) = instances()
+            self.root = X.AXUIElementCreateApplication(self.app.processIdentifier())
+            while not attr(self.root, "AXWindows"):
+                await asyncio.sleep(0.1)
+            await asyncio.sleep(0.8)
+        self.focus_check()
+        ensure(self.app.isHidden(), "PowerPoint did not stay hidden on launch")
+        (self.win,) = attr(self.root, "AXWindows")
+        ensure(
+            not attr(self.win, "AXDocument") and not attr(self.win, "AXModal"), "unexpected launch document"
+        )
+        tabs = [
+            t
+            for c in attr(self.win, "AXChildren") or ()
+            if attr(c, "AXRole") == "AXTabGroup"
+            for t in attr(c, "AXChildren") or ()
+            if attr(t, "AXTitle") in ("New", "新建")
+        ]
+        ensure(len(tabs) == 1, "no template gallery")
+        self.gallery = True
+        rect = place(self.screen.rect, (0, 0, 1280, 800))
+        set_rect(self.win, rect)
+        await asyncio.sleep(0.35)
+        ensure(bounds(self.win) == rect, "window placement failed")
+        ensure(not X.AXUIElementPerformAction(tabs[0], "AXPress"), "New tab unavailable")
+        await asyncio.sleep(0.4)
+        self.focus_check()
+        ensure(attr(tabs[0], "AXValue") and self.app.isHidden(), "template tab not selected")
+        ensure(
+            not X.AXUIElementSetAttributeValue(self.root, "AXHidden", False),
+            "cannot reveal background window",
+        )
+        await asyncio.sleep(0.7)
+        self.focus_check()
+        return await Target.join(PPT, self.screen)
+
+    async def run(self, args):
+        original_screens = screens()
+        self.task = asyncio.current_task()
+        monitor = asyncio.create_task(self.watch())
+        source = c = None
+        try:
+            target = await self.prepare()
+            c = Channel(self.screen, target, log=self.log)
+            source = asyncio.create_task(c.live())
+            first = await c.after(time.monotonic_ns() + 400_000_000)
+            words = " ".join(await asyncio.to_thread(ocr, first)).lower()
+            ensure(
+                ("blank" in words and "presentation" in words) or "空白演示" in words,
+                "PowerPoint initial frame unverified",
+            )
+            self.focus_check()
+            self.log(
+                "prepared", background=True, window_size=list(first.pixels.size), host=self.witness.report()
+            )
+            goal = original()
+            start = time.time()
+            self.host = Witness()
+            self.submitted = time.monotonic()
+            self.log("begin", goal_sha256=hashlib.sha256(goal.encode()).hexdigest())
+            try:
+                status = await c.run(goal, args)
+            except Exception as exc:
+                status = explanation(exc)
+            self.log("end", status=status)
+            self.focus_check()
+            if not c.safety_stop.is_set():
+                last = await c.after(time.monotonic_ns() + 350_000_000)
+                words = " ".join(await asyncio.to_thread(ocr, last)).lower()
+                self.log(
+                    "verified",
+                    frame=last.frame,
+                    still_gallery="blank presentation" in words,
+                    frame_changed=last.pixels != first.pixels,
+                    file=observe(self.win, start),
+                )
+            else:
+                self.log("rejected", reason="bound window unavailable")
+        except (Exception, asyncio.CancelledError) as e:
+            self.log(
+                "stop", reason="focus" if self.focus else (str(e) if isinstance(e, Stop) else explanation(e))
+            )
+        finally:
+            if source:
+                source.cancel()
+                await asyncio.gather(source, return_exceptions=True)
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+            # Only dismiss the exact, unedited startup gallery opened above.
+            if (
+                self.gallery
+                and self.app
+                and self.win
+                and not self.app.isActive()
+                and not self.app.isTerminated()
+                and list(attr(self.root, "AXWindows") or []) == [self.win]
+                and not attr(self.win, "AXDocument")
+                and not attr(self.win, "AXEdited")
+                and any(attr(child, "AXRole") == "AXTabGroup" for child in attr(self.win, "AXChildren") or [])
+                and any(
+                    attr(t, "AXTitle") in ("Recent", "最近")
+                    for child in attr(self.win, "AXChildren") or []
+                    for t in attr(child, "AXChildren") or []
+                )
+            ):
+                self.app.terminate()
+                await asyncio.sleep(0.65)
+            self.screen.close()
+            await asyncio.sleep(0.6)
+            self.log(
+                "cleanup",
+                focus=self.focus,
+                submitted=self.submitted is not None,
+                restored=screens() == original_screens,
+                host=self.witness.report(),
+                task_host=self.host.report() if self.host else None,
+                still_open=bool(instances()),
+            )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model-dir", type=Path, required=True)
+    parser.add_argument("--allow-test-start", action="store_true", required=True)
+    args = parser.parse_args()
+    assert (args.model_dir / "Qwen3.6-35B-A3B-Q4_K_M.gguf").is_file()
+    asyncio.run(Trial().run(args))

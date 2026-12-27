@@ -14,7 +14,7 @@ def verify():
     binary = root / "app/build/MiniSkydiveDesk.app/Contents/MacOS/MiniSkydiveDesk"
     probe = Witness()
     start = time.monotonic()
-    with subprocess.Popen([binary, "--verify-live"], stdout=sys.stderr) as child:
+    with subprocess.Popen([binary, "--vm", "--verify-live"], stdout=sys.stderr) as child:
         while child.poll() is None:
             probe.check()
             time.sleep(1 / 60)

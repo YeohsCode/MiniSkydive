@@ -1,9 +1,12 @@
 import AppKit
 
+let nativeDesk = !CommandLine.arguments.dropFirst().contains("--vm")
 let appNames = [
     ("com.apple.TextEdit", "文本编辑", "doc.text"),
     ("com.apple.Safari", "Safari", "safari"),
-    ("com.apple.calculator", "计算器", "plus.forwardslash.minus"),
+    nativeDesk
+        ? ("com.microsoft.Powerpoint", "PowerPoint", "rectangle.on.rectangle")
+        : ("com.apple.calculator", "计算器", "plus.forwardslash.minus"),
 ]
 let appType = NSPasteboard.PasteboardType("ai.miniskydive.desk.app")
 let teal = NSColor(srgbRed: 0.02, green: 0.44, blue: 0.39, alpha: 1)

@@ -1,4 +1,6 @@
-# 独立桌面
+# 虚拟机实验
+
+现仅由 `--vm` 选择。默认的[本机工作区](../../DESK.md)另行实现。
 
 2026-12-26。`start_app.sh → start_stream.sh → skydive_agent.stream_session` 的单窗口路径以前可向前台窗口投递按键与鼠标事件。普通 Mission Control 空间能分开窗口，通用粘贴板仍在同一登录会话共享。这里增加独立的 macOS 会话，保留原版基线和旧实验快照。桌面管理与选择主模型互相独立。
 

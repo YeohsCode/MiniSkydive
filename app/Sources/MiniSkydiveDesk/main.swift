@@ -4,18 +4,31 @@ final class Delegate: NSObject, NSApplicationDelegate {
     let desk = Desktop()
     let service = Service()
     let arguments = Array(CommandLine.arguments.dropFirst())
-    var verifying: Bool { arguments == ["--verify-live"] }
+    var verifying: Bool { arguments == ["--vm", "--verify-live"] }
     let liveCheck = LiveCheck()
     var status: NSStatusItem!
     var menu = NSMenu()
     let interrupt = NSMenuItem(title: "打断当前任务", action: #selector(stop), keyEquivalent: "")
     var shuttingDown = false
+    var focusWatcher: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         desk.sink = { [weak self] in self?.service.send($0) }
         if !verifying { installMenu() }
+        if nativeDesk {
+            focusWatcher = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) { [weak self] event in
+                guard let self, self.desk.running,
+                    let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                    app.bundleIdentifier == self.desk.active
+                else { return }
+                self.desk.interrupt()
+            }
+        }
         do {
-            try service.launch(verifying ? [] : arguments.filter { $0 != "--hidden" }) { [weak self] event in
+            try service.launch(verifying ? ["--vm"] : arguments.filter { $0 != "--hidden" }) {
+                [weak self] event in
                 self?.receive(event)
             }
         } catch {
@@ -73,7 +86,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         interrupt.target = self
         menu.addItem(interrupt)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "结束临时桌面…", action: #selector(endSession), keyEquivalent: "").target = self
+        menu.addItem(
+            withTitle: nativeDesk ? "结束本机工作区…" : "结束临时桌面…", action: #selector(endSession), keyEquivalent: ""
+        ).target = self
         desk.didUpdate = { [weak self] in
             guard let self else { return }
             interrupt.isEnabled = desk.running
@@ -105,10 +120,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if !service.process.isRunning { return .terminateNow }
         if shuttingDown { return .terminateLater }
         let warning = NSAlert()
-        warning.messageText = "结束临时桌面？"
-        warning.informativeText = "离开后，来宾里的应用和未导出的文稿都会清除。仅想收起桌面可点“隐藏”。"
+        warning.messageText = nativeDesk ? "还原窗口并退出？" : "结束临时桌面？"
+        warning.informativeText = nativeDesk ? "将窗口移回原来的位置，保留应用与文稿。" : "离开后，来宾里的应用和未导出的文稿都会清除。仅想收起桌面可点“隐藏”。"
         warning.addButton(withTitle: "继续使用")
-        warning.addButton(withTitle: "结束并清除")
+        warning.addButton(withTitle: nativeDesk ? "还原并退出" : "结束并清除")
         guard warning.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         shuttingDown = true
         desk.hide()
@@ -155,8 +170,10 @@ func verifyUI(_ url: URL) throws {
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
-if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--verify-ui" {
-    try verifyUI(URL(fileURLWithPath: CommandLine.arguments[2]))
+if Array(CommandLine.arguments.dropFirst().dropLast())
+    == (nativeDesk ? ["--verify-ui"] : ["--vm", "--verify-ui"])
+{
+    try verifyUI(URL(fileURLWithPath: CommandLine.arguments.last!))
 } else {
     let delegate = Delegate()
     application.delegate = delegate
