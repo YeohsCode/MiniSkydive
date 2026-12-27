@@ -29,13 +29,12 @@ ALLOWED = KEYS | {
     "cmd+b",
     "cmd+i",
     "cmd+u",
-    "cmd+f",
     "enter",
     "return",
     "shift+left",
     "shift+right",
 }
-PPT_KEYS = {"cmd+d", "cmd+s", "cmd+shift+s", "cmd+return"}
+PPT_KEYS = {"cmd+d", "cmd+s", "cmd+shift+n", "cmd+return"}
 FLAGS = {"cmd": Q.kCGEventFlagMaskCommand, "shift": Q.kCGEventFlagMaskShift}
 
 
@@ -64,6 +63,15 @@ def set_rect(root, rect):
             raise Protected("窗口不允许移动或调整大小")
 
 
+def blocked_dialog(win):
+    # PowerPoint may expose a modal save sheet as a direct child only.
+    return bool(
+        attr(win, "AXModal")
+        or attr(win, "AXSheets")
+        or any(attr(child, "AXRole") == "AXSheet" for child in attr(win, "AXChildren") or ())
+    )
+
+
 def focused(bundle):
     if not bundle or bundle in BLOCKED or not X.AXIsProcessTrusted():
         raise Protected("请检查应用和辅助功能授权")
@@ -78,7 +86,7 @@ def focused(bundle):
         win is None
         or attr(win, "AXFullScreen")
         or attr(win, "AXMinimized")
-        or attr(win, "AXModal")
+        or blocked_dialog(win)
         or attr(win, "AXSubrole") != "AXStandardWindow"
     ):
         raise Protected("请先选中普通窗口，关闭对话框并退出全屏")
@@ -199,7 +207,7 @@ class Target:
                 raise Protected("PowerPoint 已切换到前台或退出")
             new = attr(self.root, "AXFocusedWindow")
             if new and new != self.win and self.sole_window(new):
-                if attr(new, "AXDocument") or attr(new, "AXModal") or attr(new, "AXSheets"):
+                if attr(new, "AXDocument") or blocked_dialog(new):
                     raise Protected("新窗口不是未保存的普通文稿")
                 if (
                     re.fullmatch(r"(?:Presentation|演示文稿) ?[0-9]+", str(attr(new, "AXTitle")))
@@ -219,7 +227,7 @@ class Target:
                         or not self.sole_window(new)
                         or self.app.isActive()
                         or attr(new, "AXDocument")
-                        or attr(new, "AXSheets")
+                        or blocked_dialog(new)
                     ):
                         raise Protected("文稿未进入扩展屏")
                     if self.app.isHidden() and X.AXUIElementSetAttributeValue(self.root, "AXHidden", False):
@@ -277,8 +285,7 @@ class Target:
             or str(self.app.bundleIdentifier()) != self.bundle
             or self.app.processIdentifier() != pid
             or attr(self.root, "AXFocusedWindow") != self.win
-            or attr(self.win, "AXModal")
-            or attr(self.win, "AXSheets")
+            or blocked_dialog(self.win)
             or not same_rect(bounds(self.win), self.window.bounds)
             or not contains(display.rect, self.window.bounds)
             or window_by_id(self.window.number) != self.window

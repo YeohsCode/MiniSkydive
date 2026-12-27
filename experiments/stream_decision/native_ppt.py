@@ -21,7 +21,7 @@ from helljumper.platforms.macos.desktop import attr, bounds
 from scenarios import ocr
 from skydive_native.display import Display, screens
 from skydive_native.engine import Channel
-from skydive_native.windows import PPT, Target, set_rect, place
+from skydive_native.windows import PPT, Target, set_rect, place, contains, blocked_dialog
 from skydive_native.session import explanation
 from stream_decision.isolation import Witness
 from stream_decision.native_browser import Browser, TwoWindows
@@ -38,6 +38,34 @@ def ensure(test, message):
 
 def instances():
     return A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(PPT)
+
+
+def check_empty(path):
+    # No package writes. Only accept an existing disposable zero-slide copy.
+    folder = Path(__file__).resolve().parents[2] / "runs"
+    ensure(
+        path.resolve().is_relative_to(folder)
+        and path.suffix.lower() == ".pptx"
+        and not path.is_symlink()
+        and path.is_file()
+        and path.stat().st_nlink == 1,
+        "use an existing standalone test fixture under runs",
+    )
+    ensure(
+        hashlib.sha256(path.read_bytes()).hexdigest()
+        == "e10cc9e120961f6bd4074a373c9c80d2a06c497157e8f4972977b7bea83a8f34",
+        "not a known zero-slide fixture",
+    )
+
+
+def belongs(document, path):
+    url = urlparse(str(attr(document, "AXDocument") or ""))
+    return (
+        url.scheme == "file"
+        and url.netloc in ("", "localhost")
+        and Path(unquote(url.path)) == path
+        and not path.is_symlink()
+    )
 
 
 def observe(document, started):
@@ -179,13 +207,18 @@ class Trial:
                 return
             await asyncio.sleep(0.015)
 
-    async def prepare(self):
+    async def prepare(self, empty=None):
         ensure(not instances(), "PowerPoint already running")
         ensure(X.AXIsProcessTrusted() and Q.CGPreflightScreenCaptureAccess(), "permissions unavailable")
         await self.screen.start()
         ensure(not instances(), "PowerPoint opened elsewhere")
         proc = await asyncio.create_subprocess_exec(
-            "/usr/bin/open", "-g", "-j", "-a", "/Applications/Microsoft PowerPoint.app"
+            "/usr/bin/open",
+            "-g",
+            "-j",
+            "-a",
+            "/Applications/Microsoft PowerPoint.app",
+            *([str(empty)] if empty else []),
         )
         ensure(await proc.wait() == 0, "launch failed")
         async with asyncio.timeout(25):
@@ -199,6 +232,30 @@ class Trial:
         self.focus_check()
         ensure(self.app.isHidden(), "PowerPoint did not stay hidden on launch")
         (self.win,) = attr(self.root, "AXWindows")
+        if empty:
+            ensure(
+                belongs(self.win, empty) and not blocked_dialog(self.win),
+                "unexpected document",
+            )
+            set_rect(self.win, place(self.screen.rect, bounds(self.win)))
+            await asyncio.sleep(0.4)
+            self.focus_check()
+            ensure(
+                self.app.isHidden()
+                and contains(self.screen.rect, bounds(self.win))
+                and belongs(self.win, empty),
+                "position not confirmed",
+            )
+            ensure(
+                not X.AXUIElementSetAttributeValue(self.root, "AXHidden", False), "could not show document"
+            )
+            await asyncio.sleep(0.6)
+            target = await Target.join(PPT, self.screen)
+            ensure(
+                target.win == self.win and belongs(target.win, empty) and target.sole_window(self.win),
+                "window mismatch",
+            )
+            return target
         ensure(
             not attr(self.win, "AXDocument") and not attr(self.win, "AXModal"), "unexpected launch document"
         )
@@ -235,7 +292,9 @@ class Trial:
         windows = asyncio.create_task(asyncio.to_thread(self.monitor_windows, quit_event))
         source = c = None
         try:
-            target = await self.prepare()
+            if args.empty:
+                check_empty(args.empty)
+            target = await self.prepare(args.empty)
             if args.browser:
                 self.browser = Browser(self.screen, args.binary)
                 blank = await self.browser.start()
@@ -249,12 +308,21 @@ class Trial:
             first = await c.after(time.monotonic_ns() + 400_000_000)
             words = " ".join(await asyncio.to_thread(ocr, first)).lower()
             ensure(
-                ("blank" in words and "presentation" in words) or "空白演示" in words,
+                (
+                    ("click to add first slide" in words or "单击添加第一张幻灯片" in words)
+                    and observe(target.win, 0)["slides"] == 0
+                )
+                if args.empty
+                else ("blank" in words and "presentation" in words) or "空白演示" in words,
                 "PowerPoint initial frame unverified",
             )
             self.focus_check()
             self.log(
-                "prepared", background=True, window_size=list(first.pixels.size), host=self.witness.report()
+                "prepared",
+                background=True,
+                zero_slide=bool(args.empty),
+                window_size=list(first.pixels.size),
+                host=self.witness.report(),
             )
             goal = original()
             start = time.time()
@@ -269,19 +337,24 @@ class Trial:
             self.focus_check()
             if not c.safety_stop.is_set():
                 if self.browser and c.web:
-                    c.web = False
-                    c.latest = None
+                    c.select(False)
                 last = await c.after(time.monotonic_ns() + 350_000_000)
                 words = " ".join(await asyncio.to_thread(ocr, last)).lower()
+                if args.empty:
+                    ensure(belongs(target.win, args.empty), "document changed")
                 self.log(
                     "verified",
+                    stale_callbacks=getattr(c, "stale_callbacks", 0),
+                    shows_zero="click to add first slide" in words,
+                    shows_three="slide 3 of 3" in words,
                     frame=last.frame,
                     still_gallery="blank presentation" in words,
                     frame_changed=last.pixels != first.pixels,
                     slide_one="slide 1 of 1" in words,
                     empty_title="click to add title" in words,
                     empty_subtitle="click to add subtitle" in words,
-                    file=observe(target.win, start),
+                    file=observe(target.win, 0 if args.empty else start),
+                    written_since_submit=args.empty.stat().st_mtime >= start if args.empty else None,
                 )
             else:
                 self.log("rejected", reason="bound window unavailable")
@@ -297,6 +370,25 @@ class Trial:
                 await self.browser.close()
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
+            if (
+                args.empty
+                and c
+                and not self.focus
+                and not self.app.isActive()
+                and belongs(self.win, args.empty)
+                and c.target.sole_window(self.win)
+                and not blocked_dialog(self.win)
+            ):
+                # Avoid eliciting save dialogs. Never save after the task.
+                if (
+                    self.events
+                    and self.events[-1].get("shows_zero")
+                    and not self.events[-1].get("frame_changed")
+                ):
+                    self.app.terminate()
+                    await asyncio.sleep(0.65)
+                else:
+                    X.AXUIElementSetAttributeValue(self.root, "AXHidden", True)
             # Only dismiss the exact, unedited startup gallery opened above.
             if (
                 self.gallery
@@ -351,7 +443,12 @@ if __name__ == "__main__":
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--allow-test-start", action="store_true", required=True)
+    parser.add_argument(
+        "--empty", type=Path, help="Open an existing disposable zero-slide fixture under runs"
+    )
     args = parser.parse_args()
+    if args.empty:
+        args.empty = args.empty.absolute()
     assert (args.model_dir / "Qwen3.6-35B-A3B-Q4_K_M.gguf").is_file()
     with tempfile.TemporaryDirectory(prefix="skydive-ppt-") as build:
         if args.browser:

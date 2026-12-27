@@ -311,7 +311,11 @@ class WindowSwitch(unittest.IsolatedAsyncioTestCase):
         c.publish(Frame(21, c.origin + 1, 7, 0))
         self.assertIsNone(c.latest)
         c.publish(Frame(11, c.origin + 1000000, 9, 0))
-        c.web = True
+        with patch("stream_decision.native_browser.time.monotonic_ns", return_value=c.origin + 2000000):
+            c.select(True)
+        c.publish(Frame(21, c.origin + 500000, 1, 0))
+        self.assertIsNone(c.latest)
+        self.assertEqual(c.stale_callbacks, 1)
         c.publish(Frame(11, c.origin + 2000000, 10, 0))
         c.publish(Frame(21, c.origin + 3000000, 1, 0))
         self.assertEqual(c.latest.window, 21)
@@ -328,3 +332,67 @@ class WindowSwitch(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Protected):
                 await Target.join(PPT, Mock())
             move.assert_not_called()
+
+    def test_sheet_without_axsheets_blocks_input(self):
+        from skydive_native.windows import blocked_dialog
+
+        win, sheet = object(), object()
+        data = {(win, "AXChildren"): [sheet], (sheet, "AXRole"): "AXSheet"}
+        with patch("skydive_native.windows.attr", side_effect=lambda obj, k: data.get((obj, k))):
+            self.assertTrue(blocked_dialog(win))
+            data[sheet, "AXRole"] = "AXGroup"
+            self.assertFalse(blocked_dialog(win))
+
+    def test_new_slide_shortcut_scoped_to_powerpoint(self):
+        self.assertIn("cmd+shift+n", grammar(PPT))
+        self.assertEqual(command("press cmd+shift+n", PPT).args["keys"][-1], "n")
+        for chord, bundle in (("cmd+shift+n", "org.example.Other"), ("cmd+shift+s", PPT), ("cmd+f", PPT)):
+            with self.assertRaises(Protected):
+                command("press " + chord, bundle)
+
+    async def test_repeated_pending_navigation_not_a_success(self):
+        from stream_decision.native_browser import Browser
+
+        b = Browser(Mock(), None)
+        b.verify = Mock()
+        b.process = Mock()
+        b.process.stdin.drain = AsyncMock()
+        b.process.stdout.readline = AsyncMock(side_effect=[b"failed\n", b"loaded\n", b""])
+        url = "https://commons.wikimedia.org/wiki/Main_Page"
+        self.assertEqual(await b.navigate(url), "failed")
+        self.assertEqual(await b.navigate(url), "loaded")
+        self.assertEqual(await b.navigate(url), "unchanged")
+        self.assertEqual(b.process.stdin.write.call_count, 2)
+        with self.assertRaises(Protected):
+            await b.navigate("https://en.wikipedia.org/wiki/Photograph")
+
+    def test_empty_fixture_is_read_only_and_bound_to_runs(self):
+        from stream_decision.native_ppt import Stop, check_empty, belongs
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            filename = Path(directory) / "already here.pptx"
+            with self.assertRaises(Stop):
+                check_empty(filename)
+            self.assertFalse(filename.exists())
+            filename.write_bytes(b"unrelated")
+            with self.assertRaises(Stop):
+                check_empty(filename)
+            self.assertEqual(filename.read_bytes(), b"unrelated")
+            with patch("stream_decision.native_ppt.attr", return_value=filename.as_uri()):
+                self.assertTrue(belongs(object(), filename))
+                self.assertFalse(belongs(object(), filename.with_name("other.pptx")))
+            with patch(
+                "stream_decision.native_ppt.attr", return_value="https://example.org/already%20here.pptx"
+            ):
+                self.assertFalse(belongs(object(), filename))
+
+    async def test_navigation_not_sent_to_another_origin(self):
+        from stream_decision.native_browser import Browser
+
+        b = Browser(Mock(), None)
+        b.verify = Mock()
+        b.process = Mock()
+        with self.assertRaises(Protected):
+            await b.navigate("https://evil.example.net/images.pexels.com")
+        b.process.stdin.write.assert_not_called()

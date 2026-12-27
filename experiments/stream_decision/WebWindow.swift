@@ -9,6 +9,47 @@ final class Reader: NSObject, WKNavigationDelegate {
         "images.pexels.com", "pixabay.com",
     ]
     let bar = NSTextField(labelWithString: "about:blank")
+    private var pending: WKNavigation?
+    private var ok = false
+
+    func request(_ url: URL, in view: WKWebView) {
+        guard pending == nil else { exit(6) }
+        ok = false
+        pending = view.load(URLRequest(url: url))
+        guard pending != nil else { exit(7) }
+    }
+
+    private func complete(_ navigation: WKNavigation?, success: Bool) {
+        guard let pending, navigation === pending else { return }
+        self.pending = nil
+        print(success && ok ? "loaded" : "failed")
+        fflush(stdout)
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        complete(navigation, success: true)
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        complete(navigation, success: false)
+    }
+
+    func webView(
+        _ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error
+    ) {
+        complete(navigation, success: false)
+    }
+
+    func webView(
+        _ view: WKWebView, decidePolicyFor response: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
+            ok = response.canShowMIMEType && (200..<300).contains(http.statusCode)
+        }
+        decisionHandler(response.canShowMIMEType ? .allow : .cancel)
+    }
+
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
@@ -21,7 +62,7 @@ final class Reader: NSObject, WKNavigationDelegate {
             decisionHandler(.cancel)
             return
         }
-        bar.stringValue = url.absoluteString
+        if action.targetFrame?.isMainFrame == true { bar.stringValue = url.absoluteString }
         decisionHandler(.allow)
     }
 }
@@ -66,7 +107,7 @@ fflush(stdout)
 DispatchQueue.global().async {
     while let line = readLine() {
         if let url = URL(string: line) {
-            DispatchQueue.main.async { browser.load(URLRequest(url: url)) }
+            DispatchQueue.main.async { reader.request(url, in: browser) }
         }
     }
     DispatchQueue.main.async {

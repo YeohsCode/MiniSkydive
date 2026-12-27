@@ -36,6 +36,7 @@ class Browser:
         self.binary = binary
         self.display = display
         self.process = self.number = None
+        self.loaded = None
 
     async def start(self):
         self.process = await asyncio.create_subprocess_exec(
@@ -84,6 +85,29 @@ class Browser:
         ):
             raise Protected("浏览器窗口已变更")
 
+    async def navigate(self, url):
+        self.verify()
+        if not permitted(url):
+            raise Protected("未授权网址")
+        if self.loaded == url:
+            return "unchanged"
+        self.loaded = None
+        self.process.stdin.write((url + "\n").encode())
+        await self.process.stdin.drain()
+        # One outstanding request. A timeout ends this channel, so a late
+        # acknowledgement cannot be mistaken for a different navigation.
+        try:
+            status = await asyncio.wait_for(self.process.stdout.readline(), 10)
+        except TimeoutError as exc:
+            raise Protected("网页加载超时") from exc
+        self.verify()
+        if status == b"failed\n":
+            return "failed"
+        if status != b"loaded\n":
+            raise Protected("网页状态不可用")
+        self.loaded = url
+        return "loaded"
+
     async def close(self):
         if self.process and self.process.returncode is None:
             self.process.stdin.close()
@@ -100,6 +124,13 @@ class TwoWindows(Channel):
         super().__init__(display, target, **kw)
         self.browser = browser
         self.web = False
+        self.selected_ns = self.origin
+        self.stale_callbacks = 0
+
+    def select(self, web):
+        self.web = web
+        self.latest = None
+        self.selected_ns = time.monotonic_ns()
 
     def policy(self):
         system, rules = super().policy()
@@ -126,8 +157,15 @@ browser has no access to the system clipboard. Verify every result on screen bef
         self.browser.verify()
 
     def publish(self, view):
-        if self.web == (view.window == self.browser.number):
-            super().publish(view)
+        expected = self.browser.number if self.web else self.target.window.number
+        if view.window != expected:
+            return
+        # Both live collectors have their own queues. A delayed callback
+        # from before the switch must not enter the model's ordered stream.
+        if view.callback_ns < self.selected_ns:
+            self.stale_callbacks += 1
+            return
+        super().publish(view)
 
     async def web_stream(self):
         async with aclosing(capture(4, self.browser.number, max_width=1280, capture_fps=24)) as frames:
@@ -157,17 +195,14 @@ browser has no access to the system clipboard. Verify every result on screen bef
                 return ActionResult(cmd, ok=False)
             return await super().execute(cmd, frame)
         self.current()
+        status = None
         if cmd.verb == "open_url":
-            url = cmd.args["text"]
-            if not permitted(url):
-                raise Protected("未授权网址")
-            self.browser.process.stdin.write((url + "\n").encode())
-            await self.browser.process.stdin.drain()
-            self.web = True
+            self.select(True)
+            status = await self.browser.navigate(cmd.args["text"])
         else:
-            self.web = cmd.args["text"] == "Browser"
+            self.select(cmd.args["text"] == "Browser")
         self.last_post = time.monotonic_ns()
         self.latest = None
-        after = await self.after(self.last_post + 400_000_000)
-        self.log("view", browser=self.web, frame=after.frame, verb=cmd.verb)
-        return ActionResult(cmd)
+        after = await self.after(self.last_post + 250_000_000)
+        self.log("view", browser=self.web, frame=after.frame, verb=cmd.verb, navigation=status)
+        return ActionResult(cmd, ok=status not in ("failed", "unchanged"))

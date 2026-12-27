@@ -65,7 +65,7 @@ def command(line, bundle, manual=False):
         line,
         dict(id="native", app="Window"),
         allow_text=True,
-        additional_keys=PPT_KEYS if bundle == PPT else (),
+        additional_keys=ALLOWED | (PPT_KEYS if bundle == PPT else set()),
     )
     if not cmd:
         return None
@@ -87,6 +87,7 @@ class Steps(Controller):
         self.armed = True
         self.unchanged = None
         self.attempts = {}
+        self.unsupported = False
 
     async def __call__(self, line, basis):
         # Bound alternating retries after an unconfirmed edit as well as
@@ -95,7 +96,10 @@ class Steps(Controller):
             if line.startswith("type ") and line in self.attempts:
                 self.video.log("rejected", reason="duplicate_unconfirmed_input")
                 return "Previous input unverified.", "unverified"
+        self.unsupported = False
         reply, stop = await super().__call__(line, basis)
+        if self.unsupported and not stop:
+            reply = "No clickable control at that point. Nothing sent. Use a different control or an available keyboard shortcut."
         if self.unchanged is not None:
             if self.video.current().pixels != self.unchanged:
                 self.unchanged = None
@@ -137,7 +141,10 @@ class Channel:
         return command(line, self.target.bundle)
 
     def policy(self):
-        return COMMON + "\nCurrent application: " + self.target.bundle + ".", grammar(self.target.bundle)
+        system = COMMON + "\nCurrent application: " + self.target.bundle + "."
+        if self.target.bundle == PPT:
+            system += "\nPowerPoint shortcuts: cmd+shift+n inserts a slide, cmd+d duplicates the selection, cmd+s saves. Only accessible controls support background clicks."
+        return system, grammar(self.target.bundle)
 
     def check(self):
         if self.safety_stop.is_set():
@@ -246,6 +253,7 @@ class Channel:
         except Unavailable:
             if not self.observer:
                 raise Protected("点位没有可按下的控件")
+            self.observer.unsupported = True
             self.log("rejected", reason="no_action", point=self.input.point)
             return ActionResult(cmd, ok=False)
         finally:
