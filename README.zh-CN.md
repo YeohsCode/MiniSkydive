@@ -133,7 +133,31 @@ cp -n .env.example .env.local
 
 在 **系统设置 → 隐私与安全性** 中授予实际控制桌面的进程 **辅助功能** 和 **屏幕录制** 权限。只有使用语音输入才需要麦克风权限。
 
-### 本地三页 PPT 验收
+### MiniCPM-o 5.5 云端视频观察（可选，默认关闭）
+
+仅接入原生 `/v1/session` 会话。主模型、图片协议和执行器保持独立。启用后，任务期间指定屏幕的视频会传给面壁中国大陆 API，可能计费；不采集麦克风音频给观察器。仅在专用无隐私屏幕使用。密钥用 `MODELBEST_API_KEY_FILE` 指向单行密钥文件，或设置 `MODELBEST_API_KEY`，不要填到主模型的 `SKYDIVE_API_TOKEN`。
+
+```bash
+export SKYDIVE_MINICPM_OBSERVER=1 SKYDIVE_CAPTURE_DISPLAY_ID=2
+export MODELBEST_API_KEY_FILE="$HOME/Downloads/ModelBest.txt"
+.venv/bin/python -m skydive_agent.cli serve --config config.toml
+```
+
+`2` 仅为示例，先核对实际显示器 ID。使用支持 ScreenCaptureKit `media.frame.meta` 的原生 WebSocket 客户端，并在启动客户端时传入相同的显示器 ID。本分支的 `start_app.sh` 和要求 `MINISKYDIVE_WINDOW` 的管道客户端并非该入口。测试前检查 [接入报告与实测条件](docs/minicpm-o-5.5-regression.md)。
+
+可选的 `SKYDIVE_FAST_LATEST_VISUAL_TURN=1` 仅改变常规快速决策的请求：保留历史文字与最近一个带图轮次的全部画面，不再重发更早轮次的图片。默认关闭。它不改变 5.5 视频流、历史存储或验收请求的裁剪规则；可能降低前缀缓存复用率或丢失跨轮视觉线索，不能把单步提速当成整题提速。
+
+### 纯 MiniCPM-o 5.5（独立实验）
+
+[运行方法和实机结果](docs/minicpm-solo-desktop.md) · [通用桌面入口](experiments/solo_desktop.py) · [海报实验入口](experiments/solo_poster.py)。仅连接面壁实时模型，不调用 Terra，不替换原来的辅助观察器。海报专用工具已在一次实机回归中完成带图三页 PPTX、保存和重开检查，耗时 83.421 秒，含两次同模型重连。未达 30 秒目标，不代表通用桌面路线或原版 A/B 成绩。
+
+### 同机后台输入（实验入口）
+
+[独立窗口执行器](experiments/private_window.py)在同一 macOS 登录会话内使用窗口级视频、逻辑指针和进程内私有文本剪贴板，不要求虚拟机。只接收显式指定的后台窗口，支持文本框和复选框；不支持 PowerPoint 位图插入、任意拖放或启动应用。它不是悬浮光标，也不会回退到物理输入。参见[运行和限制](docs/minicpm-o-5.5-regression.md)。
+
+### 本地三页 PPT 验收（旧版共享输入）
+
+以下旧入口会占用系统鼠标、前台焦点与剪贴板，不适合与用户同时操作。服务和验收器默认拒绝运行该测试；只有明确允许使用共享输入的独占测试环境才可设置 `SKYDIVE_ALLOW_SHARED_INPUT=1`。
 
 按[任务定义](experiments/tasks/yarlung_tarim_water_vapor_3slides.json)准备无私人信息的桌面，启动已配置模型的主运行时。关闭后台脚本，在终端执行：
 
@@ -141,7 +165,7 @@ cp -n .env.example .env.local
 SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py
 ```
 
-默认题为雅江水汽输送。可在测试命令前加 `SKYDIVE_PPT_TASK=qiongzhou`、`taiwan` 或 `tsushima`，三道桥梁题共用[施工方案评分规则](experiments/tasks/qiongzhou_bridge_3slides.json)。每题使用独立新会话。客户端和主运行时均需设置 `SKYDIVE_DESKTOP_TRIAL=1`、`SKYDIVE_CAPTURE_DISPLAY_ID=<实际显示器 ID>`、`SKYDIVE_TRIAL_START_APP='Google Chrome'`，先把新的 Chrome 空白窗口和 PowerPoint 启动页放在指定屏幕上。参见[耗时分析和验收口径](docs/desktop-ppt-latency.md)。
+默认题为雅江水汽输送。可在测试命令前加 `SKYDIVE_PPT_TASK=qiongzhou`、`taiwan` 或 `tsushima`，三道桥梁题共用[施工方案评分规则](experiments/tasks/qiongzhou_bridge_3slides.json)。每题使用独立新会话。客户端和主运行时均需设置 `SKYDIVE_DESKTOP_TRIAL=1`、`SKYDIVE_CAPTURE_DISPLAY_ID=<实际显示器 ID>`。从专用空桌面提交原句，不预开或聚焦浏览器、演示客户端。应用打开、窗口就绪和切换均计入整题时间。若应用进程已在其他屏幕运行，需标注，不能称为进程冷启动。历史[预开窗口实验](docs/desktop-ppt-latency.md)不可直接比时。
 
 只有输入 `RUN` 才会操作真实电脑。测试只向本机运行时提交指令，不生成文件、不下载素材。MiniSkydive 必须在浏览器取图、在演示客户端编辑保存。确认成品后按回车停表，再逐项评分。必须全部通过且用时严格小于 30 秒；普通单元测试不计为实测成绩。
 

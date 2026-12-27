@@ -18,11 +18,14 @@ Three-tier KV-cache-friendly memory architecture:
 """
 from __future__ import annotations
 
+import io
 import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
+
+from PIL import Image
 
 from ..config import ContextConfig
 from ..types import ScreenFrame, format_ts
@@ -79,7 +82,8 @@ class MemoryTurn:
 
 
 class SharedKVCacheMemory32K:
-    def __init__(self, system_prompt: str, cfg: ContextConfig | None = None):
+    def __init__(self, system_prompt: str, cfg: ContextConfig | None = None, *, align_pixels: bool = False):
+        self.align_pixels = align_pixels
         self.system_prompt = system_prompt  # Immutable across fast and slow calls (Message 0, never evicted).
         self.cfg = cfg or ContextConfig()
         self._effective_max_tokens: int = self.cfg.max_tokens
@@ -389,11 +393,18 @@ class SharedKVCacheMemory32K:
         self._needs_prefill = True
         return True
 
-    def messages(self) -> list[dict[str, Any]]:
-        """Return the exact OpenAI/vLLM multimodal message list (100% prefix-cache aligned)."""
+    def messages(self, *, latest_visual_turn: bool = False) -> list[dict[str, Any]]:
+        """Optionally omit older images from this request only, preserving visual sequences."""
         out: list[dict[str, Any]] = [{"role": "system", "content": self.system_prompt}]
+        latest = None
+        if latest_visual_turn:
+            latest = next((turn for turn in reversed(self._turns) if turn.frame or turn.extra_frames), None)
         for turn in self._turns:
-            out.append(self._format_message(turn.role, turn.text, turn.all_frames()))
+            frames = turn.all_frames()
+            if latest is not None and turn is not latest and frames:
+                out.append({"role": turn.role, "content": turn.text + "\n[Earlier images omitted from this request.]"})
+            else:
+                out.append(self._format_message(turn.role, turn.text, frames))
         return out
 
     def messages_with_ephemeral_user(
@@ -423,8 +434,7 @@ class SharedKVCacheMemory32K:
         out.append(self._format_message("user", stamped, frames))
         return out
 
-    @staticmethod
-    def _format_message(role: str, text: str, frames: list[ScreenFrame] | ScreenFrame | None) -> dict[str, Any]:
+    def _format_message(self, role: str, text: str, frames: list[ScreenFrame] | ScreenFrame | None) -> dict[str, Any]:
         if frames is None:
             frame_list: list[ScreenFrame] = []
         elif isinstance(frames, ScreenFrame):
@@ -437,6 +447,8 @@ class SharedKVCacheMemory32K:
         if text:
             parts.append({"type": "text", "text": text})
         for fr in frame_list:
+            if self.align_pixels and (fr.width % 32 or fr.height % 32):
+                fr = padded_pixel_frame(fr)
             parts.append({"type": "image_url", "image_url": {"url": fr.data_url()}})
         return {"role": role, "content": parts}
 
@@ -473,3 +485,18 @@ class SharedKVCacheMemory32K:
 
 # Backwards-compatible alias reflecting 128K default window
 SharedKVCacheMemory128K = SharedKVCacheMemory32K
+
+
+def padded_pixel_frame(frame: ScreenFrame) -> ScreenFrame:
+    """Pad only the model canvas; never stretch the clickable content."""
+    width, height = ((size + 31) // 32 * 32 for size in (frame.width, frame.height))
+    if (width, height) == (frame.width, frame.height):
+        return frame
+    with Image.open(io.BytesIO(frame.jpeg_bytes)) as image:
+        if image.size != (frame.width, frame.height):
+            raise ValueError("Unexpected screenshot size")
+        canvas = Image.new("RGB", (width, height), "black")
+        canvas.paste(image, (0, 0))
+        buffer = io.BytesIO()
+        canvas.save(buffer, "JPEG", quality=80)
+    return replace(frame, jpeg_bytes=buffer.getvalue(), width=width, height=height, mime_type="image/jpeg", saved_path=None)

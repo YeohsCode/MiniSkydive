@@ -69,6 +69,7 @@ def test_presentation_scores_elapsed_time_only_after_verification(task):
 
 @pytest.mark.skipif(os.getenv("SKYDIVE_RUN_VISIBLE_PPT") != "1", reason="Requires an attended macOS desktop")
 def test_visible_presentation_on_local_desktop():
+    assert os.getenv("SKYDIVE_ALLOW_SHARED_INPUT") == "1", "This legacy trial uses the physical mouse and system clipboard"
     task = TASKS[os.getenv("SKYDIVE_PPT_TASK", "yarlung")]
     assert sys.platform == "darwin" and sys.stdin.isatty(), "Run on macOS with pytest -s"
     setup_started = time.monotonic()
@@ -89,10 +90,15 @@ def test_visible_presentation_on_local_desktop():
             f"Check SKYDIVE_CAPTURE_DISPLAY_ID: target={desktop['pinned_display']}, capture={desktop['capture_display']}"
         )
         session_id = desktop["session_id"]
+        observe = os.getenv("SKYDIVE_MINICPM_OBSERVER") == "1"
+        if observe:
+            assert desktop.get("video_observer") == "idle", "Start the server with the 5.5 observer enabled"
+            print("MiniCPM-o 5.5 云端观察：任务期间该屏幕的实时视频将发往面壁，音频为静音。")
+        else:
+            assert desktop.get("video_observer", "off") == "off", "Explicitly enable cloud observation in the test too"
         print(f"显示器 {desktop['capture_display']}，条件动作组={desktop['guarded_action_stages']}，会话 {session_id}")
         print(task["initial_state"], task["instruction"], sep="\n")
-        assert input("确认已禁用后台脚本、屏幕无隐私内容且允许真实键鼠操作。输入 RUN 后有 5 秒切回测试窗口：") == "RUN"
-        time.sleep(5)
+        assert input("确认测试屏幕无隐私内容且允许真实键鼠操作。输入 RUN 立即提交，不要预开应用：") == "RUN"
         started = time.monotonic()
         print("提交：", datetime.now().astimezone().isoformat(timespec="milliseconds"), session_id, flush=True)
         try:
@@ -105,6 +111,10 @@ def test_visible_presentation_on_local_desktop():
             raise
         else:
             print(datetime.now().astimezone().isoformat(timespec="milliseconds"), f"运行时结束：{response['status']}，已用 {time.monotonic() - started:.3f}s")
+            if observe:
+                observer = response.get("video_observer", {})
+                print("实时观察：", observer)
+                assert observer.get("status") == "streaming" and observer["counts"].get("committed", 0) >= 2
             assert response["status"] == "completed", response["status"]
             assert response["goal"] == task["instruction"]
             input("确认已在演示客户端逐页查看保存后的成品，按回车停止计时：")

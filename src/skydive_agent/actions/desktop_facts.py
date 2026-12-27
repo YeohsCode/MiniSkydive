@@ -169,28 +169,37 @@ def frontmost_window_info() -> tuple[str, str, bool]:
         return "", "", False
 
 
-def clipboard_kind() -> str:
-    """仅返回当前剪贴板数据类型（image / file / text / empty），不读取实际内容。"""
+def clipboard_metadata() -> tuple[int, str] | None:
+    """Read only the pasteboard generation and format, never the contents."""
     if sys.platform != "darwin":
-        return ""
+        return None
     try:
         from AppKit import NSPasteboard
 
-        types = set(NSPasteboard.generalPasteboard().types() or [])
+        board = NSPasteboard.generalPasteboard()
+        generation = int(board.changeCount())
+        types = set(board.types() or [])
+        if generation != board.changeCount():
+            return None
         if not types:
-            return "empty"
+            return generation, "empty"
         if types.intersection({"public.file-url", "NSFilenamesPboardType"}):
-            return "file"
+            return generation, "file"
         if types.intersection({
             "public.png", "public.tiff", "public.jpeg", "public.heic",
             "public.webp", "com.compuserve.gif", "NSTIFFPboardType",
         }):
-            return "image"
+            return generation, "image"
         if types.intersection({"public.utf8-plain-text", "NSStringPboardType", "public.url"}):
-            return "text"
-        return "other"
+            return generation, "text"
+        return generation, "other"
     except Exception:
-        return ""
+        return None
+
+
+def clipboard_kind() -> str:
+    metadata = clipboard_metadata()
+    return metadata[1] if metadata else ""
 
 
 class DesktopFactTracker:

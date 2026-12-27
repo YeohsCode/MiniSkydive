@@ -129,6 +129,9 @@ class SessionManager:
                     "tasks_processed": sess.runtime._tasks_processed,
                     "guarded_action_stages": sess.runtime._stages_enabled,
                     "capture_display": sess.display_id if sess.latest_app_frame is not None else None,
+                    "video_observer": sess.runtime.video_observer.status if sess.runtime.video_observer else (
+                        "idle" if sess.runtime.cfg.agent.minicpm_observer else "off"
+                    ),
                     "pinned_display": sess.window_target.display if sess.window_target else None,
                     "fresh_frame": "fresh_frame" in sess.client_capabilities,
                     "context": sess.runtime.memory.stats(),
@@ -159,12 +162,14 @@ def _extract_session_id(conn: Request | WebSocket, body: dict[str, Any] | None =
     return None
 
 
-def _is_loopback_request(req: Request) -> bool:
+def _is_loopback_request(req: Request | WebSocket) -> bool:
     host = (req.client.host if req.client else "") or ""
     return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "testclient")
 
 
 def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None = None) -> Starlette:
+    if os.getenv("SKYDIVE_DESKTOP_TRIAL") == "1" and os.getenv("SKYDIVE_ALLOW_SHARED_INPUT") != "1":
+        raise RuntimeError("Legacy desktop trials share system input. Use experiments/private_window.py for background input.")
     rt = runtime or SkyDiveRuntime(cfg)
     sessions = SessionManager(rt)
 
@@ -379,13 +384,17 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                 return JSONResponse({"error": "requires a connected visual desktop session"}, status_code=409)
             if not desktop.runtime.is_idle or desktop.mode != "drive" or not desktop.drive_consent:
                 return JSONResponse({"error": "desktop not ready"}, status_code=409)
-            initial_app = os.getenv("SKYDIVE_TRIAL_START_APP")
-            if initial_app and not await desktop.select_window(initial_app):
-                return JSONResponse({"error": "target window not ready"}, status_code=409)
             fresh = await desktop._capture_fresh_frame(desktop.latest_app_seq + 1)
             if fresh is None or not desktop.runtime.is_idle or desktop.mode != "drive" or not desktop.drive_consent:
                 return JSONResponse({"error": "desktop frame unavailable or session changed"}, status_code=409)
-            result = await desktop._start_task(text, source="text", wait=wait)
+            if desktop.window_target and desktop.display_id != desktop.window_target.display:
+                return JSONResponse({"error": "capture display changed"}, status_code=409)
+            try:
+                result = await desktop._start_task(text, source="text", wait=wait)
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                result = {"status": "stopped"}
             return JSONResponse({**(result or {}), "session_id": desktop.session_id})
         target = sessions.get(_extract_session_id(req, body))
         if isinstance(body.get("image_base64"), str) and body["image_base64"]:
@@ -494,6 +503,9 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             target.unsubscribe(q)
 
     async def skydive_session_ws(ws: WebSocket) -> None:
+        if rt.cfg.agent.minicpm_observer and (not _is_loopback_request(ws) or ws.headers.get("origin")):
+            await ws.close(code=1008)
+            return
         session = SkydiveAppSession(ws, rt)
         sessions.register_app_session(session)
         try:

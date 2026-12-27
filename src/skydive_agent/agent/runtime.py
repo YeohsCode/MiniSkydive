@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 from PIL import Image, ImageDraw
 
 from ..actions.bash_tool import parse_bash_directive, run_safe_bash
-from ..actions.desktop_facts import DesktopFactTracker
+from ..actions.desktop_facts import DesktopFactTracker, clipboard_metadata
 from ..actions.executor import (
     ActionExecutor,
     DryRunExecutor,
@@ -36,6 +36,7 @@ from ..config import AppConfig
 from ..context.history_store import HistoryStore, parse_recall_directive
 from ..context.memory import SharedKVCacheMemory32K
 from ..llm.client import DualModeLLM, UnifiedDualModeLLM
+from ..llm.minicpm_observer import MiniCPMObserver
 from ..types import ActionCommand, ActionResult, EngineEvent, ReflectionDecision, ScreenFrame, format_ts
 from .prompts import SHARED_SYSTEM_PROMPT
 from .reflector import PostActionReflector
@@ -78,6 +79,7 @@ class SkyDiveRuntime:
         state_probe: Callable[[], dict[str, Any]] | None = None,
         batch_guard: Callable[[ActionCommand, int, list[ActionResult]], Awaitable[str | None] | str | None] | None = None,
         fact_provider: Callable[[], str] | None = None,
+        observer_display: int | None = None,
     ):
         self.cfg = cfg or AppConfig()
         if history is not None:
@@ -125,17 +127,25 @@ class SkyDiveRuntime:
                 "- Do NOT pad turns with `wait 1000`. Avoid standalone `wait` unless a page/app is actively loading; if needed inside a batch, keep waits short (`wait 300`–`wait 400`).\n"
                 "- NEVER chain dialog-only shortcuts (such as `hotkey cmd+shift+g`) in the same batch after clicking a menu item before the file dialog is visibly open! Stop the batch right after triggering the dialog, verify it is open on the next frame, then operate it.\n"
                 "- In macOS Save/Open dialogs, prefer `press ENTER` to confirm after typing a filename or selecting a file (more reliable than clicking a small Save/Open button). Always check `[LIVE DESKTOP FACTS]` (`New files since task start`) to verify a file actually landed on disk and use its exact reported path; NEVER guess `/tmp/...`.\n"
-                "- A local real-time 0.8B video watchdog monitors every inter-step transition and will immediately halt remaining actions if an unexpected dialog/window steals focus or a required dialog is missing.\n"
+                "- Do not assume a video watchdog will prevent mistakes. Stop at unexpected dialogs or changes of focus.\n"
                 "- Stop the batch at genuine visual boundaries (opening a new web page/file picker whose coordinates are not yet visible, or verifying final saved output). Never emit `done` inside an unverified batch.\n"
             )
-        self.memory = SharedKVCacheMemory32K(system_prompt, self.cfg.context)
+        if observer_display is not None and not self.cfg.agent.proactive_screen_watch:
+            system_prompt += (
+                "\n\n[Task-scoped video overrides background watch rules] Background re-trigger is disabled. "
+                "Observation stops when this task ends. For a pending condition, wait for visual evidence or "
+                "report a blocker. Do not mark a promise to watch as completion."
+            )
+        align_pixels = self.cfg.llm.model == "gpt-6.1-terra" and self.cfg.agent.coord_space == "pixel"
+        self.memory = SharedKVCacheMemory32K(system_prompt, self.cfg.context, align_pixels=align_pixels)
         self.reflector = PostActionReflector(self.llm)
         self._frame_provider = frame_provider
         self._fresh_frame_provider = fresh_frame_provider
         # 可选的实时系统状态探针（默认使用只读 macOS JXA 探针），仅在开启 speculative_next_step 时调用
         self._state_probe: Callable[[], dict[str, Any]] = state_probe or probe_macos_state
-        # 可选的步间实时监护回调（例如由 EfficientStream-0.8B 实时视频观察器驱动），返回非空原因时立刻刹车中止本轮剩余批动作
         self._batch_guard = batch_guard
+        self._observer_display = observer_display
+        self.video_observer: MiniCPMObserver | None = None
         # 通用桌面环境事实追踪器（仅在非 dry_run 且开启批执行时默认启用，也可由调用方显式注入）
         self._fact_tracker: DesktopFactTracker | None = None
         if fact_provider is not None:
@@ -723,10 +733,24 @@ class SkyDiveRuntime:
         self._state = "running"
         self.history.log_user_input(goal, source=source)
         await self._emit("input.accepted", source=source, text=goal)
-        self._active_task = asyncio.create_task(self._run_goal(goal, source=source, submitted_at=submitted_at))
+        self._active_task = asyncio.create_task(self._submitted_goal(goal, source, submitted_at))
         if wait:
             return await self._active_task
         return {"status": "started", "goal": goal, "source": source}
+
+    async def _submitted_goal(self, goal: str, source: str, submitted_at: float) -> dict[str, Any]:
+        if self._observer_display is None or match_instant_clear(goal):
+            return await self._run_goal(goal, source=source, submitted_at=submitted_at)
+        observer = MiniCPMObserver(self._observer_display, self._live_stream_event.set, self.history.log_observer)
+        self.video_observer = observer
+        observer.start()
+        try:
+            result = await self._run_goal(goal, source=source, submitted_at=submitted_at)
+            result["video_observer"] = observer.summary()
+            return result
+        finally:
+            self.video_observer = None
+            await observer.close()
 
     async def submit_partial_speech(
         self,
@@ -1152,6 +1176,8 @@ class SkyDiveRuntime:
             self._fact_tracker.reset()
         batch_halt_note = ""
         use_stages = use_speculative and self._stages_enabled
+        track_clipboard = use_stages and not self.cfg.agent.dry_run and self._fact_provider is None
+        previous_clipboard = None
         use_batch = self.cfg.agent.batch_actions_max > 1 and not use_stages and not early_partial and not proactive_watch and not instant_clear
         if use_stages:
             fast_output_prompt = STAGE_REMINDER
@@ -1214,6 +1240,10 @@ class SkyDiveRuntime:
                     if fr is None:
                         return ""
                     if self.cfg.agent.coord_space == "pixel":
+                        if self.memory.align_pixels and (fr.width % 32 or fr.height % 32):
+                            width, height = ((size + 31) // 32 * 32 for size in (fr.width, fr.height))
+                            return (f"Screenshot resolution: {width}x{height} pixels. Content starts at (0,0); "
+                                    f"only X < {fr.width}, Y < {fr.height} are interactive. Ignore padding.\n")
                         return f"Screenshot resolution: {fr.width}x{fr.height} pixels (X in 0..{fr.width}, Y in 0..{fr.height}).\n"
                     return "Coordinates: normalized 0..1000.\n"
 
@@ -1391,7 +1421,24 @@ class SkyDiveRuntime:
                         facts_text = await asyncio.to_thread(self._fact_provider)
                         if facts_text:
                             fast_user_text += "\n" + facts_text
+                    elif track_clipboard:
+                        metadata = await asyncio.to_thread(clipboard_metadata)
+                        if metadata and previous_clipboard is not None:
+                            generation, kind = metadata
+                            changed = generation != previous_clipboard
+                            detail = f"type={kind} changed={changed}"
+                            await self._emit_debug_trace(kind="clipboard", label="剪贴板格式", status="observed",
+                                                         step=step, detail=detail)
+                            fast_user_text += (
+                                f"\nClipboard type: {kind}; changed since last decision: {changed}. "
+                                "For image transfers, verify a new image (not a URL) before switching apps. "
+                                "Verify the pasted result visually.\n"
+                            )
+                        previous_clipboard = metadata[0] if metadata else None
 
+                decision_started = time.monotonic()
+                if self.video_observer:
+                    fast_user_text += self.video_observer.note()
                 latest_attached = attach_extra_frames[-1] if attach_extra_frames else attach_frame
                 if latest_attached is not None:
                     self._last_visual_seq_seen = latest_attached.seq
@@ -1433,7 +1480,7 @@ class SkyDiveRuntime:
                         self.history.log_eviction(st["evicted_turns"], st["kept_turns"], st["estimated_tokens"])
                     if self.cfg.context.recent_image_limit > 0:
                         self.memory.prune_old_images(keep_recent_frames=self.cfg.context.recent_image_limit)
-                    action_messages = self.memory.messages()
+                    action_messages = self.memory.messages(latest_visual_turn=self.cfg.context.fast_latest_visual_turn)
 
                 stage = None
                 if use_stages:
@@ -1540,11 +1587,14 @@ class SkyDiveRuntime:
                             )
 
                 action_finished_at = 0.0
+                video_halt = ""
+                recheck_wait = False
                 prepared_frame: ScreenFrame | None = None
                 transition = ""
 
                 async def executor_worker() -> None:
-                    nonlocal action_finished_at, prepared_frame, transition
+                    nonlocal action_finished_at, prepared_frame, transition, batch_halt_note, video_halt, recheck_wait
+                    observed_after = decision_started
                     while True:
                         cmd = await cmd_queue.get()
                         if cmd is None:
@@ -1580,7 +1630,6 @@ class SkyDiveRuntime:
                                 )
                                 if gui_so_far >= batch_cap:
                                     return
-                                # 步间短暂结算（100ms），给桌面 UI 完成焦点切换/输入，再由 0.8B 监护器核验
                                 if step_results[-1].command.verb != "wait":
                                     await asyncio.sleep(0.10)
                                 if self._batch_guard is not None:
@@ -1591,13 +1640,23 @@ class SkyDiveRuntime:
                                         batch_halt_note = f"Stopped before `{cmd.raw}` ({guard_res}). Inspect the new screenshot and live desktop facts before continuing."
                                         await self._emit_debug_trace(
                                             kind="stage",
-                                            label="0.8B视频监护刹车",
+                                            label="批执行监护刹车",
                                             status="blocked",
                                             step=step,
                                             detail=f"{guard_res} -> 丢弃 {cmd.raw}",
                                         )
                                         await self._emit("batch.interrupted", step=step, reason=str(guard_res), dropped=cmd.raw)
                                         return
+                        if self.video_observer and cmd.verb not in {"say", "noop", "wait", *_OVERLAY_VERBS}:
+                            alert = self.video_observer.take(interrupt_after=max(observed_after, action_finished_at))
+                            if alert:
+                                video_halt = f"video_observer_{alert}"
+                                if stage:
+                                    stage.failure = video_halt
+                                if spec_scheduler:
+                                    spec_scheduler.cancel_active(video_halt, time.monotonic_ns())
+                                await self._emit("batch.interrupted", step=step, reason=video_halt, dropped=cmd.raw)
+                                return
                         if early_partial and cmd.verb.lower() not in _EARLY_PARTIAL_SAFE_VERBS:
                             res = ActionResult(
                                 command=cmd,
@@ -1611,18 +1670,19 @@ class SkyDiveRuntime:
                         await self._emit("action.emit", step=step, raw=cmd.raw, verb=cmd.verb, args=cmd.args)
                         if staged_line:
                             res = await self._execute_stage_line(stage, cmd, step)
+                            observed_after = time.monotonic()
                             if not res.ok:
                                 stage.failure = res.error or "stage_failed"
                         elif cmd.verb == "wait":
-                            # Event-driven interruptible wait:
-                            # - Wakes immediately (<1ms) when live speech or 0.8B video refresh arrives.
-                            # - In guarded batch mode, cap overly conservative mid-batch waits so 0.8B wakes fast.
                             t_w0 = time.perf_counter()
+                            if self.video_observer:
+                                recheck_wait = self.video_observer.recheck_wait(max(observed_after, action_finished_at))
                             raw_wait_ms = int(cmd.args.get("ms", 500))
                             if use_batch and (step_results or self._batch_guard is not None):
                                 raw_wait_ms = min(raw_wait_ms, 500)
                             wait_ms = max(50, min(raw_wait_ms, 2500))
-                            if not self._live_speech_event.is_set() and not self._cancel_event.is_set():
+                            if (not recheck_wait and not self._live_speech_event.is_set() and not self._cancel_event.is_set()
+                                    and not (self.video_observer and self.video_observer.has_update)):
                                 if not self._live_stream_frames and not self._live_stream_notes:
                                     self._live_stream_event.clear()
                                     try:
@@ -1642,6 +1702,8 @@ class SkyDiveRuntime:
                                         await asyncio.wait_for(self._live_speech_event.wait(), timeout=min(wait_ms, 550) / 1000.0)
                                     except TimeoutError:
                                         pass
+                            if self.video_observer and not recheck_wait:
+                                recheck_wait = self.video_observer.recheck_wait(max(observed_after, action_finished_at))
                             res = ActionResult(
                                 command=cmd,
                                 ok=True,
@@ -1663,6 +1725,8 @@ class SkyDiveRuntime:
                             step=step,
                             detail="stage" if staged_line else "fast_path" if dispatched_cmd is not None else "llm_stream",
                         )
+                        if recheck_wait:
+                            return
                         if staged_line:
                             if not res.ok:
                                 return
@@ -1799,8 +1863,9 @@ class SkyDiveRuntime:
                     )
                 self.memory.record_usage(fast_usage)
                 raw_action_text = "".join(raw_chunks).strip() or "noop"
-                if stage is not None:
+                if video_halt or recheck_wait or stage is not None:
                     raw_action_text = "\n".join(result.command.raw for result in step_results) or "noop"
+                if stage is not None:
                     if parser.staged or parser.rejected or stage.failure:
                         await self._emit_debug_trace(
                             kind="stage", label="动作组", step=step, status="cancelled" if stage.failure else "finished",
@@ -1888,7 +1953,11 @@ class SkyDiveRuntime:
 
                 post_frame: ScreenFrame | None = None
                 post_frame_fresh = True
-                if stage and stage.frames and not stage.failure:
+                if recheck_wait or (video_halt and not use_stages):
+                    post_frame, post_frame_fresh = await self._capture_post_action_frame(
+                        f"observer_recheck_{step}", fresh_after=time.time(),
+                    )
+                elif stage and stage.frames and not stage.failure:
                     post_frame = stage.frames[-1]
                 elif had_gui_action and not (is_pure_wait and self._live_stream_frames) and not (stage and stage.failure):
                     if (
@@ -1997,7 +2066,7 @@ class SkyDiveRuntime:
 
                 stage_review = bool(stage and parser.verify and stage.frames and not stage.failure)
                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
-                stage_failure = stage.failure if stage else ""
+                stage_failure = video_halt or (stage.failure if stage else "")
                 if stage and any(not result.ok for result in step_results):
                     stage_failure = stage_failure or "action_failed"
                 if stage and had_gui_action and not post_frame_fresh:
@@ -2212,6 +2281,8 @@ class SkyDiveRuntime:
                                 think_captured_frames.append(saved)
 
                 def checked_decision(proposed: ReflectionDecision) -> ReflectionDecision:
+                    if video_halt and proposed.task_completed:
+                        return ReflectionDecision(task_completed=False, should_continue=False)
                     if stage and proposed.task_completed and (
                         stage_failure or stage.revision != self.intent_revision
                         or (review_window is not None and self.executor.stage_window != review_window)
@@ -2229,6 +2300,8 @@ class SkyDiveRuntime:
                         (empty_stop or fast_gave_up_noop, "无有效动作"),
                     ) if active), "检查执行结果")
                     await self._emit_debug_trace(kind="llm", label="核验操作结果", status="running", step=step, detail=reason)
+                    if self.video_observer:
+                        loop_note += self.video_observer.note()
                     report = await self.reflector.evaluate(
                         goal=goal,
                         step=step,

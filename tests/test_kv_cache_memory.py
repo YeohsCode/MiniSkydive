@@ -1,14 +1,52 @@
 import asyncio
+import base64
 import copy
+import io
 import json
+
+from PIL import Image
 
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, ContextConfig, VADConfig
+from skydive_agent.config import AppConfig, ContextConfig, VADConfig, load_config
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.context.memory import SharedKVCacheMemory32K
 from skydive_agent.llm.client import LLMCallResult
 from skydive_agent.types import ScreenFrame
+
+
+def test_fast_visual_filter_preserves_motion_and_verifier_history(monkeypatch):
+    assert not ContextConfig().fast_latest_visual_turn
+    monkeypatch.setenv("SKYDIVE_FAST_LATEST_VISUAL_TURN", "1")
+    assert load_config().context.fast_latest_visual_turn
+    memory = SharedKVCacheMemory32K("test")
+    old, first, last = [ScreenFrame(bytes([seq]), 32, 32, seq=seq) for seq in range(3)]
+    memory.append_user("earlier", frame=old)
+    memory.append_assistant("click 1 2")
+    memory.append_user("motion", frame=first, extra_frames=[last])
+    memory.append_assistant("wait 200")
+    memory.append_user("no newer image")
+    full = memory.messages()
+    fast = memory.messages(latest_visual_turn=True)
+    assert old.data_url() not in str(fast) and "earlier" in fast[1]["content"]
+    assert [part["image_url"]["url"] for part in fast[3]["content"][1:]] == [first.data_url(), last.data_url()]
+    assert fast[2:] == full[2:]
+    assert memory.messages() == full and old.data_url() in str(full)
+
+
+def test_pixel_alignment_pads_only_the_model_canvas():
+    source = Image.new("RGB", (1280, 720), "white")
+    buffer = io.BytesIO()
+    source.save(buffer, "JPEG")
+    frame = ScreenFrame(buffer.getvalue(), 1280, 720)
+    memory = SharedKVCacheMemory32K("test", align_pixels=True)
+    memory.append_user("click", frame=frame)
+    data = memory.messages()[-1]["content"][-1]["image_url"]["url"]
+    image = Image.open(io.BytesIO(base64.b64decode(data.split(",")[1])))
+    assert image.size == (1280, 736)
+    assert image.getpixel((100, 719)) == (255, 255, 255)
+    assert image.getpixel((100, 720)) == (0, 0, 0)
+    assert frame.height == 720 and frame.jpeg_bytes == buffer.getvalue()
 
 
 class PrefixRecordingLLM:

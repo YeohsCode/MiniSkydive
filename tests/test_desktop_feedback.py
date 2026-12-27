@@ -10,6 +10,7 @@ from PIL import Image
 
 from skydive_agent.actions.display_target import StageControl, TextFocus, Window
 from skydive_agent.actions import display_target
+from skydive_agent.actions import private_input
 from skydive_agent.actions.parser import parse_action_line
 from skydive_agent.api import skydive_session
 from skydive_agent.agent.stages import ActionStage, StageItem
@@ -43,6 +44,50 @@ def test_parse_click_ax_command():
     assert noisy is not None and noisy.verb == "click_ax" and noisy.args["text"] == "Create"
 
 
+def test_private_pointer_and_clipboard_do_not_use_global_input(monkeypatch):
+    source = Window(11, 31, (0, 0, 400, 220), 2, "Source")
+    target = Window(12, 32, (50, 0, 400, 220), 2, "Target")
+    values = {source: "private 你好", target: ""}
+    writes = []
+
+    def set_value(element, key, value):
+        assert key == "AXValue"
+        writes.append(element)
+        values[element] = value
+        return 0
+
+    monkeypatch.setitem(sys.modules, "ApplicationServices", SimpleNamespace(AXUIElementSetAttributeValue=set_value))
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "Quartz", SimpleNamespace())
+    monkeypatch.setattr(private_input, "_check_background", lambda window: None)
+    monkeypatch.setattr(private_input, "_control", lambda window, point: (window, "AXTextField"))
+    monkeypatch.setattr(private_input, "_ax_attr", lambda element, key: values[element])
+    frame = ScreenFrame(b"", 1600, 440)
+    first = private_input.PrivateWindowInput(source, target)
+    second = private_input.PrivateWindowInput(source, target)
+
+    async def send(executor, raw):
+        return await executor.execute(parse_action_line(raw), frame)
+
+    async def run():
+        assert (await send(first, "click 200 100")).ok and first.pointer == (100, 50)
+        assert (await send(first, "hotkey cmd+c")).ok
+        assert (await send(second, "click 1000 100")).ok and second.pointer == (150, 50)
+        assert (await send(second, "hotkey cmd+v")).error == "private_clipboard_empty"
+        assert (await send(first, "click 1000 100")).ok
+        assert (await send(first, "hotkey cmd+v")).ok
+        assert values[target] == values[source] and writes == [target]
+        assert (await send(first, "hotkey cmd+a")).ok
+        values[target] = "changed by another actor"
+        assert (await send(first, "hotkey cmd+v")).error == "private_selection_changed"
+        for raw in ['open_app "Chrome"', "hotkey cmd+tab", "right_click 10 10", "click 1600 10"]:
+            assert not (await send(first, raw)).ok
+        first.clear()
+        assert "empty" in first.facts() and writes == [target]
+
+    asyncio.run(run())
+
+
 @pytest.fixture
 def desktop(monkeypatch):
     cfg = AppConfig()
@@ -62,6 +107,58 @@ def desktop(monkeypatch):
     )
     monkeypatch.setattr(skydive_session, "desktop_windows", lambda: ({2: (-1920, 0, 1920, 1080)}, [window]))
     return session, skydive_session._SkydiveWireExecutor(session)
+
+
+@pytest.mark.parametrize("command,owner", [
+    ('open_url "https://example.org"', 'Browser'),
+    ('open_app "PowerPoint"', 'Microsoft PowerPoint'),
+])
+@pytest.mark.parametrize("window_ready", [True, False])
+def test_launch_before_window_selection_from_empty_desktop(desktop, monkeypatch, command, owner, window_ready):
+    session, executor = desktop
+    session.window_target.basis = None
+    workspace = SimpleNamespace(URLForApplicationToOpenURL_=lambda url: SimpleNamespace(lastPathComponent=lambda: "Browser.app"))
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(
+        NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace),
+        NSURL=SimpleNamespace(URLWithString_=str),
+    ))
+    events = []
+
+    async def launch(cmd, frame):
+        events.append(cmd.verb)
+        return skydive_session.ActionResult(cmd)
+
+    async def select(name):
+        events.append(name)
+        return window_ready
+
+    monkeypatch.setattr(executor._local_macos, "execute", launch)
+    session.select_window = select
+    action = parse_action_line(command)
+    result = asyncio.run(executor.execute(action, session.latest_app_frame))
+    assert events == [action.verb, owner]
+    assert result.ok == window_ready
+    if not window_ready:
+        assert result.error == "window_not_ready"
+
+
+def test_browser_isolation_launches_on_demand_and_binds_only_its_pid(desktop, monkeypatch, tmp_path):
+    session, executor = desktop
+    monkeypatch.setenv("SKYDIVE_TRIAL_ISOLATE_CHROME", "1")
+    monkeypatch.setattr(skydive_session.tempfile, "mkdtemp", lambda **kwargs: str(tmp_path))
+    launcher = AsyncMock(side_effect=[SimpleNamespace(pid=301, returncode=None), SimpleNamespace(pid=302)])
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launcher)
+    session.window_target.seen = {1}
+    assert executor._trial_profile is None
+    for raw in ['open_app "Chrome"', 'open_url "https://example.org"']:
+        result = asyncio.run(executor.execute(parse_action_line(raw), session.latest_app_frame))
+        assert result.ok and session.window_target.pid == 301
+        assert not session.window_target.seen
+    assert launcher.await_count == 2
+    assert all(f"--user-data-dir={tmp_path}" in call.args for call in launcher.await_args_list)
+    assert launcher.await_args_list[1].args[-1] == "https://example.org"
+    assert session.window_target.align.await_args_list[0].kwargs == {"timeout": 12}
+    assert session.window_target.align.await_args_list[1].kwargs == {"timeout": 2.5}
 
 
 @pytest.mark.parametrize("case", ["ok", "wrong_field", "partial", "unknown", "pause"])

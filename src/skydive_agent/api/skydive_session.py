@@ -18,6 +18,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 import time
 import uuid
 from io import BytesIO
@@ -314,6 +315,8 @@ class _SkydiveWireExecutor:
     def __init__(self, session: "SkydiveAppSession") -> None:
         self._session = session
         self._local_macos = MacOSExecutor(coord_space=session.base_runtime.cfg.agent.coord_space)
+        self._trial_browser = None
+        self._trial_profile = None
         self._alt_executors: dict[tuple[str, str], ActionExecutor] = {}
 
     def _local_executor(self) -> ActionExecutor:
@@ -447,6 +450,39 @@ class _SkydiveWireExecutor:
                 return result(receipt.error or "field_edit_failed")
         return result()
 
+    async def _open_trial_browser(self, cmd: ActionCommand, url: str | None = None) -> ActionResult:
+        started = time.monotonic()
+        target = self._session.window_target
+        if url is not None and not url.startswith(("https://", "http://")):
+            return ActionResult(cmd, ok=False, error="invalid_trial_url")
+        screen = desktop_windows()[0].get(target.display)
+        if screen is None:
+            return ActionResult(cmd, ok=False, error="target_display_changed")
+        left, top, width, height = map(int, screen)
+        if self._trial_profile is None:
+            self._trial_profile = tempfile.mkdtemp(prefix="miniskydive-browser-")
+        args = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                f"--user-data-dir={self._trial_profile}", "--no-first-run", "--no-default-browser-check",
+                f"--window-position={left + 10},{top + 36}", f"--window-size={width - 20},{height - 50}"]
+        if url:
+            args.append(url)
+        launching = self._trial_browser is None or self._trial_browser.returncode is not None
+        if launching or url:
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                )
+            except OSError:
+                return ActionResult(cmd, ok=False, error="trial_browser_unavailable")
+            if launching:
+                self._trial_browser = process
+        target.pid = self._trial_browser.pid
+        target.basis = None
+        target.seen.clear()
+        selected = await target.align(timeout=12 if launching else 2.5)
+        return ActionResult(cmd, ok=selected is not None, error=None if selected else "window_not_ready",
+                            elapsed_ms=(time.monotonic() - started) * 1000)
+
     async def execute(self, cmd: ActionCommand, frame: ScreenFrame | None) -> ActionResult:
         if cmd.verb == "replace_text":
             return await self._replace_text(cmd, frame)
@@ -460,6 +496,7 @@ class _SkydiveWireExecutor:
         verb = cmd.verb.lower()
         session = self._session
         pinned = session.window_target is not None and session.mode == "drive"
+        isolated_browser = pinned and os.getenv("SKYDIVE_TRIAL_ISOLATE_CHROME") == "1"
         guarded = edit is not None or guard is not None
         if guarded and self.stage_window is None:
             return ActionResult(cmd, ok=False, error="field_edit_cancelled")
@@ -491,6 +528,8 @@ class _SkydiveWireExecutor:
 
         if verb == "open_app":
             app_name = str(cmd.args.get("text", "")).strip()
+            if isolated_browser and resolve_app_name(app_name) == "Google Chrome":
+                return await self._open_trial_browser(cmd)
             print(f"[APP] open_app {app_name}", flush=True)
             await self._session.emit("say", text=f"Opening {app_name}")
             if self._session.mode == "dry-run":
@@ -503,16 +542,19 @@ class _SkydiveWireExecutor:
 
         if verb == "open_url":
             url = str(cmd.args.get("text", "")).strip()
+            if isolated_browser:
+                return await self._open_trial_browser(cmd, url)
             print(f"[URL] open_url {url}", flush=True)
             await self._session.emit("say", text=f"Opening {url[:60]}")
             if self._session.mode == "dry-run":
                 return ActionResult(command=cmd, ok=True, elapsed_ms=(time.perf_counter() - t0) * 1000.0, simulated=True)
-            if self._session.window_target is not None:
-                from AppKit import NSWorkspace, NSURL
-                browser = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.URLWithString_(url))
-                if browser is not None:
-                    await self._session.select_window(str(browser.lastPathComponent()).removesuffix(".app"))
             res = await self._local_executor().execute(cmd, frame)
+            if res.ok and self._session.window_target is not None:
+                from AppKit import NSWorkspace, NSURL
+                target_url = NSURL.URLWithString_(url if "://" in url else f"https://{url}")
+                browser = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(target_url)
+                if browser is None or not await session.select_window(str(browser.lastPathComponent()).removesuffix(".app")):
+                    return ActionResult(cmd, ok=False, error="window_not_ready", elapsed_ms=(time.perf_counter() - t0) * 1000)
             return res
 
         if verb in ("stroke", "circle", "ellipse", "mouse_down", "mouse_up"):
@@ -775,6 +817,11 @@ class SkydiveAppSession:
                 cfg.agent.virtual_cursor = False
                 self.window_target = DisplayTarget(int(os.environ["SKYDIVE_CAPTURE_DISPLAY_ID"]))
         self._wire_executor = _SkydiveWireExecutor(self)
+        observer_display = None
+        if cfg.agent.minicpm_observer:
+            observer_display = int(os.environ.get("SKYDIVE_CAPTURE_DISPLAY_ID", "0"))
+            if observer_display < 1:
+                raise ValueError("MiniCPM-o 5.5 requires a positive SKYDIVE_CAPTURE_DISPLAY_ID")
         session_llm = (
             base_runtime.llm.for_session(self.session_id)
             if hasattr(base_runtime.llm, "for_session")
@@ -797,6 +844,7 @@ class SkydiveAppSession:
             ),
             frame_provider=self._provide_latest_frame,
             fresh_frame_provider=self._capture_fresh_frame,
+            observer_display=observer_display,
         )
         self.runtime.on_event(self._on_runtime_event)
 
@@ -1447,10 +1495,17 @@ class SkydiveAppSession:
         if etype == "session.create":
             modes = d.get("modes") or []
             displays = d.get("displays") or []
-            self.modes = MODES.intersection(modes) | {"drive", "dry-run"}
-            self.drive_consent = True
             req_mode = str(d.get("mode") or "drive")
-            self.mode = req_mode if req_mode in self.modes else "drive"
+            if req_mode not in {"drive", "dry-run"}:
+                self.mode = "dry-run"
+                self.drive_consent = False
+                self.runtime.cfg.agent.dry_run = True
+                self.runtime.cfg.agent.allow_slow_bash = False
+                await self.emit("error", code="unsupported_mode", message="Use a window-bound private executor for background input")
+                return
+            self.modes = MODES.intersection(modes) | {"drive", "dry-run"}
+            self.drive_consent = d.get("drive_consent", True) is True
+            self.mode = req_mode if self.drive_consent else "dry-run"
             self.runtime.cfg.agent.dry_run = self.mode == "dry-run"
             if self.mode == "dry-run":
                 self.runtime.cfg.agent.allow_slow_bash = False
@@ -1479,6 +1534,13 @@ class SkydiveAppSession:
         if etype == "media.frame.meta":
             if self._resolved_target() == "android":
                 return
+            observer = self.runtime.video_observer
+            if observer is not None:
+                seq = d.get("seq")
+                frame = self._app_frames_by_seq.get(seq) if type(seq) is int else None
+                if frame and frame.seq == self.latest_app_seq and type(d.get("display")) is int:
+                    ratio = d.get("change_ratio")
+                    observer.feed(frame, d["display"], ratio if isinstance(ratio, (float, int)) else 0.0)
             if isinstance(d.get("display"), int) and d.get("seq", self.latest_app_seq) == self.latest_app_seq:
                 self.display_id = d["display"]
             if self._realtime_active():

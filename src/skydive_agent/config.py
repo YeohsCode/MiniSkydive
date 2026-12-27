@@ -101,6 +101,7 @@ class ContextConfig:
     max_summary_chars: int = 3200
     image_token_estimate: int = 900
     recent_image_limit: int = 0
+    fast_latest_visual_turn: bool = False
     runs_dir: str = "runs"
     persistent_desktop_memory: bool = True
     desktop_memory_id: str = "desktop"
@@ -182,6 +183,7 @@ class AgentConfig:
     speculative_max_wait_probes: int = 1
     # 受监护的多步阶段批执行上限（0=保持原版单步模式；>1 允许每轮流式执行多步并由实时视频/窗口监护刹车）
     batch_actions_max: int = 0
+    minicpm_observer: bool = False
     # 双工流实时调试小窗与性能追踪日志开关（默认关闭）
     debug_trace_window: bool = False
     # Slow-model memory recall & controlled bash tool loop（默认关闭，优先可见 UI 操作）
@@ -298,12 +300,16 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.agent.max_steps_per_task = max(1, int(v))
     if v := os.environ.get("SKYDIVE_RECENT_IMAGE_LIMIT"):
         cfg.context.recent_image_limit = max(0, int(v))
+    if v := os.environ.get("SKYDIVE_FAST_LATEST_VISUAL_TURN"):
+        cfg.context.fast_latest_visual_turn = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_SPECULATIVE_NEXT_STEP"):
         cfg.agent.speculative_next_step = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_GUARDED_ACTION_STAGES"):
         cfg.agent.guarded_action_stages = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_BATCH_ACTIONS_MAX"):
         cfg.agent.batch_actions_max = max(0, int(v))
+    if v := os.environ.get("SKYDIVE_MINICPM_OBSERVER"):
+        cfg.agent.minicpm_observer = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_DEBUG_TRACE_WINDOW"):
         cfg.agent.debug_trace_window = v.lower() in {"1", "true", "yes", "on"}
     if v := os.environ.get("SKYDIVE_ALLOW_SLOW_BASH"):

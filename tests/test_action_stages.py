@@ -136,6 +136,17 @@ def test_verify_requests_one_main_model_review_with_ordered_evidence(tmp_path):
     ]
 
 
+def test_guarded_stage_reports_clipboard_format_not_contents_or_generation(tmp_path, monkeypatch):
+    metadata = iter([(327601, "text"), (327605, "image")])
+    monkeypatch.setattr("skydive_agent.agent.runtime.clipboard_metadata", lambda: next(metadata))
+    model = Model(["click 20 30"])
+    agent = runtime(tmp_path, model, Desktop())
+    asyncio.run(agent.submit_text("copy an image"))
+    assert "Clipboard type: text" not in str(model.requests[0][-1])
+    assert "Clipboard type: image; changed since last decision: True" in str(model.requests[1][-1])
+    assert "327605" not in str(model.requests[1][-1])
+
+
 def test_no_final_success_when_reviewer_rejects_a_stage(tmp_path):
     class Reviewer(Model):
         async def reflect_low_thinking(self, messages):

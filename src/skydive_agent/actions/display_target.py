@@ -209,12 +209,12 @@ class DisplayTarget:
             await asyncio.sleep(0.1)
         return None
 
-    async def align(self, *, before_input: bool = False) -> Window | None:
+    async def align(self, *, before_input: bool = False, timeout: float = 2.5) -> Window | None:
         import Quartz
 
         if self.pid is None:
             return None
-        deadline = time.monotonic() + 2.5
+        deadline = time.monotonic() + timeout
         raised = None
         while time.monotonic() < deadline:
             screens, windows = desktop_windows()

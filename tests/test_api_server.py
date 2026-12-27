@@ -1,6 +1,10 @@
+import asyncio
 import base64
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import pytest
 from starlette.testclient import TestClient
 
 from skydive_agent.agent.runtime import SkyDiveRuntime
@@ -36,6 +40,30 @@ class StubLLM:
 
     async def aclose(self):
         return None
+
+
+def test_physical_desktop_trials_require_explicit_shared_input(monkeypatch):
+    monkeypatch.setenv("SKYDIVE_DESKTOP_TRIAL", "1")
+    monkeypatch.delenv("SKYDIVE_ALLOW_SHARED_INPUT", raising=False)
+    with pytest.raises(RuntimeError, match="share system input"):
+        create_app()
+
+
+def test_stopping_a_waiting_desktop_request_is_not_an_http_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKYDIVE_DESKTOP_TRIAL", "1")
+    monkeypatch.setenv("SKYDIVE_ALLOW_SHARED_INPUT", "1")
+    runtime = SkyDiveRuntime(AppConfig(vad=VADConfig(backend="energy")), llm=StubLLM(), asr=MockASR(),
+                             history=HistoryStore(tmp_path, session_id="desktop-stop"))
+    app = create_app(runtime=runtime)
+    with TestClient(app) as client:
+        app.state.sessions._app_sessions["desktop"] = SimpleNamespace(
+            session_id="desktop", runtime=runtime, mode="drive", drive_consent=True, window_target=None,
+            latest_app_seq=1, _capture_fresh_frame=AsyncMock(return_value=object()), _realtime_active=lambda: False,
+            _start_task=AsyncMock(side_effect=asyncio.CancelledError),
+        )
+        response = client.post("/v1/input/text", json={"text": "copy", "app_session_id": "desktop"})
+        assert response.json() == {"session_id": "desktop", "status": "stopped"}
+        app.state.sessions._app_sessions.clear()
 
 
 def test_http_and_websocket_endpoints(tmp_path):

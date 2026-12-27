@@ -112,6 +112,18 @@ def test_macos_helpers_and_skydive_command_translation():
     assert abs(len(pcm16) - 1600 * 2) <= 4
 
 
+def test_background_request_never_falls_back_to_physical_drive(tmp_path):
+    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg.context.runs_dir = str(tmp_path)
+    runtime = SkyDiveRuntime(cfg, llm=StubDualModeLLM(), asr=MockASR())
+    app = create_app(runtime=runtime)
+    with TestClient(app) as client, client.websocket_connect("/v1/session") as socket:
+        socket.send_json({"type": "session.create", "data": {"mode": "background", "modes": ["drive"]}})
+        assert socket.receive_json()["data"]["code"] == "unsupported_mode"
+        session = next(iter(app.state.sessions._app_sessions.values()))
+        assert session.mode == "dry-run" and not session.drive_consent
+
+
 def test_recording_commit_transcribes_once_and_rejects_invalid_audio(tmp_path):
     cfg = AppConfig(vad=VADConfig(backend="energy"))
     cfg.context.runs_dir = str(tmp_path)

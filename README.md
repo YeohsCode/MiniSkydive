@@ -133,9 +133,11 @@ Submit tasks in the [local console](http://127.0.0.1:8790/console). Never commit
 
 Grant **Accessibility** and **Screen Recording** to the controlling process in *System Settings → Privacy & Security*. Microphone access is only needed for voice input.
 
-For the [attended presentation benchmark](experiments/tasks/yarlung_tarim_water_vapor_3slides.json), prepare a clean desktop and run `SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py` with the main runtime running. Typing `RUN` authorizes real desktop control. Review the saved slides before stopping the timer. All quality criteria must pass in strictly less than 30 seconds.
+The experimental [private window runner](experiments/private_window.py) uses a session-local pointer and text clipboard on macOS. It only supports background text fields and checkboxes, not arbitrary application control or PowerPoint image insertion. It does not fall back to physical input.
 
-Start a fresh client and runtime with `SKYDIVE_DESKTOP_TRIAL=1`, `SKYDIVE_CAPTURE_DISPLAY_ID=<actual display ID>` and `SKYDIVE_TRIAL_START_APP='Google Chrome'`. Place a blank Chrome window and the PowerPoint start screen on that display. Set `SKYDIVE_PPT_TASK` to `qiongzhou`, `taiwan` or `tsushima` to use the shared [bridge construction rubric](experiments/tasks/qiongzhou_bridge_3slides.json). Only the original instruction is submitted, not the scoring criteria.
+The legacy [attended presentation benchmark](experiments/tasks/yarlung_tarim_water_vapor_3slides.json) shares the system mouse, focus and clipboard. Only on an explicitly authorized exclusive desktop, set `SKYDIVE_ALLOW_SHARED_INPUT=1` for both server and benchmark, then run `SKYDIVE_RUN_VISIBLE_PPT=1 .venv/bin/pytest -s tests/test_visible_presentation.py`. Typing `RUN` authorizes real desktop control. Review the saved slides before stopping the timer. All quality criteria must pass in strictly less than 30 seconds.
+
+Start a fresh client and runtime with `SKYDIVE_DESKTOP_TRIAL=1` and `SKYDIVE_CAPTURE_DISPLAY_ID=<actual display ID>`. Submit from an empty test desktop. Do not open or focus the browser or presentation editor in advance. Application launch and window readiness count toward elapsed time. Report already-running processes separately. Set `SKYDIVE_PPT_TASK` to `qiongzhou`, `taiwan` or `tsushima` to use the shared [bridge construction rubric](experiments/tasks/qiongzhou_bridge_3slides.json). Only the original instruction is submitted, not the scoring criteria.
 
 ### Tests
 

@@ -332,6 +332,9 @@ class HistoryStore:
         with self.events_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
+    def log_observer(self, event: str, **fields: Any) -> None:
+        self._append_event("video_observer", event=event, **fields)
+
     def save_frame(self, frame: ScreenFrame, *, label: str = "frame") -> ScreenFrame:
         stamp = datetime.fromtimestamp(frame.ts).strftime("%Y%m%d_%H%M%S_%f")[:-3]
         ext = "png" if "png" in frame.mime_type.lower() else "jpg"
