@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import asyncio
+import re
 
 import AppKit as A
 import ApplicationServices as X
@@ -34,7 +35,7 @@ ALLOWED = KEYS | {
     "shift+left",
     "shift+right",
 }
-PPT_KEYS = {"cmd+n", "cmd+d", "cmd+s", "cmd+shift+s", "cmd+return"}
+PPT_KEYS = {"cmd+d", "cmd+s", "cmd+shift+s", "cmd+return"}
 FLAGS = {"cmd": Q.kCGEventFlagMaskCommand, "shift": Q.kCGEventFlagMaskShift}
 
 
@@ -99,11 +100,21 @@ class Target:
     win: object
     original: tuple
     window: object
+    allow_startup: bool = False
 
     @classmethod
-    async def join(cls, bundle, display):
+    async def join(cls, bundle, display, *, allow_startup=False):
         display.validate()
         app, root, win = focused(bundle)
+        # Office may show a newly created document on the main display
+        # before its AX window can be moved, even while marked hidden.
+        if (
+            bundle == PPT
+            and not allow_startup
+            and not attr(win, "AXDocument")
+            and not any(attr(child, "AXRole") == "AXSplitGroup" for child in attr(win, "AXChildren") or ())
+        ):
+            raise Protected("请先打开 PowerPoint 文稿，再将文稿窗口加入工作区")
         before = bounds(win)
         initial = identify(app.processIdentifier(), before)
         if app.isActive() or attr(root, "AXFrontmost"):
@@ -115,10 +126,133 @@ class Target:
             actual = identify(app.processIdentifier(), bounds(win))
             if actual.number != initial.number or not contains(display.rect, actual.bounds):
                 raise Protected("移动未完成")
-            return cls(bundle, app, root, win, before, actual)
+            return cls(bundle, app, root, win, before, actual, allow_startup)
         except BaseException:
             set_rect(win, before)
             raise
+
+    def sole_window(self, win):
+        # Office may expose its title-bar controls as a child-sized AXDialog.
+        # Only tolerate non-modal overlays inside the focused document.
+        items = list(attr(self.root, "AXWindows") or [])
+        rect = bounds(win)
+        return bool(
+            rect
+            and win in items
+            and attr(self.root, "AXFocusedWindow") == win
+            and all(
+                w == win
+                or (
+                    attr(w, "AXSubrole") == "AXDialog"
+                    and not attr(w, "AXModal")
+                    and not attr(w, "AXDocument")
+                    and not attr(w, "AXSheets")
+                    and bounds(w)
+                    and contains(rect, bounds(w))
+                )
+                for w in items
+            )
+        )
+
+    def is_gallery(self):
+        return (
+            self.bundle == PPT
+            and not attr(self.win, "AXDocument")
+            and self.sole_window(self.win)
+            and any(
+                attr(t, "AXTitle") in ("New", "新建") and attr(t, "AXValue")
+                for c in attr(self.win, "AXChildren") or []
+                if attr(c, "AXRole") == "AXTabGroup"
+                for t in attr(c, "AXChildren") or []
+            )
+        )
+
+    async def press_gallery(self, button, display):
+        self.verify(display)
+        if not self.allow_startup or not self.is_gallery() or self.app.isHidden():
+            raise Protected("模板库已变化")
+        if X.AXUIElementSetAttributeValue(self.root, "AXHidden", True):
+            raise Protected("无法隐藏启动窗口")
+        await asyncio.sleep(0.22)
+        display.validate()
+        if (
+            not self.app.isHidden()
+            or self.app.isActive()
+            or attr(self.root, "AXFrontmost")
+            or not self.is_gallery()
+            or attr(button, "AXWindow") != self.win
+            or X.AXUIElementGetPid(button, None) != (0, self.window.pid)
+        ):
+            raise Protected("模板库授权已变化")
+        # A disappearing template may return an error after starting a document.
+        # Never repeat this gesture, even for a double click.
+        error = X.AXUIElementPerformAction(button, "AXPress")
+        if error:
+            raise PressPending(error)
+
+    async def follow_blank(self, display):
+        # Only the first untitled presentation replacing the sole New gallery
+        # in this exact process can inherit the grant. No saved document.
+        for _ in range(30):
+            display.validate()
+            if self.app.isActive() or self.app.isTerminated() or attr(self.root, "AXFrontmost"):
+                raise Protected("PowerPoint 已切换到前台或退出")
+            new = attr(self.root, "AXFocusedWindow")
+            if new and new != self.win and self.sole_window(new):
+                if attr(new, "AXDocument") or attr(new, "AXModal") or attr(new, "AXSheets"):
+                    raise Protected("新窗口不是未保存的普通文稿")
+                if (
+                    re.fullmatch(r"(?:Presentation|演示文稿) ?[0-9]+", str(attr(new, "AXTitle")))
+                    and attr(new, "AXSubrole") == "AXStandardWindow"
+                    and not attr(new, "AXEdited")
+                    and X.AXUIElementGetPid(new, None) == (0, self.window.pid)
+                    and bounds(new)
+                ):
+                    before = bounds(new)
+                    hidden = self.app.isHidden()
+                    # Place via the just-validated AX identity before waiting for
+                    # the window to become visible. Office can unhide itself.
+                    set_rect(new, place(display.rect, before))
+                    display.validate()
+                    if (
+                        not contains(display.rect, bounds(new))
+                        or not self.sole_window(new)
+                        or self.app.isActive()
+                        or attr(new, "AXDocument")
+                        or attr(new, "AXSheets")
+                    ):
+                        raise Protected("文稿未进入扩展屏")
+                    if self.app.isHidden() and X.AXUIElementSetAttributeValue(self.root, "AXHidden", False):
+                        raise Protected("无法在扩展屏显示文稿")
+                    for _ in range(20):
+                        await asyncio.sleep(0.05)
+                        display.validate()
+                        if self.app.isActive() or not self.sole_window(new) or attr(new, "AXDocument"):
+                            raise Protected("新文稿归属变化")
+                        try:
+                            current = identify(self.window.pid, bounds(new))
+                        except Protected:
+                            continue
+                        if current.number == self.window.number or not contains(display.rect, current.bounds):
+                            raise Protected("文稿窗口不唯一或位置异常")
+                        self.win, self.window, self.original = new, current, before
+                        self.verify(display)
+                        return hidden
+                    raise Protected("无法核对新文稿")
+            await asyncio.sleep(0.05)
+        if (
+            self.app.isHidden()
+            and self.is_gallery()
+            and same_rect(bounds(self.win), self.window.bounds)
+            and not self.app.isActive()
+        ):
+            if X.AXUIElementSetAttributeValue(self.root, "AXHidden", False):
+                raise Protected("无法恢复模板库")
+            await asyncio.sleep(0.45)
+        if not self.is_gallery():
+            raise Protected("模板库发生变化")
+        self.verify(display)
+        return None
 
     def restore(self):
         if self.app.isTerminated() or not bounds(self.win):
@@ -170,12 +304,50 @@ def keys(code, flags=0, text=None):
         yield e
 
 
+class PressPending(RuntimeError):
+    """AppKit may invalidate the old window before returning the press receipt."""
+
+
+class Unavailable(ValueError):
+    """A validated point had no supported action. Nothing was sent."""
+
+
+def pressable(hit, target, point):
+    # Many AppKit controls expose an image or text label as the hit object.
+    # Never search siblings, guess a nearby button or press the window itself.
+    for depth in range(6):
+        if hit is None or hit == target.win:
+            break
+        if X.AXUIElementGetPid(hit, None) != (0, target.window.pid) or attr(hit, "AXWindow") != target.win:
+            raise Protected("控件归属发生变化")
+        if attr(hit, "AXRole") in ("AXMenuItem", "AXMenuBarItem", "AXMenu", "AXLink", "AXSheet"):
+            raise Protected("暂不支持这个控件")
+        if attr(hit, "AXSubrole") in (
+            "AXCloseButton",
+            "AXMinimizeButton",
+            "AXZoomButton",
+            "AXFullScreenButton",
+        ):
+            raise Protected("禁止操作窗口控制按钮")
+        if depth:
+            rect = bounds(hit)
+            if not rect or not contains(rect, (*point, 1, 1)):
+                return None
+        error, actions = X.AXUIElementCopyActionNames(hit, None)
+        if not error and "AXPress" in (actions or ()):
+            if attr(hit, "AXEnabled") is False:
+                return None
+            return hit
+        hit = attr(hit, "AXParent")
+    return None
+
+
 class Input:
     def __init__(self):
         self.clip = ""
         self.point = None
 
-    def dispatch(self, target, cmd, check):
+    def dispatch(self, target, cmd, check, *, defer_press=False):
         check()
         a = cmd.args
         self.point = None
@@ -220,13 +392,19 @@ class Input:
                     if not cur or cur == target.win:
                         break
                 raise Protected("控件不支持后台滚动")
-            if attr(hit, "AXRole") in ("AXMenuItem", "AXMenuBarItem", "AXMenu", "AXLink"):
-                raise Protected("暂不支持这个控件")
+            button = pressable(hit, target, p)
+            if button is None:
+                raise Unavailable("点位没有可按下的控件")
+            if defer_press:
+                return button
             for _ in range(2 if cmd.verb == "double_click" else 1):
                 check()
-                if X.AXUIElementPerformAction(hit, "AXPress"):
-                    raise Protected("控件不支持后台按下")
-            return "press_control"
+                error = X.AXUIElementPerformAction(button, "AXPress")
+                if error:
+                    # Do not dispatch twice. A disappearing element can report an
+                    # error after PowerPoint has created its document window.
+                    raise PressPending(error)
+            return "press_control" if button == hit else "press_parent"
         text = None
         if cmd.verb in ("press", "hotkey"):
             chord = "+".join(a["keys"]).replace("command+", "cmd+")

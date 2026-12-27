@@ -136,7 +136,9 @@ class ScopedInput(unittest.TestCase):
         self.assertIsNone(command("open_app Terminal", PPT))
         self.assertNotIn(original(), grammar(PPT))
         self.assertNotIn("cmd+n", grammar("org.example.Other"))
-        self.assertIn("cmd+n", grammar(PPT))
+        self.assertNotIn("cmd+n", grammar(PPT))
+        with self.assertRaises(Protected):
+            command("press cmd+n", PPT)
 
     def test_pointer_only_presses_verified_control(self):
         target = Obj(window=Obj(pid=19, bounds=(-1360, 1494, 1280, 800)), root=object(), win=object())
@@ -147,6 +149,7 @@ class ScopedInput(unittest.TestCase):
             ax.AXUIElementGetPid.return_value = (0, 19)
             get.side_effect = lambda _, k: target.win if k == "AXWindow" else "AXButton"
             ax.AXUIElementPerformAction.return_value = 0
+            ax.AXUIElementCopyActionNames.return_value = (0, ["AXPress"])
             click = command("click 500 500", PPT)
             io.dispatch(target, click, Mock())
             ax.AXUIElementPerformAction.assert_called_once_with(hit, "AXPress")
@@ -193,3 +196,135 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(s.channel)
         self.assertGreater(self.channel.generation, 0)
         self.channel.target.restore.assert_called_once()
+
+
+class WindowSwitch(unittest.IsolatedAsyncioTestCase):
+    def test_button_must_enclose_point_and_belong_to_window(self):
+        from skydive_native.windows import pressable
+
+        leaf, button, win = object(), object(), object()
+        target = Obj(win=win, window=Obj(pid=7))
+        data = {(leaf, "AXWindow"): win, (leaf, "AXParent"): button, (button, "AXWindow"): win}
+        with (
+            patch("skydive_native.windows.X") as ax,
+            patch("skydive_native.windows.attr", side_effect=lambda w, k: data.get((w, k))),
+            patch("skydive_native.windows.bounds", return_value=(-500, 50, 120, 60)),
+        ):
+            ax.AXUIElementGetPid.return_value = (0, 7)
+            ax.AXUIElementCopyActionNames.side_effect = lambda item, _: (
+                0,
+                ["AXPress"] if item == button else [],
+            )
+            self.assertEqual(pressable(leaf, target, (-480, 51)), button)
+            self.assertIsNone(pressable(leaf, target, (-378, 51)))
+            data[button, "AXWindow"] = object()
+            with self.assertRaises(Protected):
+                pressable(leaf, target, (-480, 51))
+
+    def test_gallery_excludes_other_documents_and_modal_windows(self):
+        root, win, overlay, tabs, tab = (object() for _ in range(5))
+        target = Target(PPT, Mock(), root, win, None, None)
+        data = {
+            (root, "AXWindows"): [overlay, win],
+            (root, "AXFocusedWindow"): win,
+            (overlay, "AXSubrole"): "AXDialog",
+            (win, "AXChildren"): [tabs],
+            (tabs, "AXRole"): "AXTabGroup",
+            (tabs, "AXChildren"): [tab],
+            (tab, "AXTitle"): "New",
+            (tab, "AXValue"): True,
+        }
+        with (
+            patch("skydive_native.windows.attr", side_effect=lambda w, k: data.get((w, k))),
+            patch(
+                "skydive_native.windows.bounds",
+                side_effect=lambda w: (0, 0, 800, 500) if w == win else (5, 5, 80, 20),
+            ),
+        ):
+            self.assertTrue(target.is_gallery())
+            for field in ("AXModal", "AXDocument", "AXSheets"):
+                data[overlay, field] = True
+                self.assertFalse(target.is_gallery())
+                del data[overlay, field]
+            data[overlay, "AXSubrole"] = "AXStandardWindow"
+            self.assertFalse(target.is_gallery())
+
+    def test_browser_sources(self):
+        from stream_decision.native_browser import permitted
+
+        self.assertTrue(permitted("https://commons.wikimedia.org/wiki/Main_Page"))
+        for url in (
+            "http://commons.wikimedia.org/",
+            "https://commons.wikimedia.org.other.com/",
+            "https://a@commons.wikimedia.org",
+            "https://localhost/",
+            "file:///tmp/a",
+            "https://unsplash.com:444/",
+        ):
+            self.assertFalse(permitted(url))
+
+    async def test_unconfirmed_type_blocks_claim_and_replay(self):
+        from skydive_native.engine import Steps
+
+        video = Mock()
+        frame = Obj(frame=9, callback_ns=200, pixels=Image.new("RGB", (80, 60)))
+        video.current.return_value = frame
+        video.parse.side_effect = lambda line: command(line, PPT)
+        steps = Steps(video, None)
+        steps.unchanged = frame.pixels.copy()
+        steps.attempts['type "value"'] = 1
+        for line in ('type "value"', "done"):
+            _, stop = await steps(line, frame)
+            self.assertEqual(stop, "unverified")
+        video.execute.assert_not_called()
+        frame.pixels = Image.new("RGB", (80, 60), "blue")
+        _, stop = await steps("done", frame)
+        self.assertEqual(stop, "claimed")
+
+    async def test_other_window_cannot_receive_gallery_grant(self):
+        app = Mock()
+        app.isActive.return_value = False
+        app.isTerminated.return_value = False
+        root, new = object(), object()
+        target = Target(PPT, app, root, object(), None, Obj(pid=7))
+        data = {
+            (root, "AXFocusedWindow"): new,
+            (root, "AXWindows"): [new],
+            (new, "AXDocument"): "file:///unrelated.pptx",
+        }
+        with (
+            patch("skydive_native.windows.attr", side_effect=lambda obj, k: data.get((obj, k))),
+            patch("skydive_native.windows.bounds", return_value=(0, 0, 300, 400)),
+            patch("skydive_native.windows.set_rect") as move,
+        ):
+            with self.assertRaises(Protected):
+                await target.follow_blank(Mock())
+            move.assert_not_called()
+
+    async def test_only_selected_stream_reaches_model(self):
+        from dataclasses import make_dataclass
+        from stream_decision.native_browser import TwoWindows
+
+        Frame = make_dataclass("Frame", ["window", "callback_ns", "frame", "pts_ms"])
+        c = TwoWindows(Mock(), Obj(window=Obj(number=11)), Obj(number=21))
+        c.observer = Mock()
+        c.publish(Frame(21, c.origin + 1, 7, 0))
+        self.assertIsNone(c.latest)
+        c.publish(Frame(11, c.origin + 1000000, 9, 0))
+        c.web = True
+        c.publish(Frame(11, c.origin + 2000000, 10, 0))
+        c.publish(Frame(21, c.origin + 3000000, 1, 0))
+        self.assertEqual(c.latest.window, 21)
+        self.assertEqual(
+            [(a.args[0].frame, a.args[0].pts_ms) for a in c.observer.feed.call_args_list], [(1, 1), (2, 3)]
+        )
+
+    async def test_work_area_does_not_take_over_powerpoint_startup(self):
+        with (
+            patch("skydive_native.windows.focused", return_value=(Mock(), object(), object())),
+            patch("skydive_native.windows.attr", return_value=None),
+            patch("skydive_native.windows.set_rect") as move,
+        ):
+            with self.assertRaises(Protected):
+                await Target.join(PPT, Mock())
+            move.assert_not_called()

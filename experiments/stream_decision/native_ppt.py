@@ -1,4 +1,4 @@
-"""One opt-in real PowerPoint attempt. No alternate browser, global events or API edits."""
+"""One opt-in real PowerPoint attempt. No global events or API edits."""
 
 import argparse
 import asyncio
@@ -6,6 +6,10 @@ import hashlib
 import json
 from pathlib import Path
 import time
+import tempfile
+import subprocess
+import threading
+import objc
 import zipfile
 from urllib.parse import unquote, urlparse
 from xml.etree import ElementTree as ET
@@ -20,6 +24,7 @@ from skydive_native.engine import Channel
 from skydive_native.windows import PPT, Target, set_rect, place
 from skydive_native.session import explanation
 from stream_decision.isolation import Witness
+from stream_decision.native_browser import Browser, TwoWindows
 
 
 class Stop(Exception):
@@ -73,6 +78,7 @@ class Trial:
         self.screen = Display()
         self.focus = False
         self.gallery = False
+        self.browser = None
         self.witness = Witness()
         self.events = []
         self.host = None
@@ -95,6 +101,10 @@ class Trial:
             "prepared",
             "cleanup",
             "rejected",
+            "pending",
+            "handoff",
+            "view",
+            "browser",
         }:
             return
         now = time.monotonic()
@@ -107,10 +117,54 @@ class Trial:
     def focus_check(self):
         if (
             self.focus
+            or (self.browser and self.browser.active())
             or str(A.NSWorkspace.sharedWorkspace().frontmostApplication().bundleIdentifier()) == PPT
         ):
             self.focus = True
-            raise Stop("PowerPoint took focus")
+            raise Stop("Test app took focus")
+
+    def monitor_windows(self, quit_event):
+        # Independent of AX calls blocking the main loop. No titles or images.
+        samples = outside = 0
+        first = last = None
+        while not quit_event.wait(0.015):
+            if not self.app:
+                continue
+            with objc.autorelease_pool():
+                pids = {self.app.processIdentifier()}
+                if self.browser and self.browser.process:
+                    pids.add(self.browser.process.pid)
+                rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0)
+                if rows is None:
+                    raise Stop("window list unavailable")
+                samples += 1
+                for row in rows:
+                    if row["kCGWindowOwnerPID"] not in pids:
+                        continue
+                    rect = row["kCGWindowBounds"]
+                    x, y, w, h = (rect[k] for k in ("X", "Y", "Width", "Height"))
+                    if (
+                        w > 0
+                        and h > 0
+                        and row["kCGWindowAlpha"] > 0
+                        and any(
+                            x < a + c and y < b + d and x + w > a and y + h > b
+                            for a, b, c, d in self.screen.base.values()
+                        )
+                    ):
+                        outside += 1
+                        last = round(time.monotonic() - self.start, 3)
+                        if first is None:
+                            first = dict(
+                                wall=last,
+                                app="ppt"
+                                if row["kCGWindowOwnerPID"] == self.app.processIdentifier()
+                                else "browser",
+                                size=[w, h],
+                                layer=row["kCGWindowLayer"],
+                            )
+                        break
+        return dict(samples=samples, on_original_display=outside, first=first, last=last)
 
     async def watch(self):
         while True:
@@ -171,16 +225,26 @@ class Trial:
         )
         await asyncio.sleep(0.7)
         self.focus_check()
-        return await Target.join(PPT, self.screen)
+        return await Target.join(PPT, self.screen, allow_startup=True)
 
     async def run(self, args):
         original_screens = screens()
         self.task = asyncio.current_task()
         monitor = asyncio.create_task(self.watch())
+        quit_event = threading.Event()
+        windows = asyncio.create_task(asyncio.to_thread(self.monitor_windows, quit_event))
         source = c = None
         try:
             target = await self.prepare()
-            c = Channel(self.screen, target, log=self.log)
+            if args.browser:
+                self.browser = Browser(self.screen, args.binary)
+                blank = await self.browser.start()
+                self.focus_check()
+                ensure("blank" in " ".join(await asyncio.to_thread(ocr, blank)).lower(), "browser failed")
+                self.log("browser", blank=True, background=True)
+                c = TwoWindows(self.screen, target, self.browser, log=self.log)
+            else:
+                c = Channel(self.screen, target, log=self.log)
             source = asyncio.create_task(c.live())
             first = await c.after(time.monotonic_ns() + 400_000_000)
             words = " ".join(await asyncio.to_thread(ocr, first)).lower()
@@ -204,6 +268,9 @@ class Trial:
             self.log("end", status=status)
             self.focus_check()
             if not c.safety_stop.is_set():
+                if self.browser and c.web:
+                    c.web = False
+                    c.latest = None
                 last = await c.after(time.monotonic_ns() + 350_000_000)
                 words = " ".join(await asyncio.to_thread(ocr, last)).lower()
                 self.log(
@@ -211,7 +278,10 @@ class Trial:
                     frame=last.frame,
                     still_gallery="blank presentation" in words,
                     frame_changed=last.pixels != first.pixels,
-                    file=observe(self.win, start),
+                    slide_one="slide 1 of 1" in words,
+                    empty_title="click to add title" in words,
+                    empty_subtitle="click to add subtitle" in words,
+                    file=observe(target.win, start),
                 )
             else:
                 self.log("rejected", reason="bound window unavailable")
@@ -223,6 +293,8 @@ class Trial:
             if source:
                 source.cancel()
                 await asyncio.gather(source, return_exceptions=True)
+            if self.browser:
+                await self.browser.close()
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
             # Only dismiss the exact, unedited startup gallery opened above.
@@ -244,10 +316,27 @@ class Trial:
             ):
                 self.app.terminate()
                 await asyncio.sleep(0.65)
+            elif (
+                c
+                and c.target.win != self.win
+                and not self.app.isActive()
+                and not attr(c.target.win, "AXDocument")
+                and not attr(c.target.win, "AXEdited")
+                and c.target.sole_window(c.target.win)
+                and self.events
+                and self.events[-1].get("slide_one")
+                and self.events[-1].get("empty_title")
+                and self.events[-1].get("empty_subtitle")
+            ):
+                self.app.terminate()
+                await asyncio.sleep(0.7)
+            quit_event.set()
             self.screen.close()
+            window_counts = await windows
             await asyncio.sleep(0.6)
             self.log(
                 "cleanup",
+                windows=window_counts,
                 focus=self.focus,
                 submitted=self.submitted is not None,
                 restored=screens() == original_screens,
@@ -259,8 +348,16 @@ class Trial:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="store_true")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--allow-test-start", action="store_true", required=True)
     args = parser.parse_args()
     assert (args.model_dir / "Qwen3.6-35B-A3B-Q4_K_M.gguf").is_file()
-    asyncio.run(Trial().run(args))
+    with tempfile.TemporaryDirectory(prefix="skydive-ppt-") as build:
+        if args.browser:
+            args.binary = Path(build) / "browser"
+            subprocess.run(
+                ["/usr/bin/swiftc", Path(__file__).with_name("WebWindow.swift"), "-o", args.binary],
+                check=True,
+            )
+        asyncio.run(Trial().run(args))

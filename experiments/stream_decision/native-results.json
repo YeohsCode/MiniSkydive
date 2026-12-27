@@ -1,0 +1,416 @@
+[
+  {
+    "run": "powerpoint-only",
+    "log_sha256": "2414213cf8c8b4b1542df362d419ffcea4d221f73627504c5063b22abc2fe66d",
+    "source": {
+      "commit": "6b92c699d6837e726b4f94c38676e1b0c02fbe14"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 9.232,
+    "engine_start_s": 13.879823042079806,
+    "first_proposal_s": 16.703,
+    "proposals": 1,
+    "first_changed_s": null,
+    "handoff": null,
+    "stop_s": 17.036,
+    "status": "控件不支持后台按下",
+    "verified": {
+      "event": "verified",
+      "wall": 27.405,
+      "frame": 423,
+      "still_gallery": true,
+      "frame_changed": false,
+      "file": null,
+      "elapsed": 18.164
+    },
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 28.748,
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 1320,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 897,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": false,
+      "elapsed": 19.507
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "powerpoint-press",
+    "log_sha256": "7edab3462c5f869442fe342b9bb4270d23b0ce0d9938360d9bfadb742549ac4a",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "d4ccdb2dfe41742abc57ad9ec4d8c2348ccbb8776bf4149ccef00b6faa2c524e",
+      "stream_runtime/skydive_native/engine.py": "9ab5a636fa28f57e80633dc4ca109cf6d22ffb1a87cf163197c99708169c9da9",
+      "experiments/stream_decision/NATIVE_PPT.md": "8bf4976a0ebcb22cc243e804e0f9adbf13055ce034fb9833b9035a7be24b4304",
+      "experiments/stream_decision/native_ppt.py": "b92c9b64c40dd7aebf74dccc12eae5ee2c2c56585a2570da30e216505393ba9b"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 4.549,
+    "engine_start_s": 2.29332404199522,
+    "first_proposal_s": 4.138,
+    "proposals": 1,
+    "first_changed_s": null,
+    "handoff": null,
+    "stop_s": 5.006,
+    "status": "控件不支持后台按下",
+    "verified": null,
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 10.187,
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 466,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 245,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": true,
+      "elapsed": 5.637
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "both-1",
+    "log_sha256": "3e4d8aa08b3d0f5b55b0cb2a102af1d8bbcb3211b31d8cf939b53d768fe2024d",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "b5bac25ba579f0b1ecc6432df6c60c84b604a45ed5e1482b5f061ad1876adbdf",
+      "stream_runtime/skydive_native/engine.py": "57e933f4aa606046ed06d6b7e6423b9c2ca6ee4f8d73f45f1520ac0498c3e179",
+      "experiments/stream_decision/NATIVE_PPT.md": "40f903771a2bf816eb528faf15cf4fa010013137f201e4d5f36910cc87fa77e4",
+      "experiments/stream_decision/native_ppt.py": "7944bd30f952ed1d7ee900e43734b39f7a8271f540f037cc48c7a0a0f155d08b",
+      "experiments/stream_decision/native_browser.py": "4115bf56b26815e46dd9e22ca7d5b5512d6ccf52e0eeaa5736d61d21225024c9",
+      "experiments/stream_decision/WebWindow.swift": "f3743c1f9867b298edfcba0dcac7d73ec67ec76f3048cf7b48f5bab928c41a07"
+    },
+    "task_sha256": null,
+    "preparation_s": 3.869,
+    "engine_start_s": null,
+    "first_proposal_s": null,
+    "proposals": 0,
+    "first_changed_s": null,
+    "handoff": null,
+    "stop_s": null,
+    "status": "未找到浏览器窗口",
+    "verified": null,
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 5.178,
+      "focus": false,
+      "submitted": false,
+      "restored": true,
+      "host": {
+        "samples": 191,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": null,
+      "still_open": false
+    },
+    "post_exit_single_screen": true,
+    "passed": null
+  },
+  {
+    "run": "both-2",
+    "log_sha256": "675b6a9cbb9ed10309a63609d6ce2a0463ae35a4a86afee0eb7fcb55d15ef6eb",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "b5bac25ba579f0b1ecc6432df6c60c84b604a45ed5e1482b5f061ad1876adbdf",
+      "stream_runtime/skydive_native/engine.py": "57e933f4aa606046ed06d6b7e6423b9c2ca6ee4f8d73f45f1520ac0498c3e179",
+      "experiments/stream_decision/NATIVE_PPT.md": "40f903771a2bf816eb528faf15cf4fa010013137f201e4d5f36910cc87fa77e4",
+      "experiments/stream_decision/native_ppt.py": "7944bd30f952ed1d7ee900e43734b39f7a8271f540f037cc48c7a0a0f155d08b",
+      "experiments/stream_decision/native_browser.py": "d98a903a4d951a1a248d3f8bfb0ca0003c89f62822bdb82a295345153c191f5f",
+      "experiments/stream_decision/WebWindow.swift": "f3743c1f9867b298edfcba0dcac7d73ec67ec76f3048cf7b48f5bab928c41a07"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 5.505,
+    "engine_start_s": 1.8123315839329734,
+    "first_proposal_s": 3.792,
+    "proposals": 1,
+    "first_changed_s": null,
+    "handoff": null,
+    "stop_s": 4.486,
+    "status": "控件不支持后台按下",
+    "verified": null,
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 10.622,
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 495,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 220,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": true,
+      "elapsed": 5.117
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "both-3",
+    "log_sha256": "899dee137d0f57a27d6876ac9c37c2144a8fa76901a3b273a04bfa77c8afc62e",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "405211861164ac44aa6c0eb82884f266464c4c2152511b50d28ab8e622dd1e0d",
+      "stream_runtime/skydive_native/engine.py": "23bae08cfdce5d09973c2e55b8fc6fa87451891a84211d30c80c58e295fdb49c",
+      "experiments/stream_decision/NATIVE_PPT.md": "a3dacb28c3a4512e32d1af90ba03d74000211dc60b6dbb610666c8269771d4f1",
+      "experiments/stream_decision/native_ppt.py": "b1b6bfe142bcfe3f819fea2e694c7d379ce3c9f2bd65975b7ec2cff9a9925391",
+      "experiments/stream_decision/native_browser.py": "2626396b9aefa4147204d2cb0b65604674eb682c8a7d5f9c96a2d2eca512eb4f",
+      "experiments/stream_decision/WebWindow.swift": "127305a26909d1a715074a056a335637c0664ce7ae1f0dc77eedfb44cb6bf943"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 8.056,
+    "engine_start_s": 7.49410579202231,
+    "first_proposal_s": 9.609,
+    "proposals": 3,
+    "first_changed_s": 10.902,
+    "handoff": {
+      "event": "handoff",
+      "wall": 18.677,
+      "verified": true,
+      "elapsed": 10.62
+    },
+    "stop_s": 14.968,
+    "status": "claimed",
+    "verified": {
+      "event": "verified",
+      "wall": 23.869,
+      "frame": 347,
+      "still_gallery": false,
+      "frame_changed": true,
+      "slide_one": true,
+      "empty_title": true,
+      "empty_subtitle": true,
+      "file": null,
+      "elapsed": 15.812
+    },
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 25.237,
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 1114,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 734,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": false,
+      "elapsed": 17.181
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "both-4",
+    "log_sha256": "1043d61590d857b5cbb62bbf69d29c2cd2a30a2338b3b879d6516e85fb907b9c",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "405211861164ac44aa6c0eb82884f266464c4c2152511b50d28ab8e622dd1e0d",
+      "stream_runtime/skydive_native/engine.py": "ec7d29c1c2f710393f136f0e328ca09f7417c69e6ebff1de3c7577f96e45858b",
+      "experiments/stream_decision/NATIVE_PPT.md": "3d5aba3d572bf00e84d247a2ab738fcbfa6016fde26cf45269608c525fc70f0a",
+      "experiments/stream_decision/native_ppt.py": "95cc1fcac3d0b8b3b395c5512597f4e579cd3477b3fbe039943ab40024372f68",
+      "experiments/stream_decision/native_browser.py": "bac82c8ab90c376cd566899bd3f4a263520a62fe31dfd4a7ce65079c8154e378",
+      "experiments/stream_decision/WebWindow.swift": "127305a26909d1a715074a056a335637c0664ce7ae1f0dc77eedfb44cb6bf943"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 7.854,
+    "engine_start_s": 5.884039332973771,
+    "first_proposal_s": 8.683,
+    "proposals": 36,
+    "first_changed_s": 10.078,
+    "handoff": {
+      "event": "handoff",
+      "wall": 17.67,
+      "verified": true,
+      "initially_inside": false,
+      "elapsed": 9.814
+    },
+    "stop_s": 49.604,
+    "status": "decision_limit",
+    "verified": {
+      "event": "verified",
+      "wall": 58.324,
+      "frame": 1157,
+      "still_gallery": false,
+      "frame_changed": true,
+      "slide_one": true,
+      "empty_title": true,
+      "empty_subtitle": true,
+      "file": null,
+      "elapsed": 50.468
+    },
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 59.778,
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 2739,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 2364,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": false,
+      "elapsed": 51.922
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "both-5",
+    "log_sha256": "3ec454cc24f571a63153104c90730edafb070c6b354074cc7bc610454058370e",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "bcbc6da8534e6af6ebdef9bcaba8e0c51c1220aac153daed38fd1661bf39c811",
+      "stream_runtime/skydive_native/engine.py": "c788781dfcf4caeda9854a89dc0838de67939a68bb230d73151a6220a3943bfb",
+      "experiments/stream_decision/NATIVE_PPT.md": "a29a032ba4b6c04db83361e4fab5d3f062b8b13b95671a4cd1614a09f8d71700",
+      "experiments/stream_decision/native_ppt.py": "87725614285d6696cfe0454a11eb8779064ede2634e0329dd803bf0280f59991",
+      "experiments/stream_decision/native_browser.py": "bac82c8ab90c376cd566899bd3f4a263520a62fe31dfd4a7ce65079c8154e378",
+      "experiments/stream_decision/WebWindow.swift": "127305a26909d1a715074a056a335637c0664ce7ae1f0dc77eedfb44cb6bf943"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 7.647,
+    "engine_start_s": 5.147248166962527,
+    "first_proposal_s": 7.849,
+    "proposals": 1,
+    "first_changed_s": null,
+    "handoff": null,
+    "stop_s": 10.055,
+    "status": "未能核实控件按下结果",
+    "verified": null,
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 19.035,
+      "windows": {
+        "samples": 820,
+        "on_original_display": 0
+      },
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 867,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 490,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": false,
+      "elapsed": 11.387
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  },
+  {
+    "run": "both-6",
+    "log_sha256": "5e9ff7bed9168d84e30d4082b42e9cbfe1dac08e604cbaedde5bd5f5e1ddbbfb",
+    "source": {
+      "stream_runtime/skydive_native/windows.py": "b50fa12e8e3902bc2a602cc0bec938f3a4ee940ba87809bd1861b4c26b6bbd08",
+      "stream_runtime/skydive_native/engine.py": "48319579941c590a7b95c22f9ae444d7c9d9e3805165b4e82c14c761d5c479fc",
+      "experiments/stream_decision/NATIVE_PPT.md": "736353485bab1eacc85f97e0fc1f43d944cab65bc947931c5bae7e49ace68721",
+      "experiments/stream_decision/native_ppt.py": "87725614285d6696cfe0454a11eb8779064ede2634e0329dd803bf0280f59991",
+      "experiments/stream_decision/native_browser.py": "bac82c8ab90c376cd566899bd3f4a263520a62fe31dfd4a7ce65079c8154e378",
+      "experiments/stream_decision/WebWindow.swift": "127305a26909d1a715074a056a335637c0664ce7ae1f0dc77eedfb44cb6bf943"
+    },
+    "task_sha256": "58c1de9a051dfc260200f899f70ecf646279bfa71b2bb2f66ea58bfd1af163bc",
+    "preparation_s": 6.081,
+    "engine_start_s": 1.9991579999914393,
+    "first_proposal_s": 4.411,
+    "proposals": 4,
+    "first_changed_s": 5.633,
+    "handoff": {
+      "event": "handoff",
+      "wall": 11.458,
+      "verified": true,
+      "hidden_before_move": true,
+      "initially_inside": false,
+      "elapsed": 5.376
+    },
+    "stop_s": 11.74,
+    "status": "unverified",
+    "verified": {
+      "event": "verified",
+      "wall": 18.602,
+      "frame": 277,
+      "still_gallery": false,
+      "frame_changed": true,
+      "slide_one": true,
+      "empty_title": true,
+      "empty_subtitle": true,
+      "file": null,
+      "elapsed": 12.52
+    },
+    "cleanup": {
+      "event": "cleanup",
+      "wall": 19.989,
+      "windows": {
+        "samples": 881,
+        "on_original_display": 8
+      },
+      "focus": false,
+      "submitted": true,
+      "restored": false,
+      "host": {
+        "samples": 902,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "task_host": {
+        "samples": 595,
+        "pointer_changes": 0,
+        "pasteboard_changes": 0,
+        "focus_changes": 0
+      },
+      "still_open": false,
+      "elapsed": 13.907
+    },
+    "post_exit_single_screen": true,
+    "passed": false
+  }
+]
